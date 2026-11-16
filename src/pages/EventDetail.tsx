@@ -10,8 +10,9 @@ import { getEventDatePresentation, getEventDescription, getEventDisplayTime, isE
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
-import { getGoogleCalendarUrl, isEventUpcoming } from '../utils/eventDate';
+import { getGoogleCalendarUrl, isEventUpcoming, isListedEventUpcoming } from '../utils/eventDate';
 import { getSafeExternalUrl } from '../utils/safeUrl';
+import currentShowcase from '../data/currentShowcase.json';
 
 const fontInter = { fontFamily: 'Inter, sans-serif' };
 interface EventData {
@@ -27,14 +28,26 @@ interface EventData {
     fullDate?: Date;
     status?: string;
 }
-export function EventDetail() {
+export function EventDetail({ showcase = false }: { showcase?: boolean }) {
     const { eventId } = useParams();
-    const detailPath = eventId ? `/event/${eventId}` : '/events';
+    const detailPath = showcase ? currentShowcase.path : eventId ? `/event/${eventId}` : '/events';
     const fallbackDescription =
         'View details for an upcoming Vocal U performance, showcase, or appearance in Minneapolis and around the University of Minnesota.';
-    const [event, setEvent] = useState<EventData | null>(null);
+    const [fetchedEvent, setEvent] = useState<EventData | null>(null);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
+    const event: EventData | null = showcase ? {
+        slug: currentShowcase.slug,
+        title: currentShowcase.title,
+        date: currentShowcase.dateLabel,
+        time: currentShowcase.display_time,
+        location: currentShowcase.location,
+        address: currentShowcase.address,
+        description: currentShowcase.description,
+        imageUrl: currentShowcase.image_url,
+        fullDate: new Date(currentShowcase.date),
+        status: isListedEventUpcoming(currentShowcase.slug, new Date(currentShowcase.date)) ? 'Upcoming' : 'Previous',
+    } : fetchedEvent;
     useEffect(() => {
         if (!eventId) {
             setLoading(false);
@@ -145,7 +158,7 @@ export function EventDetail() {
         const query = encodeURIComponent(`${event.location} ${event.address}`);
         return `https://www.google.com/maps/search/?api=1&query=${query}`;
     };
-    if (loading) {
+    if (loading && !showcase) {
         return (
             <>
                 <Seo
@@ -210,7 +223,8 @@ export function EventDetail() {
         description: event.description,
         url: toAbsoluteUrl(detailPath),
         image: event.imageUrl ? [toAbsoluteUrl(event.imageUrl)] : undefined,
-        startDate: event.fullDate?.toISOString(),
+        startDate: showcase ? currentShowcase.date : event.fullDate?.toISOString(),
+        endDate: showcase ? currentShowcase.endDate : undefined,
         eventStatus: isUpcoming
             ? 'https://schema.org/EventScheduled'
             : 'https://schema.org/EventCompleted',
@@ -220,9 +234,12 @@ export function EventDetail() {
             name: event.location,
             address: locationAddress,
         },
-        performer: {
-            '@id': toAbsoluteUrl('/#organization'),
-        },
+        performer: showcase
+            ? [
+                { '@id': toAbsoluteUrl('/#organization') },
+                { '@type': 'PerformingGroup', name: currentShowcase.guest },
+            ]
+            : { '@id': toAbsoluteUrl('/#organization') },
         organizer: {
             '@id': toAbsoluteUrl('/#organization'),
         },
@@ -243,6 +260,7 @@ export function EventDetail() {
                 title={`${event.title} | Vocal U Events`}
                 description={eventDescription}
                 path={detailPath}
+                image={showcase ? event.imageUrl : undefined}
                 keywords={[event.title, 'Vocal U event', 'UMN performance']}
                 breadcrumbs={[
                     { name: 'Home', path: '/' },
@@ -278,29 +296,34 @@ export function EventDetail() {
                                 </h1>
                                 <div className="flex flex-wrap gap-6 text-[#2B4C6F]/60" style={fontInter}>
                                     <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#8FA8C8]" /><span>{event.date}</span></div>
-                                    <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#8FA8C8]" /><span>{event.time}</span></div>
+                                    <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#8FA8C8]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>
                                 </div>
+                                {showcase && (
+                                    <p className="mt-4 text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>
+                                        {event.description}
+                                    </p>
+                                )}
                             </motion.div>
                             {/* Main Content Grid */}
                             <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
                                 {/* Left Column: Image and Description */}
                                 <div className="lg:col-span-2 space-y-8">
                                     {event.imageUrl && (
-                                        <motion.div variants={childVariants} className="relative rounded-2xl overflow-hidden border border-gray-100 aspect-video bg-[#27316B]">
-                                            <img src={event.imageUrl} alt={event.title} className="w-full h-full object-cover" style={{ filter: 'saturate(1.1) contrast(1.1)', objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} />
-                                            {isUpcoming && (
+                                        <motion.div variants={childVariants} className={`relative rounded-2xl overflow-hidden border border-gray-100 bg-[#27316B] ${showcase ? 'aspect-[4/5]' : 'aspect-video'}`}>
+                                            <img src={event.imageUrl} alt={showcase ? `${event.title} poster with the Vocal U group photo` : event.title} className="w-full h-full object-cover" style={{ filter: showcase ? undefined : 'saturate(1.1) contrast(1.1)', objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} />
+                                            {isUpcoming && !showcase && (
                                                 <div className="absolute top-6 left-6">
                                                     <span className="bg-[#8FA8C8] text-white px-6 py-2 rounded-full text-xs tracking-widest" style={fontYearbook}>Upcoming</span>
                                                 </div>
                                             )}
                                         </motion.div>
                                     )}
-                                    <motion.div variants={childVariants} className="prose prose-lg max-w-none">
+                                    {!showcase && <motion.div variants={childVariants} className="prose prose-lg max-w-none">
                                         <p className="whitespace-pre-wrap text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>{event.description}</p>
-                                    </motion.div>
+                                    </motion.div>}
                                 </div>
                                 {/* Right Column: Actions and Location */}
-                                <motion.div variants={childVariants} className="space-y-6">
+                                <motion.div variants={childVariants} className={showcase ? 'order-first flex flex-col-reverse gap-6 lg:order-none' : 'space-y-6'}>
                                     {/* Action Buttons */}
                                     <div className="flex flex-col gap-3">
                                         {event.ticketLink && (

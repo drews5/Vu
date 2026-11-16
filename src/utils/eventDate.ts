@@ -1,3 +1,5 @@
+import currentShowcase from '../data/currentShowcase.json';
+
 const timePattern = /(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i;
 
 export function parseEventDate(rawDate: string, displayTime?: string | null) {
@@ -28,6 +30,12 @@ export function isEventUpcoming(date: Date, now = new Date()) {
   const endOfDay = new Date(date);
   endOfDay.setHours(23, 59, 59, 999);
   return endOfDay >= now;
+}
+
+export function isListedEventUpcoming(slug: string, date: Date, now = new Date()) {
+  return slug === currentShowcase.slug
+    ? new Date(currentShowcase.endDate) >= now
+    : isEventUpcoming(date, now);
 }
 
 export function toCalendarTimestamp(date: Date) {

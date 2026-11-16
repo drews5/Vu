@@ -14,8 +14,9 @@ import { getEventDatePresentation, getEventDescription, getEventDisplayTitle, ge
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
-import { isEventUpcoming } from '../utils/eventDate';
+import { isListedEventUpcoming } from '../utils/eventDate';
 import { SiteFaq } from '../components/SiteFaq';
+import currentShowcase from '../data/currentShowcase.json';
 
 const fontInter = { fontFamily: 'Inter, sans-serif' };
 const LazyContactForm = lazy(() => import('../components/ContactForm').then((m) => ({ default: m.ContactForm })));
@@ -32,6 +33,29 @@ interface FeaturedEvent {
   image: string;
   status: 'Upcoming' | 'Previous';
   isInstagram?: boolean;
+}
+
+type FeaturedEventRow = Pick<FeaturedEvent, 'slug' | 'title' | 'location'> & {
+  date: string;
+  description: string;
+  image_url: string;
+  tag?: string;
+};
+
+function formatFeaturedEvent(row: FeaturedEventRow, now = new Date()): FeaturedEvent {
+  const fullDate = new Date(row.date);
+  const upcoming = isListedEventUpcoming(row.slug, fullDate, now);
+  return {
+    slug: row.slug,
+    tag: upcoming ? row.tag || 'UPCOMING' : 'PAST',
+    date: getEventDatePresentation(row.slug, fullDate).full,
+    title: getEventDisplayTitle(row.slug, row.title),
+    location: row.location,
+    description: getEventDescription(row.slug, row.description),
+    link: getEventPath(row.slug),
+    status: upcoming ? 'Upcoming' : 'Previous',
+    image: getEventImage(row.slug, row.image_url),
+  };
 }
 
 const MAX_VISIBLE_EVENT_CARDS = 3;
@@ -152,7 +176,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
 export function Home() {
   const homeDescription =
     'Official site for Vocal U, the University of Minnesota gender-inclusive a cappella group. Explore performances, members, media, auditions, and ways to support the group.';
-  const [items, setItems] = useState<FeaturedEvent[]>([]);
+  const [items, setItems] = useState<FeaturedEvent[]>(() => [formatFeaturedEvent(currentShowcase)]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [visibleCards, setVisibleCards] = useState(1);
   const [hasScrolledAtAll, setHasScrolledAtAll] = useState(
@@ -309,27 +333,11 @@ export function Home() {
         if (cancelled) return;
 
         const now = new Date();
-        const processed = (eventsData || []).map((r: any) => {
-          const d = new Date(r.date);
-          return {
-            ...r,
-            fullDate: d,
-            status: isEventUpcoming(d, now) ? 'Upcoming' : 'Previous'
-          };
-        });
-
-        const allEvents = processed.sort((a: any, b: any) => a.fullDate.getTime() - b.fullDate.getTime());
-        const formattedEvents: FeaturedEvent[] = allEvents.map((r: any) => ({
-          slug: r.slug,
-          tag: r.status === 'Previous' ? 'PAST' : r.tag || 'UPCOMING',
-          date: getEventDatePresentation(r.slug, r.fullDate).full,
-          title: getEventDisplayTitle(r.slug, r.title),
-          location: r.location,
-          description: getEventDescription(r.slug, r.description),
-          link: getEventPath(r.slug),
-          status: r.status,
-          image: getEventImage(r.slug, r.image_url),
-        }));
+        const allEvents = [
+          currentShowcase,
+          ...(eventsData || []).filter((row) => row.slug !== currentShowcase.slug),
+        ].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+        const formattedEvents = allEvents.map((row) => formatFeaturedEvent(row, now));
 
         if (cancelled) return;
 

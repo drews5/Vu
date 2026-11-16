@@ -58,6 +58,21 @@
   ],
   "redirects": [
     {
+      "source": "/showcase",
+      "destination": "/events/showcase",
+      "permanent": false
+    },
+    {
+      "source": "/showcase/",
+      "destination": "/events/showcase",
+      "permanent": false
+    },
+    {
+      "source": "/event/winter-showcase-2026",
+      "destination": "/events/showcase",
+      "permanent": false
+    },
+    {
       "source": "/birthdays",
       "destination": "/birthday",
       "permanent": true
@@ -84,6 +99,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/event/spring-showcase-2026",
+      "destination": "/event/spring-showcase-2026/index.html"
+    },
     {
       "source": "/merch",
       "destination": "/merch/index.html"

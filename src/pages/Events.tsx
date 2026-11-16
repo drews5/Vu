@@ -10,7 +10,8 @@ import { getEventDatePresentation, getEventDescription, getEventDisplayTime, get
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
-import { getGoogleCalendarUrl, isEventUpcoming } from '../utils/eventDate';
+import { getGoogleCalendarUrl, isListedEventUpcoming } from '../utils/eventDate';
+import currentShowcase from '../data/currentShowcase.json';
 
 const fontInter = { fontFamily: 'Inter, sans-serif' };
 
@@ -34,6 +35,40 @@ interface Event {
     status: 'Upcoming' | 'Previous';
     fullDate?: Date;
 }
+
+type EventRow = {
+    id: string;
+    slug: string;
+    date: string;
+    display_time: string | null;
+    title: string;
+    location: string;
+    address?: string;
+    description: string;
+    image_url: string;
+};
+
+function formatEvent(row: EventRow): Event {
+    const fullDate = new Date(row.date);
+    const date = getEventDatePresentation(row.slug, fullDate);
+    return {
+        id: row.id,
+        slug: row.slug,
+        date: date.short,
+        year: date.year,
+        title: getEventDisplayTitle(row.slug, row.title),
+        time: getEventDisplayTime(row.slug, row.display_time || fullDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+        location: row.location,
+        address: row.address,
+        description: getEventDescription(row.slug, row.description),
+        image: getEventImage(row.slug, row.image_url),
+        status: isListedEventUpcoming(row.slug, fullDate) ? 'Upcoming' : 'Previous',
+        fullDate,
+    };
+}
+
+const showcaseRow = { ...currentShowcase, id: currentShowcase.slug };
+
 const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Event }) {
     const isUpcoming = event.status === 'Upcoming';
     const eventPath = getEventPath(event.slug);
@@ -201,7 +236,7 @@ const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
 export function Events() {
     const eventsDescription =
         'See upcoming Vocal U performances, showcases, competitions, and past events from the University of Minnesota a cappella group.';
-    const [events, setEvents] = useState<Event[]>([]);
+    const [events, setEvents] = useState<Event[]>(() => [formatEvent(showcaseRow)]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [pastIndex, setPastIndex] = useState(0);
@@ -258,25 +293,11 @@ export function Events() {
                 if (error) throw error;
                 if (cancelled) return;
 
-                const formatted = (data || []).map((r: any) => {
-                    const d = new Date(r.date);
-                    const datePresentation = getEventDatePresentation(r.slug, d);
-                    return {
-                        id: r.id,
-                        slug: r.slug,
-                        date: datePresentation.short,
-                        year: datePresentation.year,
-                        title: getEventDisplayTitle(r.slug, r.title),
-                        time: getEventDisplayTime(r.slug, r.display_time || d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
-                        location: r.location,
-                        address: r.address,
-                        description: getEventDescription(r.slug, r.description),
-                        image: getEventImage(r.slug, r.image_url),
-                        status: isEventUpcoming(d) ? 'Upcoming' : 'Previous',
-                        fullDate: d
-                    };
-                });
-                setEvents(formatted as Event[]);
+                const formatted = [
+                    showcaseRow,
+                    ...(data || []).filter((row) => row.slug !== currentShowcase.slug),
+                ].map(formatEvent);
+                setEvents(formatted.sort((a, b) => (b.fullDate?.getTime() ?? 0) - (a.fullDate?.getTime() ?? 0)));
                 setLoadError(false);
             } catch (error) {
                 if (!cancelled) {
@@ -351,8 +372,6 @@ export function Events() {
                     <div className="flex justify-center py-20">
                         <div className="w-10 h-10 border-4 border-[#8FA8C8]/30 border-t-[#8FA8C8] rounded-full animate-spin" />
                     </div>
-                ) : loadError ? (
-                    <p className="py-16 text-center text-[#2B4C6F]/70" role="alert">Unable to load events right now. Please refresh and try again.</p>
                 ) : (
                     <> {upcomingEvents.length > 0 && (
                         <motion.section variants={childVariants}>
@@ -369,7 +388,7 @@ export function Events() {
                             </div>
                         </motion.section>
                     )}
-                        <motion.section variants={childVariants}>
+                        {pastEvents.length > 0 && <motion.section variants={childVariants}>
                             <div className="flex items-center gap-4 mb-8">
                                 <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
                                     Past Events
@@ -438,7 +457,10 @@ export function Events() {
                                     </div>
                                 )}
                             </div>
-                        </motion.section>
+                        </motion.section>}
+                        {loadError && (
+                            <p className="text-center text-[#2B4C6F]/70" role="status">Other events are unavailable right now. Refresh to try again.</p>
+                        )}
                     </>
                 )}
                 <ExploreMore currentPath="/events" className="mt-20" />

@@ -16,7 +16,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),
-        showcase: path.resolve(__dirname, 'events/showcase/index.html'),
+        springShowcase: path.resolve(__dirname, 'event/spring-showcase-2026/index.html'),
       },
     },
   },

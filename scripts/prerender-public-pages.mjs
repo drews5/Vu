@@ -8,6 +8,7 @@ const memberGroups = JSON.parse(await readFile(resolve('src/data/memberGroups.js
 const memberDetails = JSON.parse(await readFile(resolve('src/data/memberDetails.json'), 'utf8'));
 const siteContent = JSON.parse(await readFile(resolve('src/data/siteContent.json'), 'utf8'));
 const birthday = JSON.parse(await readFile(resolve('src/data/birthday.json'), 'utf8'));
+const showcase = JSON.parse(await readFile(resolve('src/data/currentShowcase.json'), 'utf8'));
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -23,6 +24,7 @@ const faqHtml = `<section><h2>FAQs</h2>${siteContent.faqs.map(({ question, answe
   `<details><summary>${escapeHtml(question)}</summary><p>${escapeHtml(answer)}</p>${includeMembers ? `<dl>${memberGroups.map(({ part, members }) => `<dt>${escapeHtml(part)}</dt><dd>${escapeHtml(members.join(', '))}</dd>`).join('')}</dl>` : ''}<p>${link(path, linkText)}</p></details>`
 ).join('')}</section>`;
 const bookingHtml = `<section id="booking"><h2>${escapeHtml(siteContent.booking.heading)}</h2><p>${escapeHtml(siteContent.booking.description)}</p><p>${escapeHtml(siteContent.booking.details)}</p><p>${link('mailto:vocalu@umn.edu?subject=Booking%20Vocal%20U', 'Email Us')}</p></section>`;
+const showcaseSchedule = `<p><time datetime="${escapeHtml(showcase.date)}">${escapeHtml(showcase.dateLabel)}</time> · ${escapeHtml(showcase.display_time)} CT<br>${escapeHtml(showcase.location)}</p>`;
 
 const pages = [
   {
@@ -111,7 +113,39 @@ const pages = [
     title: 'Vocal U Events | Vocal U A Cappella',
     description: 'See upcoming Vocal U performances, showcases, competitions, and past events from the University of Minnesota a cappella group.',
     heading: 'Vocal U events',
-    content: `<p>Vocal U performs at campus and community events, showcases, and competitions. Visit the interactive ${link('/events', 'events page')} for the latest event dates and details, or ${link('/contact', 'contact us')} about a booking.</p>`,
+    content: `<section><h2>${link(showcase.path, showcase.title)}</h2>${showcaseSchedule}<p>${escapeHtml(showcase.description)}</p></section><p>Vocal U performs at campus and community events, showcases, and competitions. ${link('/contact', 'Contact us')} about a booking.</p>`,
+  },
+  {
+    path: showcase.path,
+    title: showcase.title,
+    description: showcase.description,
+    heading: showcase.title,
+    content: `${showcaseSchedule}<p>${escapeHtml(showcase.address)}</p><p>${escapeHtml(showcase.description)}</p><img src="${escapeHtml(showcase.image_url)}" width="1080" height="1350" style="width:min(100%,480px);height:auto" alt="${escapeHtml(showcase.title)} poster with the Vocal U group photo">`,
+    image: showcase.image_url,
+    imageWidth: 1080,
+    imageHeight: 1350,
+    schema: {
+      '@context': 'https://schema.org',
+      '@type': 'MusicEvent',
+      name: showcase.title,
+      description: showcase.description,
+      url: new URL(showcase.path, siteUrl).href,
+      image: new URL(showcase.image_url, siteUrl).href,
+      startDate: showcase.date,
+      endDate: showcase.endDate,
+      eventStatus: 'https://schema.org/EventScheduled',
+      eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+      location: {
+        '@type': 'Place',
+        name: showcase.location,
+        address: showcase.address,
+      },
+      performer: [
+        { '@id': `${siteUrl}/#organization` },
+        { '@type': 'PerformingGroup', name: showcase.guest },
+      ],
+      organizer: { '@id': `${siteUrl}/#organization` },
+    },
   },
   {
     path: '/contact',
@@ -138,7 +172,7 @@ const pages = [
   },
 ];
 
-const navigation = pages.filter((page) => !page.noindex).map(({ path, heading }) => link(path, heading)).join(' · ');
+const navigation = pages.filter((page) => !page.noindex && page.path !== showcase.path).map(({ path, heading }) => link(path, heading)).join(' · ');
 
 for (const page of pages) {
   const canonical = new URL(page.path, siteUrl).toString();
@@ -159,6 +193,14 @@ for (const page of pages) {
   if (!html.includes(fallback)) throw new Error(`Could not add initial content for ${page.path}`);
   if (page.noindex) {
     html = html.replace(/<meta name="robots" content="[^"]*" \/>/, '<meta name="robots" content="noindex, nofollow" />');
+  }
+  if (page.image) {
+    const imageUrl = escapeHtml(new URL(page.image, siteUrl).href);
+    html = html
+      .replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${imageUrl}" />`)
+      .replace(/<meta property="og:image:width" content="[^"]*" \/>/, `<meta property="og:image:width" content="${page.imageWidth}" />`)
+      .replace(/<meta property="og:image:height" content="[^"]*" \/>/, `<meta property="og:image:height" content="${page.imageHeight}" />`)
+      .replace(/<meta property="twitter:image" content="[^"]*" \/>/, `<meta property="twitter:image" content="${imageUrl}" />`);
   }
   if (page.schema) {
     const schema = JSON.stringify(page.schema).replace(/</g, '\\u003c');

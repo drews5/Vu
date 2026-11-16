@@ -6,6 +6,7 @@ import { Footer } from './components/Footer';
 import { GlobalHaptics } from './components/GlobalHaptics';
 import { HelmetProvider } from 'react-helmet-async';
 import { springShowcasePath } from './utils/eventRoutes';
+import currentShowcase from './data/currentShowcase.json';
 
 const Analytics = lazy(() => import('@vercel/analytics/react').then((m) => ({ default: m.Analytics })));
 const SpeedInsights = lazy(() => import('@vercel/speed-insights/react').then((m) => ({ default: m.SpeedInsights })));
@@ -98,9 +99,11 @@ function AppContent() {
                 <Route path="/merch" element={<Merch />} />
                 <Route path="/birthday" element={<Birthday />} />
                 <Route path="/birthdays" element={<Navigate to="/birthday" replace />} />
-                <Route path="/events/showcase" element={<SpringShowcase />} />
+                <Route path={currentShowcase.path} element={<EventDetail showcase />} />
+                <Route path="/showcase" element={<Navigate to={currentShowcase.path} replace />} />
                 <Route path="/events" element={<Events />} />
-                <Route path="/event/spring-showcase-2026" element={<Navigate to={springShowcasePath} replace />} />
+                <Route path={springShowcasePath} element={<SpringShowcase />} />
+                <Route path={`/event/${currentShowcase.slug}`} element={<Navigate to={currentShowcase.path} replace />} />
                 <Route path="/event/:eventId" element={<EventDetail />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/auditions" element={<Auditions />} />

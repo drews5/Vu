@@ -1,10 +1,11 @@
 import 'dotenv/config';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const siteUrl = 'https://www.vocalu.org';
 const buildDate = new Date().toISOString().split('T')[0];
 const outputPath = resolve(process.cwd(), 'public', 'sitemap.xml');
+const showcase = JSON.parse(await readFile(resolve('src/data/currentShowcase.json'), 'utf8'));
 
 const staticRoutes = [
   { path: '/', changefreq: 'weekly', priority: '1.0', lastmod: buildDate },
@@ -13,6 +14,7 @@ const staticRoutes = [
   { path: '/contact', changefreq: 'monthly', priority: '0.7', lastmod: buildDate },
   { path: '/donate', changefreq: 'monthly', priority: '0.7', lastmod: buildDate },
   { path: '/events', changefreq: 'weekly', priority: '0.9', lastmod: buildDate },
+  { path: showcase.path, changefreq: 'weekly', priority: '0.8', lastmod: buildDate },
   { path: '/media', changefreq: 'weekly', priority: '0.8', lastmod: buildDate },
   { path: '/members', changefreq: 'monthly', priority: '0.8', lastmod: buildDate },
 ];
@@ -26,12 +28,12 @@ const fallbackEventRoutes = [
   { path: '/event/the-mix-2026', lastmod: '2026-05-15' },
   { path: '/event/umn-homecoming-2026', lastmod: '2026-10-19' },
   { path: '/event/winter-showcase-2025', lastmod: '2025-12-06' },
-  { path: '/events/showcase', lastmod: '2026-05-02' },
+  { path: '/event/spring-showcase-2026', lastmod: '2026-05-02' },
 ].map((route) => ({ ...route, changefreq: 'weekly', priority: '0.8' }));
 
 function getEventPath(slug) {
-  if (slug === 'spring-showcase-2026') {
-    return '/events/showcase';
+  if (slug === showcase.slug) {
+    return showcase.path;
   }
 
   if (slug === 'fall-auditions-2026') {

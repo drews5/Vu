@@ -1,6 +1,8 @@
-const showcaseSlug = 'spring-showcase-2026';
-const showcasePath = '/events/showcase';
-const showcaseTitle = 'Vocal U Spring Showcase';
+import currentShowcase from '../data/currentShowcase.json';
+
+export const springShowcaseSlug = 'spring-showcase-2026';
+export const springShowcasePath = `/event/${springShowcaseSlug}`;
+export const springShowcaseTitle = 'Vocal U Spring Showcase';
 const auditionsSlug = 'fall-auditions-2026';
 
 export interface EventDatePresentation {
@@ -10,8 +12,8 @@ export interface EventDatePresentation {
 }
 
 export function getEventPath(slug: string) {
-  if (slug === showcaseSlug) {
-    return showcasePath;
+  if (slug === currentShowcase.slug) {
+    return currentShowcase.path;
   }
 
   if (slug === auditionsSlug) {
@@ -21,17 +23,13 @@ export function getEventPath(slug: string) {
   return `/event/${slug}`;
 }
 
-export function isShowcaseSlug(slug: string) {
-  return slug === showcaseSlug;
-}
-
 export function isEventScheduleConfirmed(slug: string) {
   return slug !== auditionsSlug && slug !== 'umn-homecoming-2026';
 }
 
 export function getEventDisplayTitle(slug: string, title: string) {
-  if (slug === showcaseSlug) {
-    return showcaseTitle;
+  if (slug === springShowcaseSlug) {
+    return springShowcaseTitle;
   }
 
   return title;
@@ -70,14 +68,13 @@ export function getEventDatePresentation(slug: string, date: Date): EventDatePre
     return { full: 'October 19–24, 2026', short: 'Oct 19–24', year: '2026' };
   }
 
+  // The listed showcase takes place in Minneapolis even when viewed from another time zone.
+  const timeZone = slug === currentShowcase.slug ? 'America/Chicago' : undefined;
   return {
-    full: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-    short: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    year: date.getFullYear().toString(),
+    full: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone }),
+    short: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone }),
+    year: date.toLocaleDateString('en-US', { year: 'numeric', timeZone }),
   };
 }
 
-export const springShowcaseSlug = showcaseSlug;
-export const springShowcasePath = showcasePath;
-export const springShowcaseTitle = showcaseTitle;
 export const fallAuditionsSlug = auditionsSlug;

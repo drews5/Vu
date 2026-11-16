@@ -7,6 +7,7 @@ import nightSongsPhoto from '../assets/night-songs.webp';
 import groupPhoto from '../assets/group-photo.webp';
 import minnesotaStateFairPhoto from '../assets/minnesota-state-fair.webp';
 import homecomingPhoto from '../assets/umn-homecoming.webp';
+import currentShowcase from '../data/currentShowcase.json';
 
 const eventImageBySlug: Record<string, string> = {
   'ichsa-quarterfinal-4-2026': ichsaPhoto,
@@ -34,5 +35,5 @@ export function getEventImagePosition(slug: string) {
 }
 
 export function getEventImageFit(slug: string) {
-  return slug === 'minnesota-state-fair-2026' ? 'contain' : 'cover';
+  return slug === 'minnesota-state-fair-2026' || slug === currentShowcase.slug ? 'contain' : 'cover';
 }
