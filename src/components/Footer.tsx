@@ -16,6 +16,7 @@ const TikTokIcon = memo(function TikTokIcon({ className }: { className?: string 
 });
 const resourceLinks = [
   { to: '/auditions', label: 'Auditions', external: false },
+  { to: '/s', label: 'Member Hub', external: false },
   { to: '/media', label: 'Media', external: false },
   { href: 'https://gopherlink.umn.edu/organization/vocalu', label: 'GopherLink', external: true },
   { to: '/events/showcase', label: 'Showcase', external: false },

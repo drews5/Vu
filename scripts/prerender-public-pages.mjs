@@ -28,6 +28,14 @@ const showcaseSchedule = `<p><time datetime="${escapeHtml(showcase.date)}">${esc
 
 const pages = [
   {
+    path: '/s',
+    noindex: true,
+    title: 'Member Hub | Vocal U',
+    description: 'Practice tracks, song voting, and member links for Vocal U.',
+    heading: 'Member Hub',
+    content: '<p>Enable JavaScript to sign in and vote.</p><p><a href="/rehearsal">Rehearsal room</a></p>',
+  },
+  {
     path: '/merch',
     noindex: true,
     title: 'Merch interest | Vocal U',

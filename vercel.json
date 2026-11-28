@@ -100,6 +100,14 @@
   ],
   "rewrites": [
     {
+      "source": "/s",
+      "destination": "/s/index.html"
+    },
+    {
+      "source": "/s/",
+      "destination": "/s/index.html"
+    },
+    {
       "source": "/event/spring-showcase-2026",
       "destination": "/event/spring-showcase-2026/index.html"
     },

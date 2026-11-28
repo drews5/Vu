@@ -77,3 +77,23 @@ FormSubmit may send an activation link to `vocalu@umn.edu` on first submission. 
 ## Merch interest
 
 `/merch` is unlisted and noindex, with no links in menus, the footer, sitemap, or public page listings. It collects name, email, and quantities per size and submits to Formspark without leaving the page. The form endpoint is in `src/data/merch.json`. Responses are available in the Formspark dashboard and can be exported for size totals. Failed requests preserve the entered values; success appears only after Formspark accepts the request. No payment is collected. Update the November 11 deadline and December 5 pickup date for future runs.
+
+## Member Hub
+
+The public site links to `/s` in the footer. The hub uses the existing site's Supabase project and does not require Vercel environment changes. Apply [the member hub migration](supabase/migrations/20261128170000_member_hub.sql) before issuing any member codes. From the Supabase SQL Editor, a project owner can run the following once to issue the first officer code. Replace the name with the officer's name before running it.
+
+```sql
+with new_code as (
+  select replace(gen_random_uuid()::text, '-', '') as code
+), officer as (
+  insert into vu_hub.members (name, role, code_hash)
+  select 'First Officer', 'officer', sha256(convert_to(code, 'UTF8')) from new_code
+  where not exists (select 1 from vu_hub.members)
+  returning id
+)
+select new_code.code from new_code cross join officer;
+```
+
+The code is a sign-in credential. Give it to that officer privately. They can sign in at `/s`, issue personal codes in **Officers**, and add links for the Drive, calendar, or group chat. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
+
+Each voting round starts with suggestions. Officers approve the shortlist, open voting, then close voting to review aggregate totals. **Post results** makes those totals visible to members. Each member can save or revise one ballot and pick up to the number of songs set for the round. Published rounds remain available from the round selector.

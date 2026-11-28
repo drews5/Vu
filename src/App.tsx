@@ -14,6 +14,7 @@ const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })))
 const About = lazy(() => import('./pages/About').then(m => ({ default: m.About })));
 const Members = lazy(() => import('./pages/Members').then(m => ({ default: m.Members })));
 const Media = lazy(() => import('./pages/Media').then(m => ({ default: m.Media })));
+const MemberHub = lazy(() => import('./pages/MemberHub').then(m => ({ default: m.MemberHub })));
 const Rehearsal = lazy(() => import('./pages/Rehearsal').then(m => ({ default: m.Rehearsal })));
 const Donate = lazy(() => import('./pages/Donate').then(m => ({ default: m.Donate })));
 const Merch = lazy(() => import('./pages/Merch').then(m => ({ default: m.Merch })));
@@ -76,7 +77,7 @@ function AppContent() {
   const location = useLocation();
   const isAuditionsPage = location.pathname === '/auditions';
   const path = location.pathname.replace(/\/$/, '');
-  const hideHeaderFooter = isAuditionsPage || ['/merch', '/rehearsal', '/alumni/all-for-us'].includes(path);
+  const hideHeaderFooter = isAuditionsPage || ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
 
   return (
     <div className="vu-site-shell min-h-screen bg-white">
@@ -94,6 +95,7 @@ function AppContent() {
                 <Route path="/members" element={<Members />} />
                 <Route path="/media" element={<Media />} />
                 <Route path="/alumni/all-for-us" element={<Rehearsal alumni />} />
+                <Route path="/s" element={<MemberHub />} />
                 <Route path="/rehearsal" element={<Rehearsal />} />
                 <Route path="/donate" element={<Donate />} />
                 <Route path="/merch" element={<Merch />} />
