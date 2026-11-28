@@ -15,7 +15,7 @@ export type Song = {
   files: MusicFile[];
 };
 
-export const rehearsalCode = 'vu26';
+const rehearsalCode = 'vu26';
 const api = 'https://vocal-u-rehearsal-media.drew5.chatgpt.site';
 
 export const alumniSong: Song = {

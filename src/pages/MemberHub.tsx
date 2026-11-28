@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CalendarDays, Music2 } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import logo from '../assets/d4630c01b543cc75980f0b293230859d29654fbb.png';
 import showcase from '../data/currentShowcase.json';
@@ -16,8 +16,8 @@ import '../styles/member-hub.css';
 const hubDescription = 'Practice tracks, song voting, and member links for Vocal U.';
 const votingPath = '/s?view=voting';
 
-function SignIn({ submit, busy }: {
-  submit: (member: RosterEntry, password: string, setup: string) => Promise<boolean>; busy: boolean;
+function SignIn({ submit, busy, forRehearsal }: {
+  submit: (member: RosterEntry, password: string, setup: string) => Promise<boolean>; busy: boolean; forRehearsal: boolean;
 }) {
   const [members, setMembers] = useState<RosterEntry[]>([]);
   const [id, setId] = useState('');
@@ -44,7 +44,7 @@ function SignIn({ submit, busy }: {
   }
 
   return <section className="vu-hub-card vu-hub-signin" aria-labelledby="vu-hub-signin-label">
-    <div className="vu-hub-section-heading"><h2 id="vu-hub-signin-label">Sign in</h2></div>
+    <div className="vu-hub-section-heading"><h2 id="vu-hub-signin-label">{forRehearsal ? 'Sign in to rehearse' : 'Sign in'}</h2></div>
     {error ? <><p className="vu-hub-error" role="alert">{error}</p>
       <button type="button" className="vu-hub-secondary" onClick={() => void load()}>Retry</button></>
       : <form className="vu-hub-form" onSubmit={onSubmit}>
@@ -67,6 +67,7 @@ function SignIn({ submit, busy }: {
         </div>}
         <p className="vu-hub-note">Missing from the list or forgot your password? Ask an officer.</p>
       </form>}
+    {forRehearsal && <Link className="vu-hub-secondary vu-live-top" to="/alumni/all-for-us">Alumni practice</Link>}
   </section>;
 }
 
@@ -102,6 +103,9 @@ function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) 
 
 export function MemberHub() {
   const [query] = useSearchParams();
+  const { state } = useLocation();
+  const rehearsalSearch = state?.rehearsalSearch;
+  const forRehearsal = typeof rehearsalSearch === 'string' && (rehearsalSearch === '' || rehearsalSearch.startsWith('?'));
   const [code, setCode] = useState(readMemberSession);
   const [hub, setHub] = useState<HubState | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
@@ -228,7 +232,11 @@ export function MemberHub() {
     ? <div className="vu-hub-card vu-hub-signin" role="status">Checking member access…</div>
     : code ? <div className="vu-hub-card vu-hub-signin">
       <p>Couldn’t load your session.</p><button className="vu-hub-button" onClick={() => void refresh()}>Retry</button>
-    </div> : <SignIn busy={busy} submit={signIn} />);
+    </div> : <SignIn busy={busy} submit={signIn} forRehearsal={forRehearsal} />);
+
+  if (forRehearsal && hub) {
+    return <Navigate to={{ pathname: '/rehearsal', search: rehearsalSearch }} replace />;
+  }
 
   return <div className="vu-hub">
     <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" image={null} noindex />

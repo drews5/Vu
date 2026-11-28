@@ -1,8 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, ChevronRight, CircleHelp, LibraryBig, LockKeyhole, Music2, Plus, Search, Star, X } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ChevronRight, CircleHelp, LibraryBig, LockKeyhole, Music2, Plus, Search, Star, X } from 'lucide-react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
-import { alumniSong, fetchSongs, rehearsalCode, type Song } from '../rehearsal/catalog';
+import { alumniSong, fetchSongs, type Song } from '../rehearsal/catalog';
 import { HubError, readPracticeData } from '../memberHub/api';
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
@@ -10,41 +10,6 @@ import { Player } from '../rehearsal/Player';
 import '../styles/rehearsal.css';
 
 const Upload = lazy(() => import('../rehearsal/Upload').then(module => ({ default: module.Upload })));
-const rememberedKey = 'vu-rehearsal-access';
-
-function hasAccess() {
-  try { return localStorage.getItem(rememberedKey) === 'yes' || sessionStorage.getItem(rememberedKey) === 'yes'; }
-  catch { return false; }
-}
-
-function Password({ enter }: { enter: () => void }) {
-  const [password, setPassword] = useState('');
-  const [error, setError] = useState(false);
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (password.trim() !== rehearsalCode) { setError(true); return; }
-    try { localStorage.setItem(rememberedKey, 'yes'); } catch { /* Allow this session to continue. */ }
-    enter();
-  }
-
-  return <div className="vu-rehearsal-gate">
-    <div className="vu-gate-card">
-      <div className="vu-gate-icon"><LockKeyhole size={24} /></div>
-      <h1>Rehearsal</h1>
-      <Link to="/s" className="vu-primary">Sign in to Vocal U</Link>
-      <form onSubmit={submit}>
-        <label htmlFor="vu-rehearsal-code">Rehearsal password</label>
-        <input id="vu-rehearsal-code" type="password" autoComplete="current-password" required
-          value={password} onChange={event => { setPassword(event.target.value); setError(false); }}
-          aria-invalid={error} aria-describedby={error ? 'vu-code-error' : undefined} />
-        {error && <p className="vu-form-error" id="vu-code-error" role="alert">That password didn’t match.</p>}
-        <button className="vu-primary">Open rehearsal room <ChevronRight size={18} /></button>
-      </form>
-      <Link to="/alumni/all-for-us" className="vu-text-button">Practicing All For Us? <ChevronRight size={16} /></Link>
-    </div>
-  </div>;
-}
 
 function SongList({ songs, selected, openSong, openUpload, close, loading, error, reload }: {
   songs: Song[];
@@ -208,7 +173,7 @@ function Workspace({ alumni }: { alumni: boolean }) {
 }
 
 export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
-  const [allowed, setAllowed] = useState(hasAccess);
+  const { search } = useLocation();
   const [token] = useState(readMemberSession);
   const [loadingPractice, setLoadingPractice] = useState(Boolean(token) && !alumni);
   const [practice, setPractice] = useState<ReturnType<typeof createPracticeSettings> | null>(null);
@@ -248,17 +213,12 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   return <div className="vu-rehearsal">
     <Seo title={alumni ? 'All For Us | Vocal U' : 'Rehearsal | Vocal U'} path={alumni ? '/alumni/all-for-us' : '/rehearsal'}
       description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U rehearsal tracks and sheet music.'} noindex />
-    {practice ? <PracticeSettings.Provider value={practice}><Workspace alumni={alumni} /></PracticeSettings.Provider>
+    {alumni ? <Workspace alumni />
+      : practice ? <PracticeSettings.Provider value={practice}><Workspace alumni={alumni} /></PracticeSettings.Provider>
       : loadingPractice ? <p className="vu-upload-loading" role="status">Opening practice…</p>
       : practiceError ? <div className="vu-rehearsal-gate"><section className="vu-gate-card">
         <p>Couldn’t load your practice settings.</p><button className="vu-primary" onClick={() => setRetry(value => value + 1)}>Retry</button>
       </section></div>
-      : allowed || alumni ? <Workspace alumni={alumni} /> : <>
-      <header className="vu-rehearsal-bar">
-        <Link to="/media" aria-label="Back to Vocal U Media" className="vu-rehearsal-brand"><img src="/favicon.png" alt="Vocal U" width={32} height={32} /><span>Rehearsal</span></Link>
-        <Link className="vu-text-button" to="/media"><ArrowLeft size={16} /> Media</Link>
-      </header>
-      <Password enter={() => setAllowed(true)} />
-    </>}
+      : <Navigate to="/s" replace state={{ rehearsalSearch: search }} />}
   </div>;
 }
