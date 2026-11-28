@@ -443,3 +443,11 @@
   .vu-transport-controls .vu-play-tools button { min-width: 28px; }
   .vu-transport-controls .vu-skip { min-width: 32px; }
 }
+
+.vu-song-entry { display: flex; align-items: center; gap: 4px; }
+.vu-song-entry > button:first-child { flex: 1; min-width: 0; }
+.vu-song-entry > .vu-star-song {
+  width: 44px; min-height: 44px; flex: 0 0 auto; justify-content: center; padding: 0;
+}
+.vu-song-entry > .vu-star-song svg:last-child { opacity: 1; }
+.vu-star-filter[aria-pressed=true] { background: #dae7f6; }

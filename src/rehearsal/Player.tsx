@@ -3,7 +3,9 @@ import { AudioLines, Bookmark, ChevronDown, Download, FileText, Pause, Play, Rep
 import { chartPart, loadChart, measureAt, sectionAt, tempoAt, type Chart } from './chart';
 import { PracticeGuide } from './PracticeGuide';
 import { pitchNames, playPitch } from './pitch';
-import { fileUrl, formatTime, partNames, readSetting, saveSetting, sortTracks, type MusicFile, type Song } from './catalog';
+import { fileUrl, formatTime, partNames, sortTracks, type MusicFile, type Song } from './catalog';
+
+import { usePracticeSettings } from './settings';
 
 const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
@@ -18,6 +20,7 @@ export function Player({ song, preferredPart, rememberPart, focus, toggleFocus }
   focus: boolean;
   toggleFocus: () => void;
 }) {
+  const { read: readSetting, save: saveSetting } = usePracticeSettings();
   const regular = song.files.filter(file => file.kind === 'audio' && !file.variant && file.tempo === 1).sort(sortTracks);
   const slowed = song.files.filter(file => file.kind === 'audio' && !file.variant && file.tempo < 1).sort(sortTracks);
   const guides = song.files.filter(file => file.kind === 'audio' && file.variant && file.label !== 'Faster reference');
@@ -34,7 +37,7 @@ export function Player({ song, preferredPart, rememberPart, focus, toggleFocus }
   const [referenceDuration, setReferenceDuration] = useState(0);
   const [focusMeasure, setFocusMeasure] = useState(false);
   const [error, setError] = useState('');
-  const [loop, setLoop] = useState<{ a: number | null; b: number | null; enabled: boolean }>(emptyLoop);
+  const [loop, setLoop] = useState<{ a: number | null; b: number | null; enabled: boolean }>(() => readSetting('loop:' + song.id, emptyLoop));
   const [loopOpen, setLoopOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState<{ time: number; label: string }[]>(() => readSetting('bookmarks:' + song.id, []));
@@ -124,6 +127,8 @@ export function Player({ song, preferredPart, rememberPart, focus, toggleFocus }
     window.addEventListener('pagehide', persist);
     return () => { clearInterval(timer); window.removeEventListener('pagehide', persist); persist(); };
   }, [song.id]);
+
+  useEffect(() => saveSetting('loop:' + song.id, loop), [loop, saveSetting, song.id]);
 
   function updateTime(value: number) {
     setTime(value);

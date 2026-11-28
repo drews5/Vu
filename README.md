@@ -80,7 +80,7 @@ FormSubmit may send an activation link to `vocalu@umn.edu` on first submission. 
 
 ## Member Hub
 
-The public site links to `/s` in the footer. The hub uses the existing site's Supabase project and does not require Vercel environment changes. Apply [the member hub migration](supabase/migrations/20261128222638_member_hub.sql) before issuing any member codes. From the Supabase SQL Editor, a project owner can run the following once to issue the first officer code. Replace the name with the officer's name before running it.
+The public site links to `/s` in the footer. The hub uses the existing site's Supabase project and does not require Vercel environment changes. Apply the member hub migrations before issuing the first officer setup code. From the Supabase SQL Editor, a project owner can run the following once to issue the first officer code. Replace the name with the officer's name before running it.
 
 ```sql
 with new_code as (
@@ -94,6 +94,8 @@ with new_code as (
 select new_code.code from new_code cross join officer;
 ```
 
-The code is a sign-in credential. Give it to that officer privately. They can sign in at `/s`, issue personal codes in **Officers**, and add links for the Drive, calendar, or group chat. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
+The code is a sign-in credential. Give it to that officer privately. They select their name at `/s`, enter the setup code once, and choose a password. Members select their own names and set a password without a code. Officers manage the roster, password resets, rehearsal dates and targets, and resource links in **Officers**. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
 
 Each voting round starts with suggestions. Officers approve the shortlist, open voting, then close voting to review aggregate totals. **Post results** makes those totals visible to members. Each member can save or revise one ballot and pick up to the number of songs set for the round. Published rounds remain available from the round selector.
+
+Sessions stay signed in on the same browser until sign-out or an officer password reset. From the rehearsal room, starred songs, bookmarks, loops, score settings, and practice preferences are saved to the member account. Existing local settings are imported once when a member first opens the rehearsal room on that browser. Playback position is saved on the device.

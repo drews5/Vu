@@ -44,6 +44,7 @@ export type RunAction = (...args: Action) => Promise<{ issuedCode: string | null
 export class HubError extends Error {
   constructor(public code: string, message: string) {
     super(code === 'PGRST202' ? 'Member sign-in is being set up. Try again later.'
+      : code === '23505' ? 'That name is already on the roster.'
       : /^PT4\d\d$/.test(code) ? message : 'Couldn’t reach the member hub. Try again.');
   }
 }
@@ -68,4 +69,52 @@ export function httpsLink(value: string | null) {
     const url = new URL(value);
     return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
   } catch { return undefined; }
+}
+
+export type RosterEntry = { id: string; name: string; claimed: boolean; officer: boolean };
+export type Rehearsal = { id: string; day: string; time: string; room: string; targets: string };
+
+export async function readRoster(): Promise<RosterEntry[]> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_roster');
+  if (error) throw new HubError(error.code, error.message);
+  return data;
+}
+
+export async function passwordSignIn(member: RosterEntry, password: string, setup: string) {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_sign_in', {
+    p_member: member.id, p_password: password, p_create: !member.claimed, p_setup: setup.trim() || null,
+  });
+  if (error) throw new HubError(error.code, error.message);
+  if (!data.token) throw new HubError('PT400', data.error || 'Couldn’t sign in.');
+  return data.token as string;
+}
+
+export async function endSession(token: string) {
+  const client = await loadSupabase();
+  const { error } = await client.rpc('vu_hub_sign_out', { p_token: token });
+  if (error) throw new HubError(error.code, error.message);
+}
+
+export async function resetPassword(token: string, id: string) {
+  const client = await loadSupabase();
+  const { error } = await client.rpc('vu_hub_reset_password', { p_token: token, p_id: id });
+  if (error) throw new HubError(error.code, error.message);
+}
+
+export async function readRehearsals(token: string, action = 'list', fields: Partial<Rehearsal> = {}): Promise<Rehearsal[]> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_rehearsals', { p_token: token, p_action: action, p_data: fields });
+  if (error) throw new HubError(error.code, error.message);
+  return data;
+}
+
+export type PracticeData = { memberId: string; settings: Record<string, unknown> };
+
+export async function readPracticeData(token: string, changes?: Record<string, unknown>): Promise<PracticeData> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_practice', { p_token: token, p_changes: changes ?? null });
+  if (error) throw new HubError(error.code, error.message);
+  return data;
 }

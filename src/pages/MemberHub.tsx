@@ -2,56 +2,67 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { Link, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import showcase from '../data/currentShowcase.json';
-import { HubError, httpsLink, readHub, writeHub, type HubState, type RunAction, type Round } from '../memberHub/api';
+import { HubError, endSession, httpsLink, passwordSignIn, readHub, readRoster, resetPassword, writeHub, type HubState, type RosterEntry, type RunAction, type Round } from '../memberHub/api';
+import { readMemberSession, saveMemberSession } from '../memberHub/session';
+import { Rehearsals } from '../memberHub/Rehearsals';
 import { Officers } from '../memberHub/Officers';
 import { Voting, phaseLabel } from '../memberHub/Voting';
 import '../styles/member-hub.css';
 
-const storageKey = 'vocal-u-member-code';
 const hubDescription = 'Practice tracks, song voting, and member links for Vocal U.';
 const votingPath = '/s?view=voting';
 
-function storedCode() {
-  try { return sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey) ?? ''; }
-  catch { return ''; }
-}
+function SignIn({ submit, busy }: {
+  submit: (member: RosterEntry, password: string, setup: string) => Promise<boolean>; busy: boolean;
+}) {
+  const [members, setMembers] = useState<RosterEntry[]>([]);
+  const [id, setId] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const member = members.find(entry => entry.id === id);
 
-function saveCode(code: string, remember: boolean) {
-  try {
-    sessionStorage.removeItem(storageKey);
-    localStorage.removeItem(storageKey);
-    if (code) (remember ? localStorage : sessionStorage).setItem(storageKey, code);
-  } catch { /* Storage can be disabled without blocking sign-in. */ }
-}
+  async function load() {
+    setLoading(true);
+    setError('');
+    try { setMembers(await readRoster()); }
+    catch (problem) { setError(problem instanceof Error ? problem.message : 'Couldn’t load the roster.'); }
+    finally { setLoading(false); }
+  }
 
-function SignIn({ submit, busy }: { submit: (code: string, remember: boolean) => Promise<void>; busy: boolean }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [showCode, setShowCode] = useState(false);
+  useEffect(() => { void load(); }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!member) return;
     const data = new FormData(event.currentTarget);
-    await submit(String(data.get('code')).toLowerCase().trim(), data.has('remember'));
+    const saved = await submit(member, String(data.get('password')), String(data.get('setup') ?? ''));
+    if (!saved) void load();
   }
 
   return <section className="vu-hub-card vu-hub-signin" aria-labelledby="vu-hub-signin-label">
-    <div className="vu-hub-section-heading">
-      <h2 id="vu-hub-signin-label">Member sign-in</h2>
-    </div>
-    <form className="vu-hub-form" onSubmit={onSubmit}>
-      <label htmlFor="vu-hub-code">Personal member code</label>
-      <div className="vu-hub-code-field">
-        <input id="vu-hub-code" ref={input} name="code" type={showCode ? 'text' : 'password'} autoCapitalize="none"
-          autoComplete="current-password" spellCheck={false} required maxLength={64} />
-        <button type="button" className="vu-hub-secondary" aria-controls="vu-hub-code" onClick={() => {
-          setShowCode(value => !value);
-          input.current?.focus();
-        }}>{showCode ? 'Hide' : 'Show'}</button>
-      </div>
-      <label className="vu-hub-remember"><input type="checkbox" name="remember" /> Keep me signed in on this device</label>
-      <button className="vu-hub-button" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      <p className="vu-hub-note">Need a code? Ask a Vocal U officer.</p>
-    </form>
+    <div className="vu-hub-section-heading"><h2 id="vu-hub-signin-label">Sign in</h2></div>
+    {error ? <><p className="vu-hub-error" role="alert">{error}</p>
+      <button type="button" className="vu-hub-secondary" onClick={() => void load()}>Retry</button></>
+      : <form className="vu-hub-form" onSubmit={onSubmit}>
+        <label>Your name
+          <select required value={id} onChange={event => setId(event.target.value)} disabled={loading || busy} autoComplete="username">
+            <option value="">{loading ? 'Loading roster…' : 'Choose your name'}</option>
+            {members.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>
+        {member && <div className="vu-hub-form" key={member.id}>
+          <label>{member.claimed ? 'Password' : 'Create a password'}
+            <input name="password" type="password" minLength={8} maxLength={72} required
+              autoComplete={member.claimed ? 'current-password' : 'new-password'} />
+          </label>
+          {!member.claimed && <p className="vu-hub-note">Use at least 8 characters.</p>}
+          {!member.claimed && member.officer && <label>Officer setup code
+            <input name="setup" type="password" autoComplete="off" maxLength={32} required />
+          </label>}
+          <button className="vu-hub-button" disabled={busy}>{busy ? 'Signing in…' : member.claimed ? 'Sign in' : 'Set password'}</button>
+        </div>}
+        <p className="vu-hub-note">Missing from the list or forgot your password? Ask an officer.</p>
+      </form>}
   </section>;
 }
 
@@ -66,9 +77,12 @@ function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) 
         <li><Link to="/rehearsal">
           <div><strong>Rehearsal room</strong><span>Practice tracks and sheet music</span></div>
         </Link></li>
-        <li><Link to={votingPath}>
-          <div><strong>Song voting</strong><span>{hub?.round ? phaseLabel[hub.round.phase] : 'Suggest songs and cast your ballot'}</span></div>
-        </Link></li>
+        {hub && <li><Link to="/s?view=rehearsals">
+          <div><strong>Rehearsal schedule</strong><span>Dates and what to prepare</span></div>
+        </Link></li>}
+        {hub?.round && <li><Link to={votingPath}>
+          <div><strong>{hub.round.title}</strong><span>{phaseLabel[hub.round.phase]}</span></div>
+        </Link></li>}
         {hub?.resources.map(resource => {
           const url = httpsLink(resource.url);
           return url && <li key={resource.id}><a href={url} target="_blank" rel="noreferrer">
@@ -91,20 +105,21 @@ function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) 
 
 export function MemberHub() {
   const [query] = useSearchParams();
-  const [code, setCode] = useState(storedCode);
+  const [code, setCode] = useState(readMemberSession);
   const [hub, setHub] = useState<HubState | null>(null);
   const [selected, setSelected] = useState('');
   const [archiveRound, setArchiveRound] = useState<Round | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
   const working = useRef(false);
-  const view = query.get('view') === 'voting' ? 'voting'
+  const view = query.get('view') === 'rehearsals' ? 'rehearsals'
+    : query.get('view') === 'voting' ? 'voting'
     : query.get('view') === 'officers' && hub?.member.role === 'officer' ? 'officers' : 'overview';
 
   function handleError(problem: unknown) {
     if (problem instanceof HubError && problem.code === 'PT401') {
       setCode('');
-      saveCode('', false);
+      saveMemberSession('');
       setHub(null);
       setSelected('');
       setArchiveRound(null);
@@ -113,12 +128,15 @@ export function MemberHub() {
   }
 
   useEffect(() => {
-    const remembered = storedCode();
+    const remembered = readMemberSession();
     if (!remembered) return;
     let cancelled = false;
     working.current = true;
     readHub(remembered).then(next => {
-      if (!cancelled) setHub(next);
+      if (!cancelled) {
+        setHub(next);
+        saveMemberSession(remembered, next.member.id);
+      }
     }).catch(problem => {
       if (!cancelled) handleError(problem);
     }).finally(() => {
@@ -143,28 +161,36 @@ export function MemberHub() {
     setBusy(false);
   }
 
-  async function signIn(value: string, remember: boolean) {
-    if (!begin()) return;
+  async function signIn(member: RosterEntry, password: string, setup: string) {
+    if (!begin()) return false;
     try {
-      if (!/^[0-9a-f]{32}$/.test(value)) {
-        setError('Enter the 32-character code from your Vocal U officer.');
-        return;
-      }
-      const next = await readHub(value);
+      const token = await passwordSignIn(member, password, setup);
+      const next = await readHub(token);
       setHub(next);
-      setCode(value);
-      saveCode(value, remember);
-    } catch (problem) { handleError(problem); }
-    finally { finish(); }
+      setCode(token);
+      saveMemberSession(token, next.member.id);
+      return true;
+    } catch (problem) {
+      handleError(problem);
+      return false;
+    } finally { finish(); }
   }
 
   function signOut() {
-    saveCode('', false);
+    void endSession(code).catch(() => {});
+    saveMemberSession('');
     setCode('');
     setHub(null);
     setSelected('');
     setArchiveRound(null);
     setError('');
+  }
+
+  async function resetMember(id: string) {
+    if (!begin()) return false;
+    try { await resetPassword(code, id); return true; }
+    catch (problem) { handleError(problem); return false; }
+    finally { finish(); }
   }
 
   async function refresh() {
@@ -173,6 +199,7 @@ export function MemberHub() {
       const next = await readHub(code);
       if (selected) setArchiveRound((await readHub(code, selected)).round);
       setHub(next);
+      saveMemberSession(code, next.member.id);
     } catch (problem) { handleError(problem); }
     finally { finish(); }
   }
@@ -204,7 +231,9 @@ export function MemberHub() {
 
   const signInPanel = !hub && (busy && Boolean(code)
     ? <div className="vu-hub-card vu-hub-signin" role="status">Checking member access…</div>
-    : <SignIn busy={busy} submit={signIn} />);
+    : code ? <div className="vu-hub-card vu-hub-signin">
+      <p>Couldn’t load your session.</p><button className="vu-hub-button" onClick={() => void refresh()}>Retry</button>
+    </div> : <SignIn busy={busy} submit={signIn} />);
 
   return <div className="vu-hub">
     <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" image={null} noindex />
@@ -218,12 +247,12 @@ export function MemberHub() {
       <section className="vu-hub-hero" aria-labelledby="vu-hub-heading">
         <div className="vu-hub-hero-copy">
           <h1 id="vu-hub-heading">Member Hub</h1>
-          <p>{hubDescription.replace(' for Vocal U', '')}</p>
         </div>
       </section>
       <div className="vu-hub-toolbar">
         <nav aria-label="Member hub">
           <Link to="/s" aria-current={view === 'overview' ? 'page' : undefined}>Overview</Link>
+          <Link to="/s?view=rehearsals" aria-current={view === 'rehearsals' ? 'page' : undefined}>Rehearsals</Link>
           <Link to={votingPath} aria-current={view === 'voting' ? 'page' : undefined}>Song voting</Link>
           {hub?.member.role === 'officer' && <Link to="/s?view=officers" aria-current={view === 'officers' ? 'page' : undefined}>
             Officers
@@ -241,7 +270,11 @@ export function MemberHub() {
       {view === 'overview' && <Overview hub={hub} signIn={signInPanel} />}
       {view === 'voting' && (hub ? <Voting hub={hub} round={selected ? archiveRound : hub.round} selected={selected}
         select={id => void selectRound(id)} run={run} busy={busy} /> : signInPanel)}
-      {hub && view === 'officers' && <Officers hub={hub} run={run} busy={busy} />}
+      {view === 'rehearsals' && (hub ? <Rehearsals token={code} /> : signInPanel)}
+      {hub && view === 'officers' && <div className="vu-hub-officers">
+        <Rehearsals token={code} edit />
+        <Officers hub={hub} run={run} busy={busy} resetMember={resetMember} />
+      </div>}
     </div>
   </div>;
 }

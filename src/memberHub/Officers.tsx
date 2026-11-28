@@ -47,12 +47,13 @@ function ConfirmAction({ label, message, busy, confirm }: { label: string; messa
   </span> : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAsking(true)}>{label}</button>;
 }
 
-export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; busy: boolean }) {
+export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: RunAction; busy: boolean; resetMember: (id: string) => Promise<boolean> }) {
   const [editResource, setEditResource] = useState<Resource | 'new' | null>(null);
   const [issuedCode, setIssuedCode] = useState<{ name: string; code: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [ballotCopied, setBallotCopied] = useState(false);
   const [addingSong, setAddingSong] = useState(false);
+  const [accessStatus, setAccessStatus] = useState('');
   const round = hub.round?.phase === 'published' ? null : hub.round;
   const accepted = round?.songs.filter(song => song.accepted).length ?? 0;
 
@@ -72,16 +73,19 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
     const fields = new FormData(form);
     const name = String(fields.get('name')).trim();
     try {
-      const { issuedCode: code } = await run('invite', { name, role: fields.get('role') === 'officer' ? 'officer' : 'member' });
-      if (code) { setIssuedCode({ name, code }); setCopied(false); }
+      const role = fields.get('role') === 'officer' ? 'officer' : 'member';
+      const { issuedCode: code } = await run('invite', { name, role });
+      if (code && role === 'officer') { setIssuedCode({ name, code }); setCopied(false); }
+      setAccessStatus(role === 'member' ? `${name} can now set a password.` : 'Officer added.');
       form.reset();
     } catch { /* The hub displays the request error. */ }
   }
 
-  async function rotate(id: string, name: string) {
+  async function restoreAccess(id: string, name: string, officer: boolean) {
     try {
       const { issuedCode: code } = await run('rotate', { id });
-      if (code) { setIssuedCode({ name, code }); setCopied(false); }
+      if (code && officer) { setIssuedCode({ name, code }); setCopied(false); }
+      setAccessStatus(`Access restored for ${name}.`);
     } catch { /* The hub displays the request error. */ }
   }
 
@@ -161,11 +165,12 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
           <label>Member name<input name="name" maxLength={80} required /></label>
           <label>Access<select name="role"><option value="member">Member</option><option value="officer">Officer</option></select></label>
         </div>
-        <button className="vu-hub-button" disabled={busy || Boolean(issuedCode)}>Create code</button>
+        <button className="vu-hub-button" disabled={busy || Boolean(issuedCode)}>Add to roster</button>
       </form>
+      <p role="status" className="vu-hub-note">{accessStatus}</p>
       {issuedCode && <div className="vu-hub-issued" role="status">
         <strong>Code for {issuedCode.name}</strong>
-        <p>Copy it now and send it to them privately. This code is shown once.</p>
+        <p>Send this privately so they can set their officer password.</p>
         <code>{issuedCode.code}</code>
         <div className="vu-hub-actions">
           <button className="vu-hub-button" onClick={async () => setCopied(await copyText(issuedCode.code))}>
@@ -178,8 +183,10 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
         {hub.people?.map(person => <li key={person.id} className="vu-hub-review-row">
           <span><strong>{person.name}</strong><small>{person.role === 'officer' ? 'Officer' : 'Member'}{person.id === hub.member.id ? ' · You' : ''}{!person.active ? ' · Access off' : ''}</small></span>
           {person.id !== hub.member.id && <div className="vu-hub-actions">
-            <ConfirmAction label="New code" message={`Issue a new code for ${person.name}?`} busy={busy || Boolean(issuedCode)}
-              confirm={() => void rotate(person.id, person.name)} />
+            {person.active && person.role === 'member' && <ConfirmAction label="Reset password" message={`Let ${person.name} set a new password?`} busy={busy}
+              confirm={() => void resetMember(person.id).then(ok => { if (ok) setAccessStatus(`${person.name} can set a new password.`); })} />}
+            {!person.active && <ConfirmAction label="Restore access" message={`Restore access for ${person.name}?`} busy={busy || Boolean(issuedCode)}
+              confirm={() => void restoreAccess(person.id, person.name, person.role === 'officer')} />}
             {person.active && <ConfirmAction label="Turn off" message={`Turn off access for ${person.name}?`} busy={busy}
               confirm={() => void run('revoke', { id: person.id }).catch(() => {})} />}
           </div>}

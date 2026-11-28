@@ -23,16 +23,11 @@
 }
 .vu-hub-website:hover { text-decoration: underline; text-underline-offset: 3px; }
 .vu-hub-body { padding: 32px 0 56px; }
-.vu-hub-hero {
-    display: flex; align-items: center; min-height: 174px;
-    color: var(--hub-ink); background: var(--hub-blue); border-radius: 16px;
-}
-.vu-hub-hero-copy { padding: 30px clamp(18px, 5vw, 52px); }
+.vu-hub-hero { padding: 12px 0 4px; }
 .vu-hub h1, .vu-hub h2, .vu-hub h3 {
-    margin: 0; font-family: var(--font-yearbook-stack); font-weight: 400; line-height: 1.05;
+    margin: 0; font-family: var(--font-yearbook-stack); font-weight: 400; line-height: 1.1;
 }
-.vu-hub h1 { font-size: clamp(2.1rem, 5vw, 4.75rem); }
-.vu-hub-hero p { margin: 10px 0 0; font-size: clamp(1rem, 1.6vw, 1.18rem); font-weight: 550; }
+.vu-hub h1 { font-size: clamp(2.15rem, 5vw, 3.85rem); }
 .vu-hub-toolbar {
     display: flex; justify-content: space-between; align-items: center; gap: 14px;
     border-bottom: 1px solid var(--hub-line); margin: 13px 0 24px;
@@ -91,21 +86,18 @@
 .vu-hub-button:hover { background: var(--hub-ink); }
 .vu-hub-secondary:hover, .vu-hub-secondary[aria-pressed="true"] { background: var(--hub-powder); border-color: var(--hub-blue); }
 .vu-hub button:disabled { cursor: default; opacity: .55; }
-.vu-hub :is(button, a, input, select):focus-visible { outline: 3px solid #486f9b; outline-offset: 3px; }
+.vu-hub :is(button, a, input, select, textarea):focus-visible { outline: 3px solid #486f9b; outline-offset: 3px; }
 .vu-hub-top :is(a, button):focus-visible { outline-color: white; }
 .vu-hub-form { display: grid; gap: 14px; }
 .vu-hub-form label, .vu-hub-archive { display: grid; gap: 5px; min-width: 0; font-size: .875rem; font-weight: 650; }
 .vu-hub-form label > span { display: inline; color: var(--hub-muted); font-weight: 400; }
-.vu-hub input:not([type=checkbox]), .vu-hub select {
+.vu-hub input:not([type=checkbox]), .vu-hub select, .vu-hub textarea {
     width: 100%; min-width: 0; min-height: 44px; padding: 8px 11px; border: 1px solid #a4b5c9;
     border-radius: 8px; background-color: white; color: var(--hub-ink); font: inherit; font-size: 1rem;
 }
 .vu-hub select { padding-right: 24px; }
 .vu-hub input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--hub-navy); }
-.vu-hub-form .vu-hub-remember { display: flex; align-items: center; gap: 8px; font-weight: 500; min-height: 34px; }
 .vu-hub-signin .vu-hub-form { gap: 11px; }
-.vu-hub-code-field { display: flex; gap: 6px; }
-.vu-hub-code-field button { flex-shrink: 0; }
 .vu-hub-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .vu-hub-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .vu-hub-actions > span:not(.vu-hub-confirm) { font-size: .875rem; }
@@ -155,11 +147,23 @@
 .vu-hub-issued p { margin: 5px 0 9px; font-size: .875rem; }
 .vu-hub-issued code { display: inline-block; margin-bottom: 9px; word-break: break-all; }
 
+.vu-hub-schedule .vu-hub-section-heading { justify-content: space-between; }
+.vu-hub-regular {
+    display: flex; flex-wrap: wrap; gap: 10px 44px; margin: 0 0 18px; padding: 0 0 15px;
+    border-bottom: 1px solid var(--hub-line);
+}
+.vu-hub-regular dt { font-weight: 650; }
+.vu-hub-regular dd { margin: 0; }
+.vu-hub-dates li { align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.vu-hub-dates li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.vu-hub-targets { margin: 6px 0 0; white-space: pre-wrap; }
+.vu-hub-schedule textarea { resize: vertical; }
+.vu-hub-schedule form { margin: 12px 0; }
+.vu-hub-link-list strong { text-decoration: underline; text-underline-offset: 3px; }
+
 @media (max-width: 760px) {
     .vu-hub-container { width: calc(100% - 32px); }
     .vu-hub-body { padding-top: 18px; }
-    .vu-hub-hero { min-height: 144px; }
-    .vu-hub-hero-copy { padding: 22px; }
     .vu-hub-toolbar { align-items: flex-start; flex-direction: column; gap: 0; }
     .vu-hub-toolbar nav { gap: 1px; }
     .vu-hub-toolbar nav a { padding: 0 8px; }
@@ -170,8 +174,6 @@
 }
 @media (max-width: 460px) {
     .vu-hub-top .vu-hub-container { min-height: 61px; }
-    .vu-hub-hero-copy { padding: 23px 19px; }
-    .vu-hub-hero p { margin-top: 7px; }
     .vu-hub-fields, .vu-hub-round-fields { grid-template-columns: 1fr; }
     .vu-hub-archive { margin-left: 0; width: 100%; }
     .vu-hub-archive select { max-width: none; }

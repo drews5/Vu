@@ -1,9 +1,10 @@
+import { usePracticeSettings } from './settings';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Crosshair, Expand, LocateFixed, Minus, Plus, Shrink } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { staffAt, type Chart, type ScoreSystem } from './chart';
-import { fileUrl, formatTime, readSetting, saveSetting, type MusicFile } from './catalog';
+import { fileUrl, formatTime, type MusicFile } from './catalog';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -140,6 +141,7 @@ const estimate = (page: number, pages: number, duration: number) => duration * (
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export function Score({ file, scores, selectScore, currentTime, duration, seek, focus, toggleFocus, chart, part, measure, seekMeasure, highlight }: ScoreProps) {
+  const { read: readSetting, save: saveSetting } = usePracticeSettings();
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [failure, setFailure] = useState(false);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
