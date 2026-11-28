@@ -1,20 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { RehearsalCalendar, rehearsalType } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
 
 const central = 'America/Chicago';
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-function centralDate() {
+export function centralDate() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: central, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
-export function Rehearsals({ token, edit = false }: { token: string; edit?: boolean }) {
+export type RehearsalSource = (action?: 'list' | 'save' | 'remove', fields?: Partial<Rehearsal>) => Promise<Rehearsal[]>;
+
+type RehearsalProps = { edit?: boolean } & ({ token: string; source?: never } | { source: RehearsalSource; token?: never });
+
+export function Rehearsals({ token, edit = false, source }: RehearsalProps) {
   const [items, setItems] = useState<Rehearsal[] | null>(null);
   const [editing, setEditing] = useState<Rehearsal | 'new' | null>(null);
   const [remove, setRemove] = useState('');
   const [past, setPast] = useState(false);
   const [all, setAll] = useState(false);
+  const [layout, setLayout] = useState<'month' | 'list'>('month');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const today = centralDate();
@@ -22,16 +28,16 @@ export function Rehearsals({ token, edit = false }: { token: string; edit?: bool
 
   useEffect(() => {
     let active = true;
-    readRehearsals(token).then(value => { if (active) setItems(value); })
+    (source ? source() : readRehearsals(token!)).then(value => { if (active) setItems(value); })
       .catch(problem => { if (active) setError(problem.message); });
     return () => { active = false; };
-  }, [token]);
+  }, [source, token]);
 
   async function change(action: 'save' | 'remove', fields: Partial<Rehearsal>) {
     setBusy(true);
     setError('');
     try {
-      setItems(await readRehearsals(token, action, fields));
+      setItems(await (source ? source(action, fields) : readRehearsals(token!, action, fields)));
       setEditing(null);
       setRemove('');
     } catch (problem) { setError(problem instanceof Error ? problem.message : 'Couldn’t update rehearsal.'); }
@@ -46,9 +52,30 @@ export function Rehearsals({ token, edit = false }: { token: string; edit?: bool
 
   const matching = items?.filter(item => past ? item.day < today : item.day >= today);
   const visible = all || edit || past ? matching : matching?.slice(0, 8);
+  function details(item: Rehearsal) {
+    const kind = rehearsalType(item);
+    return <>
+      <div>
+        <div className="vu-calendar-detail-title">
+          <strong><time dateTime={item.day}>{dateLabel.format(new Date(item.day + 'T00:00:00Z'))}</time></strong>
+          {(kind === 'Dress' || kind === 'Tentative') && <span className="vu-calendar-kind" data-type={kind.toLowerCase()}>{kind}</span>}
+        </div>
+        {(item.time || item.room) && <p className="vu-hub-note">{[item.time, item.room].filter(Boolean).join(' · ')}</p>}
+        {item.targets && <p className="vu-hub-targets">{item.targets}</p>}
+      </div>
+      {edit && <div className="vu-hub-actions">
+        <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => {setEditing(item); setRemove('');}}>Edit</button>
+        <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => {
+          if (remove === item.id) void change('remove', { id: item.id }); else setRemove(item.id);
+        }}>{remove === item.id ? 'Confirm removal' : 'Remove'}</button>
+        {remove === item.id && <button className="vu-hub-secondary" type="button" onClick={() => setRemove('')}>Cancel removal</button>}
+      </div>}
+    </>;
+  }
+
   return <section className="vu-hub-card vu-hub-schedule">
     <div className="vu-hub-section-heading">
-      <h2>{edit ? 'Edit rehearsals' : 'Rehearsal schedule'}</h2>
+      <h2>{source ? 'Rehearsal demo' : edit ? 'Edit rehearsals' : 'Rehearsal schedule'}</h2>
       {!edit && <div className="vu-hub-actions">
         <a className="vu-hub-secondary" href="https://docs.google.com/document/d/1QkHRktAzkO4Z6T9qjxq0HkXpqjGz_lR0dCdra5MXSTM/edit" target="_blank" rel="noreferrer">Calendar doc</a>
         <Link to="/rehearsal" className="vu-hub-secondary">Practice tracks</Link>
@@ -73,27 +100,25 @@ export function Rehearsals({ token, edit = false }: { token: string; edit?: bool
       </div>
     </form>}
     {!items && !error && <p role="status">Loading rehearsal schedule…</p>}
-    {items && !visible?.length && <p className="vu-hub-note">{past ? 'No past rehearsals.' : 'No upcoming rehearsals posted.'}</p>}
-    {(visible?.length ?? 0) > 0 && <ul className="vu-hub-list vu-hub-dates">
-      {visible?.map(item => <li key={item.id}>
-        <div>
-          <strong><time dateTime={item.day}>{dateLabel.format(new Date(item.day + 'T00:00:00Z'))}</time></strong>
-          {(item.time || item.room) && <p className="vu-hub-note">{[item.time, item.room].filter(Boolean).join(' · ')}</p>}
-          {item.targets && <p className="vu-hub-targets">{item.targets}</p>}
-        </div>
-        {edit && <div className="vu-hub-actions">
-          <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => setEditing(item)}>Edit</button>
-          <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => {
-            if (remove === item.id) void change('remove', { id: item.id }); else setRemove(item.id);
-          }}>{remove === item.id ? 'Confirm removal' : 'Remove'}</button>
-        </div>}
-      </li>)}
-    </ul>}
-    {!edit && !past && (matching?.length ?? 0) > 8 && <button className="vu-hub-secondary" type="button" onClick={() => setAll(value => !value)}>
-      {all ? 'Show fewer dates' : 'Show all upcoming dates'}
-    </button>}
-    {items?.some(item => item.day < today) && <button className="vu-hub-secondary" type="button" onClick={() => setPast(value => !value)}>
-      {past ? 'Back to upcoming' : 'Past rehearsals'}
-    </button>}
+    {items && <>
+      <div className="vu-calendar-view" role="group" aria-label="Schedule view">
+        <button type="button" className="vu-hub-secondary" aria-pressed={layout === 'month'} onClick={() => setLayout('month')}>Month</button>
+        <button type="button" className="vu-hub-secondary" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}>List</button>
+      </div>
+      {layout === 'month'
+        ? <RehearsalCalendar items={items} today={today} details={details} />
+        : <>
+          {visible?.length ? <ul className="vu-hub-list vu-hub-dates">{visible.map(item => <li key={item.id}>{details(item)}</li>)}</ul>
+            : <p className="vu-hub-note">{past ? 'No past rehearsals.' : 'No upcoming rehearsals posted.'}</p>}
+          <div className="vu-hub-actions">
+            {!edit && !past && (matching?.length ?? 0) > 8 && <button className="vu-hub-secondary" type="button" onClick={() => setAll(value => !value)}>
+              {all ? 'Show fewer dates' : 'Show all upcoming dates'}
+            </button>}
+            {items.some(item => item.day < today) && <button className="vu-hub-secondary" type="button" onClick={() => setPast(value => !value)}>
+              {past ? 'Back to upcoming' : 'Past rehearsals'}
+            </button>}
+          </div>
+        </>}
+    </>}
   </section>;
 }

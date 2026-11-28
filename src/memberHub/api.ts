@@ -22,7 +22,7 @@ export type Round = {
   ballotCount: number | null;
 };
 export type HubState = {
-  member: Person;
+  member: Person & { canManageRoster: boolean };
   resources: Resource[];
   people: (Person & { active: boolean })[] | null;
   archive: Pick<Round, 'id' | 'title'>[];
@@ -37,7 +37,8 @@ type Action =
   | ['phase', { roundId: string; phase: Phase | 'cancelled' }]
   | ['addResource' | 'editResource', Omit<Resource, 'id'> & { id?: string }]
   | ['removeResource' | 'rotate' | 'revoke', { id: string }]
-  | ['invite', { name: string; role: Person['role'] }];
+  | ['invite', { name: string; role: Person['role'] }]
+  | ['editMember', { id: string; name: string; role: Person['role'] }];
 
 export type RunAction = (...args: Action) => Promise<{ issuedCode: string | null }>;
 
@@ -71,7 +72,7 @@ export function httpsLink(value: string | null) {
   } catch { return undefined; }
 }
 
-export type RosterEntry = { id: string; name: string; claimed: boolean; officer: boolean };
+export type RosterEntry = { id: string; name: string; claimed: boolean; requiresSetup: boolean };
 export type Rehearsal = { id: string; day: string; time: string; room: string; targets: string };
 
 export async function readRoster(): Promise<RosterEntry[]> {

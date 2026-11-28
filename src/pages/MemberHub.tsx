@@ -5,6 +5,7 @@ import showcase from '../data/currentShowcase.json';
 import { HubError, endSession, httpsLink, passwordSignIn, readHub, readRoster, resetPassword, writeHub, type HubState, type RosterEntry, type RunAction, type Round } from '../memberHub/api';
 import { readMemberSession, saveMemberSession } from '../memberHub/session';
 import { Rehearsals } from '../memberHub/Rehearsals';
+import { HubDemos } from '../memberHub/Demos';
 import { Officers } from '../memberHub/Officers';
 import { Voting, phaseLabel } from '../memberHub/Voting';
 import '../styles/member-hub.css';
@@ -56,7 +57,7 @@ function SignIn({ submit, busy }: {
               autoComplete={member.claimed ? 'current-password' : 'new-password'} />
           </label>
           {!member.claimed && <p className="vu-hub-note">Use at least 8 characters.</p>}
-          {!member.claimed && member.officer && <label>Officer setup code
+          {!member.claimed && member.requiresSetup && <label>Officer setup code
             <input name="setup" type="password" autoComplete="off" maxLength={32} required />
           </label>}
           <button className="vu-hub-button" disabled={busy}>{busy ? 'Signing in…' : member.claimed ? 'Sign in' : 'Set password'}</button>
@@ -112,9 +113,11 @@ export function MemberHub() {
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
   const working = useRef(false);
-  const view = query.get('view') === 'rehearsals' ? 'rehearsals'
+  const officer = hub?.member.role === 'officer';
+  const view = query.get('view') === 'demos' && officer ? 'demos'
+    : query.get('view') === 'rehearsals' ? 'rehearsals'
     : query.get('view') === 'voting' ? 'voting'
-    : query.get('view') === 'officers' && hub?.member.role === 'officer' ? 'officers' : 'overview';
+    : query.get('view') === 'officers' && officer ? 'officers' : 'overview';
 
   function handleError(problem: unknown) {
     if (problem instanceof HubError && problem.code === 'PT401') {
@@ -254,9 +257,10 @@ export function MemberHub() {
           <Link to="/s" aria-current={view === 'overview' ? 'page' : undefined}>Overview</Link>
           <Link to="/s?view=rehearsals" aria-current={view === 'rehearsals' ? 'page' : undefined}>Rehearsals</Link>
           <Link to={votingPath} aria-current={view === 'voting' ? 'page' : undefined}>Song voting</Link>
-          {hub?.member.role === 'officer' && <Link to="/s?view=officers" aria-current={view === 'officers' ? 'page' : undefined}>
+          {officer && <Link to="/s?view=officers" aria-current={view === 'officers' ? 'page' : undefined}>
             Officers
           </Link>}
+          {officer && <Link to="/s?view=demos" aria-current={view === 'demos' ? 'page' : undefined}>Demos</Link>}
         </nav>
         {hub && <div className="vu-hub-account">
           <span>{hub.member.name}</span>
@@ -271,6 +275,7 @@ export function MemberHub() {
       {view === 'voting' && (hub ? <Voting hub={hub} round={selected ? archiveRound : hub.round} selected={selected}
         select={id => void selectRound(id)} run={run} busy={busy} /> : signInPanel)}
       {view === 'rehearsals' && (hub ? <Rehearsals token={code} /> : signInPanel)}
+      {hub && view === 'demos' && <HubDemos />}
       {hub && view === 'officers' && <div className="vu-hub-officers">
         <Rehearsals token={code} edit />
         <Officers hub={hub} run={run} busy={busy} resetMember={resetMember} />

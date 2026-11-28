@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { copyText } from '../utils/clipboard';
-import { httpsLink, type HubState, type Resource, type RunAction } from './api';
+import { httpsLink, type HubState, type Person, type Resource, type Round, type RunAction } from './api';
 import { phaseLabel, SongName, SuggestionForm } from './Voting';
 
 function OfficerSection({ title, children }: { title: string; children: ReactNode }) {
@@ -47,14 +47,13 @@ function ConfirmAction({ label, message, busy, confirm }: { label: string; messa
   </span> : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAsking(true)}>{label}</button>;
 }
 
-export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: RunAction; busy: boolean; resetMember: (id: string) => Promise<boolean> }) {
-  const [editResource, setEditResource] = useState<Resource | 'new' | null>(null);
-  const [issuedCode, setIssuedCode] = useState<{ name: string; code: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+
+export function OfficerVoting({ round: currentRound, run, busy, demo = false }: {
+  round: Round | null; run: RunAction; busy: boolean; demo?: boolean;
+}) {
   const [ballotCopied, setBallotCopied] = useState(false);
   const [addingSong, setAddingSong] = useState(false);
-  const [accessStatus, setAccessStatus] = useState('');
-  const round = hub.round?.phase === 'published' ? null : hub.round;
+  const round = currentRound?.phase === 'published' ? null : currentRound;
   const accepted = round?.songs.filter(song => song.accepted).length ?? 0;
 
   async function newRound(event: FormEvent<HTMLFormElement>) {
@@ -67,30 +66,7 @@ export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: 
     } catch { /* The hub displays the request error. */ }
   }
 
-  async function invite(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    const name = String(fields.get('name')).trim();
-    try {
-      const role = fields.get('role') === 'officer' ? 'officer' : 'member';
-      const { issuedCode: code } = await run('invite', { name, role });
-      if (code && role === 'officer') { setIssuedCode({ name, code }); setCopied(false); }
-      setAccessStatus(role === 'member' ? `${name} can now set a password.` : 'Officer added.');
-      form.reset();
-    } catch { /* The hub displays the request error. */ }
-  }
-
-  async function restoreAccess(id: string, name: string, officer: boolean) {
-    try {
-      const { issuedCode: code } = await run('rotate', { id });
-      if (code && officer) { setIssuedCode({ name, code }); setCopied(false); }
-      setAccessStatus(`Access restored for ${name}.`);
-    } catch { /* The hub displays the request error. */ }
-  }
-
-  return <div className="vu-hub-officers">
-    <OfficerSection title="Manage voting">
+  return <OfficerSection title="Manage voting">
       {!round ? <form className="vu-hub-form" onSubmit={newRound}>
         <div className="vu-hub-fields vu-hub-round-fields">
           <label>Round name<input name="title" required maxLength={100} placeholder="Spring repertoire" /></label>
@@ -99,7 +75,7 @@ export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: 
         <button className="vu-hub-button" disabled={busy}>Start taking suggestions</button>
       </form> : <>
         <div className="vu-hub-round-heading"><h3>{round.title}</h3><span className="vu-hub-phase">{phaseLabel[round.phase]}</span></div>
-        {round.phase !== 'closed' && <button className="vu-hub-secondary vu-hub-share" onClick={async () => {
+        {!demo && round.phase !== 'closed' && <button className="vu-hub-secondary vu-hub-share" onClick={async () => {
           setBallotCopied(await copyText(new URL('/s?view=voting', window.location.origin).href));
         }}>{ballotCopied ? 'Link copied' : 'Copy voting link'}</button>}
         {round.phase === 'suggestions' ? <>
@@ -138,8 +114,33 @@ export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: 
             </>}
         </>}
       </>}
-    </OfficerSection>
+    </OfficerSection>;
+}
 
+export function Officers({ hub, run, busy, resetMember }: {
+  hub: HubState; run: RunAction; busy: boolean; resetMember: (id: string) => Promise<boolean>;
+}) {
+  const [editResource, setEditResource] = useState<Resource | 'new' | null>(null);
+  const [editMember, setEditMember] = useState<Person | null>(null);
+  const [accessStatus, setAccessStatus] = useState('');
+
+  async function saveMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const name = String(fields.get('name')).trim();
+    const role = fields.get('role') === 'officer' ? 'officer' : 'member';
+    try {
+      if (editMember) await run('editMember', { id: editMember.id, name, role });
+      else await run('invite', { name, role });
+      setAccessStatus(editMember ? `Saved changes for ${name}.` : `${name} can set a password.`);
+      setEditMember(null);
+      form.reset();
+    } catch { /* The hub displays the request error. */ }
+  }
+
+  return <div className="vu-hub-officers">
+    <OfficerVoting round={hub.round} run={run} busy={busy} />
     <OfficerSection title="Resource links">
       {hub.resources.length === 0 && <p className="vu-hub-note">Add the Drive folder, group chat, or any link members need.</p>}
       <ul className="vu-hub-list">
@@ -159,39 +160,36 @@ export function Officers({ hub, run, busy, resetMember }: { hub: HubState; run: 
         : <button className="vu-hub-secondary" onClick={() => setEditResource('new')} disabled={busy}>Add link</button>}
     </OfficerSection>
 
-    <OfficerSection title="Member access">
-      <form className="vu-hub-form" onSubmit={invite}>
+
+    {hub.member.canManageRoster && <OfficerSection title="Roster">
+      <form className="vu-hub-form" key={editMember?.id ?? 'new'} onSubmit={saveMember}>
         <div className="vu-hub-fields">
-          <label>Member name<input name="name" maxLength={80} required /></label>
-          <label>Access<select name="role"><option value="member">Member</option><option value="officer">Officer</option></select></label>
+          <label>Member name<input name="name" maxLength={80} required defaultValue={editMember?.name} /></label>
+          <label>Access<select name="role" defaultValue={editMember?.role ?? 'member'}>
+            <option value="member">Member</option><option value="officer">Officer</option>
+          </select></label>
         </div>
-        <button className="vu-hub-button" disabled={busy || Boolean(issuedCode)}>Add to roster</button>
+        <div className="vu-hub-actions">
+          <button className="vu-hub-button" disabled={busy}>{editMember ? 'Save member' : 'Add to roster'}</button>
+          {editMember && <button className="vu-hub-secondary" type="button" onClick={() => setEditMember(null)}>Cancel</button>}
+        </div>
       </form>
       <p role="status" className="vu-hub-note">{accessStatus}</p>
-      {issuedCode && <div className="vu-hub-issued" role="status">
-        <strong>Code for {issuedCode.name}</strong>
-        <p>Send this privately so they can set their officer password.</p>
-        <code>{issuedCode.code}</code>
-        <div className="vu-hub-actions">
-          <button className="vu-hub-button" onClick={async () => setCopied(await copyText(issuedCode.code))}>
-            {copied ? 'Copied' : 'Copy code'}
-          </button>
-          <button className="vu-hub-secondary" onClick={() => setIssuedCode(null)}>Done</button>
-        </div>
-      </div>}
       <ul className="vu-hub-list">
         {hub.people?.map(person => <li key={person.id} className="vu-hub-review-row">
-          <span><strong>{person.name}</strong><small>{person.role === 'officer' ? 'Officer' : 'Member'}{person.id === hub.member.id ? ' · You' : ''}{!person.active ? ' · Access off' : ''}</small></span>
+          <span><strong>{person.name}</strong><small>{person.id === hub.member.id
+            ? 'Roster admin · You' : person.role === 'officer' ? 'Officer' : 'Member'}{!person.active ? ' · Access off' : ''}</small></span>
           {person.id !== hub.member.id && <div className="vu-hub-actions">
-            {person.active && person.role === 'member' && <ConfirmAction label="Reset password" message={`Let ${person.name} set a new password?`} busy={busy}
+            <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => setEditMember(person)} aria-label={`Edit ${person.name}`}>Edit</button>
+            {person.active && <ConfirmAction label="Reset password" message={`Let ${person.name} set a new password?`} busy={busy}
               confirm={() => void resetMember(person.id).then(ok => { if (ok) setAccessStatus(`${person.name} can set a new password.`); })} />}
-            {!person.active && <ConfirmAction label="Restore access" message={`Restore access for ${person.name}?`} busy={busy || Boolean(issuedCode)}
-              confirm={() => void restoreAccess(person.id, person.name, person.role === 'officer')} />}
-            {person.active && <ConfirmAction label="Turn off" message={`Turn off access for ${person.name}?`} busy={busy}
+            {!person.active && <ConfirmAction label="Restore access" message={`Restore access for ${person.name}?`} busy={busy}
+              confirm={() => void run('rotate', { id: person.id }).then(() => setAccessStatus(`Access restored for ${person.name}.`)).catch(() => {})} />}
+            {person.active && <ConfirmAction label="Turn off access" message={`Turn off access for ${person.name}?`} busy={busy}
               confirm={() => void run('revoke', { id: person.id }).catch(() => {})} />}
           </div>}
         </li>)}
       </ul>
-    </OfficerSection>
+    </OfficerSection>}
   </div>;
 }

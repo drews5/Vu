@@ -94,7 +94,7 @@ with new_code as (
 select new_code.code from new_code cross join officer;
 ```
 
-The code is a sign-in credential. Give it to that officer privately. They select their name at `/s`, enter the setup code once, and choose a password. Members select their own names and set a password without a code. Officers manage the roster, password resets, rehearsal dates and targets, and resource links in **Officers**. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
+The code is a sign-in credential. Give it to that officer privately. Drew selects his name at `/s`, enters the initial roster-admin setup code if starting from a fresh database, and chooses a password. Members and other officers select their names and set a password. Officers can manage voting, rehearsals, and resource links. Only the roster admin can change roster entries or reset passwords. **Demos** gives officers local practice versions of voting and rehearsal editing. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
 
 Each voting round starts with suggestions. Officers approve the shortlist, open voting, then close voting to review aggregate totals. **Post results** makes those totals visible to members. Each member can save or revise one ballot and pick up to the number of songs set for the round. Published rounds remain available from the round selector.
 
