@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   CalendarDays, ChevronRight, ClipboardList, ExternalLink, Headphones, House, KeyRound, Link2, RefreshCw, Vote,
 } from 'lucide-react';
@@ -60,10 +60,10 @@ function SignIn({ submit, busy }: { submit: (code: string, remember: boolean) =>
   </section>;
 }
 
-function Overview({ hub }: { hub: HubState | null }) {
+function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) {
   const upcoming = Date.now() < Date.parse(showcase.endDate);
-  return <div className="vu-hub-overview">
-    <section className="vu-hub-card" aria-labelledby="vu-hub-links-label">
+  return <div className={`vu-hub-overview ${hub ? 'is-member' : 'is-guest'}`}>
+    <section className="vu-hub-card vu-hub-links" aria-labelledby="vu-hub-links-label">
       <div className="vu-hub-section-heading">
         <h2 id="vu-hub-links-label">Quick links</h2>
       </div>
@@ -89,6 +89,7 @@ function Overview({ hub }: { hub: HubState | null }) {
         })}
       </ul>
     </section>
+    {signIn}
     <section className="vu-hub-event" aria-labelledby="vu-hub-event-heading">
       <div className="vu-hub-icon"><CalendarDays size={21} /></div>
       <div>
@@ -213,6 +214,10 @@ export function MemberHub() {
     } finally { finish(); }
   };
 
+  const signInPanel = !hub && (busy && Boolean(code)
+    ? <div className="vu-hub-card vu-hub-signin" role="status">Checking member access…</div>
+    : <SignIn busy={busy} submit={signIn} />);
+
   return <div className="vu-hub">
     <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" noindex />
     <header className="vu-hub-top">
@@ -227,7 +232,9 @@ export function MemberHub() {
           <h1 id="vu-hub-heading">Member Hub</h1>
           <p>{hubDescription.replace(' for Vocal U', '')}</p>
         </div>
-        <img src={performance} alt="Vocal U performing at ICCA" width="1500" height="1000" />
+        <div className="vu-hub-hero-photo">
+          <img src={performance} alt="Vocal U performing at ICCA" width="1500" height="1000" />
+        </div>
       </section>
       <div className="vu-hub-toolbar">
         <nav aria-label="Member hub">
@@ -246,14 +253,10 @@ export function MemberHub() {
         </div>}
       </div>
       {error && <div className="vu-hub-banner" role="alert">{error}</div>}
-      <div className={view === 'overview' && !hub ? 'vu-hub-layout' : undefined}>
-        {view === 'overview' && <Overview hub={hub} />}
-        {!hub && (busy && Boolean(code) ? <div className="vu-hub-card" role="status">Checking member access…</div>
-          : <SignIn busy={busy} submit={signIn} />)}
-        {hub && view === 'voting' && <Voting hub={hub} round={selected ? archiveRound : hub.round} selected={selected}
-          select={id => void selectRound(id)} run={run} busy={busy} />}
-        {hub && view === 'officers' && <Officers hub={hub} run={run} busy={busy} />}
-      </div>
+      {view === 'overview' && <Overview hub={hub} signIn={signInPanel} />}
+      {view === 'voting' && (hub ? <Voting hub={hub} round={selected ? archiveRound : hub.round} selected={selected}
+        select={id => void selectRound(id)} run={run} busy={busy} /> : signInPanel)}
+      {hub && view === 'officers' && <Officers hub={hub} run={run} busy={busy} />}
     </div>
   </div>;
 }

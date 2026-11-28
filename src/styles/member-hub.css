@@ -31,7 +31,8 @@
 }
 .vu-hub h1 { font-size: clamp(2.8rem, 6.65vw, 6rem); }
 .vu-hub-hero p { margin: 14px 0 0; max-width: 28ch; font-size: clamp(1rem, 1.6vw, 1.18rem); font-weight: 550; }
-.vu-hub-hero img { width: 100%; height: 100%; max-height: 300px; min-height: 0; object-fit: cover; object-position: center 58%; }
+.vu-hub-hero-photo { position: relative; }
+.vu-hub-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 58%; }
 .vu-hub-toolbar {
     display: flex; justify-content: space-between; align-items: center; gap: 14px;
     border-bottom: 1px solid var(--hub-line); margin: 13px 0 24px;
@@ -49,11 +50,17 @@
 .vu-hub-account { font-size: .875rem; color: var(--hub-muted); }
 .vu-hub-account > span { font-weight: 650; overflow-wrap: anywhere; }
 .vu-hub-account .vu-hub-secondary { border-color: transparent; }
-.vu-hub-layout { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(295px, 1fr); gap: 20px; align-items: start; }
+.vu-hub-overview {
+    display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(295px, 1fr); align-items: start; gap: 20px;
+}
+.vu-hub-overview.is-guest { grid-template-areas: "links signin" "event signin"; }
+.vu-hub-overview.is-member { grid-template-areas: "links event"; }
+.vu-hub-overview > .vu-hub-links { grid-area: links; }
+.vu-hub-overview > .vu-hub-signin { grid-area: signin; }
+.vu-hub-overview > .vu-hub-event { grid-area: event; }
 .vu-hub-card, .vu-hub-event {
     padding: clamp(18px, 2.8vw, 30px); border: 1px solid var(--hub-line); border-radius: 16px; background: white;
 }
-.vu-hub-overview { display: grid; gap: 20px; }
 .vu-hub-section-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 .vu-hub h2 { font-size: clamp(1.62rem, 3vw, 2.04rem); }
 .vu-hub h3 { font-size: clamp(1.55rem, 3vw, 1.95rem); overflow-wrap: anywhere; }
@@ -163,7 +170,9 @@
     .vu-hub-toolbar nav { gap: 1px; }
     .vu-hub-toolbar nav a { padding: 0 8px; }
     .vu-hub-account { padding: 8px 0 5px; }
-    .vu-hub-layout { grid-template-columns: minmax(0, 1fr); }
+    .vu-hub-overview { grid-template-columns: minmax(0, 1fr); }
+    .vu-hub-overview.is-guest { grid-template-areas: "links" "signin" "event"; }
+    .vu-hub-overview.is-member { grid-template-areas: "links" "event"; }
 }
 @media (max-width: 460px) {
     .vu-hub-top .vu-hub-container { min-height: 61px; }
@@ -171,7 +180,8 @@
     .vu-hub-hero { grid-template-columns: 1fr; }
     .vu-hub-hero-copy { padding: 23px 19px; }
     .vu-hub-hero p { margin-top: 7px; }
-    .vu-hub-hero img { height: 126px; object-position: center 56%; }
+    .vu-hub-hero-photo { height: 126px; }
+    .vu-hub-hero img { object-position: center 56%; }
     .vu-hub-fields, .vu-hub-round-fields { grid-template-columns: 1fr; }
     .vu-hub-archive { margin-left: 0; width: 100%; }
     .vu-hub-archive select { max-width: none; }
