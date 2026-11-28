@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { Check, CircleCheck, ListMusic, Music2, Plus, Vote } from 'lucide-react';
 import { httpsLink, type HubState, type Round, type RunAction, type Song } from './api';
 
 export const phaseLabel = {
@@ -54,7 +53,7 @@ export function SuggestionForm({ roundId, run, busy, done }: {
   return <form className="vu-hub-form" onSubmit={submit}>
     <SongFields />
     <div className="vu-hub-actions">
-      <button className="vu-hub-button" disabled={busy}><Plus size={17} /> Add song</button>
+      <button className="vu-hub-button" disabled={busy}>Add song</button>
       <span role="status">{status}</span>
     </div>
   </form>;
@@ -103,7 +102,7 @@ function SongBallot({ round, run, busy }: { round: Round; run: RunAction; busy: 
     <div className="vu-hub-actions vu-hub-ballot-actions">
       <span aria-live="polite">{picks.length} of {limit} selected</span>
       <button className="vu-hub-button" disabled={unchanged || busy}>
-        <Check size={17} /> {picks.length === 0 && saved.length > 0 ? 'Withdraw ballot' : 'Save ballot'}
+        {picks.length === 0 && saved.length > 0 ? 'Withdraw ballot' : 'Save ballot'}
       </button>
       <span role="status">{status || (unchanged && saved.length > 0 ? 'Ballot saved.' : '')}</span>
     </div>
@@ -119,7 +118,6 @@ export function Voting({ hub, round, run, busy, selected, select }: {
   const top = round?.songs[0]?.votes ?? 0;
   return <section className="vu-hub-card vu-hub-vote" aria-labelledby="vu-hub-vote-title">
     <div className="vu-hub-section-heading">
-      <div className="vu-hub-icon"><Vote size={21} /></div>
       <h2 id="vu-hub-vote-title">Song voting</h2>
       {options.length > 0 && <label className="vu-hub-archive">
         <span>Round</span>
@@ -131,7 +129,7 @@ export function Voting({ hub, round, run, busy, selected, select }: {
       </label>}
     </div>
 
-    {!round ? <div className="vu-hub-empty"><ListMusic size={26} /><p>No song vote is open right now.</p></div> : <>
+    {!round ? <div className="vu-hub-empty"><p>No song vote is open right now.</p></div> : <>
       <div className="vu-hub-round-heading">
         <h3>{round.title}</h3><span className="vu-hub-phase">{phaseLabel[round.phase]}</span>
       </div>
@@ -141,14 +139,14 @@ export function Voting({ hub, round, run, busy, selected, select }: {
         {round.songs.length > 0 && <div className="vu-hub-suggestions">
           <h4>Suggestions</h4>
           <ul className="vu-hub-list">
-            {round.songs.map(song => <li key={song.id}><Music2 size={17} /><SongName song={song} />
+            {round.songs.map(song => <li key={song.id}><SongName song={song} />
               <span>{song.accepted === true ? 'On ballot' : song.accepted === false ? 'Passed' : 'In review'}</span>
             </li>)}
           </ul>
         </div>}
       </>}
       {round.phase === 'voting' && <SongBallot key={round.id} round={round} run={run} busy={busy} />}
-      {round.phase === 'closed' && <div className="vu-hub-empty"><CircleCheck size={26} />
+      {round.phase === 'closed' && <div className="vu-hub-empty">
         <p>{round.picks.length > 0 ? 'Your ballot was saved. ' : ''}Results will appear here when officers post them.</p>
       </div>}
       {round.phase === 'published' && <>

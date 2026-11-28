@@ -1,12 +1,11 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ClipboardList, Copy, KeyRound, Link2, Plus } from 'lucide-react';
 import { copyText } from '../utils/clipboard';
 import { httpsLink, type HubState, type Resource, type RunAction } from './api';
 import { phaseLabel, SongName, SuggestionForm } from './Voting';
 
-function OfficerSection({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
+function OfficerSection({ title, children }: { title: string; children: ReactNode }) {
   return <section className="vu-hub-card">
-    <div className="vu-hub-section-heading"><div className="vu-hub-icon">{icon}</div><h2>{title}</h2></div>
+    <div className="vu-hub-section-heading"><h2>{title}</h2></div>
     {children}
   </section>;
 }
@@ -87,18 +86,18 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
   }
 
   return <div className="vu-hub-officers">
-    <OfficerSection title="Manage voting" icon={<ClipboardList size={21} />}>
+    <OfficerSection title="Manage voting">
       {!round ? <form className="vu-hub-form" onSubmit={newRound}>
         <div className="vu-hub-fields vu-hub-round-fields">
           <label>Round name<input name="title" required maxLength={100} placeholder="Spring repertoire" /></label>
           <label>Picks per member<input name="maxPicks" type="number" min="1" max="10" required defaultValue="3" /></label>
         </div>
-        <button className="vu-hub-button" disabled={busy}><Plus size={17} /> Start taking suggestions</button>
+        <button className="vu-hub-button" disabled={busy}>Start taking suggestions</button>
       </form> : <>
         <div className="vu-hub-round-heading"><h3>{round.title}</h3><span className="vu-hub-phase">{phaseLabel[round.phase]}</span></div>
         {round.phase !== 'closed' && <button className="vu-hub-secondary vu-hub-share" onClick={async () => {
           setBallotCopied(await copyText(new URL('/s?view=voting', window.location.origin).href));
-        }}><Copy size={16} /> {ballotCopied ? 'Link copied' : 'Copy voting link'}</button>}
+        }}>{ballotCopied ? 'Link copied' : 'Copy voting link'}</button>}
         {round.phase === 'suggestions' ? <>
           <p className="vu-hub-note">{accepted} approved · {round.songs.filter(song => song.accepted === null).length} to review</p>
           <ul className="vu-hub-list">
@@ -113,7 +112,7 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
             </li>)}
           </ul>
           {addingSong ? <SuggestionForm roundId={round.id} run={run} busy={busy} done={() => setAddingSong(false)} />
-            : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAddingSong(true)}><Plus size={16} /> Add a song</button>}
+            : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAddingSong(true)}>Add a song</button>}
           <div className="vu-hub-actions vu-hub-divider">
             {accepted > 0 && <ConfirmAction label="Open ballot" message="This closes suggestions and locks the approved songs." busy={busy}
               confirm={() => void run('phase', { roundId: round.id, phase: 'voting' }).catch(() => {})} />}
@@ -137,7 +136,7 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
       </>}
     </OfficerSection>
 
-    <OfficerSection title="Resource links" icon={<Link2 size={21} />}>
+    <OfficerSection title="Resource links">
       {hub.resources.length === 0 && <p className="vu-hub-note">Add the Drive folder, group chat, or any link members need.</p>}
       <ul className="vu-hub-list">
         {hub.resources.map(resource => <li key={resource.id} className="vu-hub-review-row">
@@ -153,16 +152,16 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
       </ul>
       {editResource ? <ResourceForm key={editResource === 'new' ? 'new' : editResource.id}
         resource={editResource === 'new' ? undefined : editResource} run={run} busy={busy} close={() => setEditResource(null)} />
-        : <button className="vu-hub-secondary" onClick={() => setEditResource('new')} disabled={busy}><Plus size={17} /> Add link</button>}
+        : <button className="vu-hub-secondary" onClick={() => setEditResource('new')} disabled={busy}>Add link</button>}
     </OfficerSection>
 
-    <OfficerSection title="Member access" icon={<KeyRound size={21} />}>
+    <OfficerSection title="Member access">
       <form className="vu-hub-form" onSubmit={invite}>
         <div className="vu-hub-fields">
           <label>Member name<input name="name" maxLength={80} required /></label>
           <label>Access<select name="role"><option value="member">Member</option><option value="officer">Officer</option></select></label>
         </div>
-        <button className="vu-hub-button" disabled={busy || Boolean(issuedCode)}><Plus size={17} /> Create code</button>
+        <button className="vu-hub-button" disabled={busy || Boolean(issuedCode)}>Create code</button>
       </form>
       {issuedCode && <div className="vu-hub-issued" role="status">
         <strong>Code for {issuedCode.name}</strong>
@@ -170,7 +169,7 @@ export function Officers({ hub, run, busy }: { hub: HubState; run: RunAction; bu
         <code>{issuedCode.code}</code>
         <div className="vu-hub-actions">
           <button className="vu-hub-button" onClick={async () => setCopied(await copyText(issuedCode.code))}>
-            <Copy size={16} /> {copied ? 'Copied' : 'Copy code'}
+            {copied ? 'Copied' : 'Copy code'}
           </button>
           <button className="vu-hub-secondary" onClick={() => setIssuedCode(null)}>Done</button>
         </div>

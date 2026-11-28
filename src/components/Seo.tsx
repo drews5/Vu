@@ -10,7 +10,7 @@ type SeoProps = {
   title: string;
   description: string;
   path?: string;
-  image?: string;
+  image?: string | null;
   type?: 'website' | 'article';
   noindex?: boolean;
   keywords?: string[];
@@ -77,7 +77,7 @@ export function Seo({
       ? title
       : `${title} | ${siteConfig.siteName}`;
   const canonicalUrl = toAbsoluteUrl(path);
-  const socialImage = toAbsoluteUrl(image || '/official-logo-preview.png');
+  const socialImage = image === null ? null : toAbsoluteUrl(image || '/official-logo-preview.png');
   const robotsContent = noindex
     ? 'noindex, nofollow'
     : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
@@ -101,12 +101,12 @@ export function Seo({
       <meta property="og:title" content={pageTitle} />
       <meta property="og:description" content={description} />
       <meta property="og:url" content={canonicalUrl} />
-      <meta property="og:image" content={socialImage} />
-      <meta property="twitter:card" content="summary_large_image" />
+      {socialImage && <meta property="og:image" content={socialImage} />}
+      <meta property="twitter:card" content={socialImage ? 'summary_large_image' : 'summary'} />
       <meta property="twitter:site" content={siteConfig.twitterHandle} />
       <meta property="twitter:title" content={pageTitle} />
       <meta property="twitter:description" content={description} />
-      <meta property="twitter:image" content={socialImage} />
+      {socialImage && <meta property="twitter:image" content={socialImage} />}
       <link rel="canonical" href={canonicalUrl} />
       {schemas.map((entry, index) => (
         <script key={`${canonicalUrl}-schema-${index}`} type="application/ld+json">

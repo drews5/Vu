@@ -80,7 +80,7 @@ FormSubmit may send an activation link to `vocalu@umn.edu` on first submission. 
 
 ## Member Hub
 
-The public site links to `/s` in the footer. The hub uses the existing site's Supabase project and does not require Vercel environment changes. Apply [the member hub migration](supabase/migrations/20261128170000_member_hub.sql) before issuing any member codes. From the Supabase SQL Editor, a project owner can run the following once to issue the first officer code. Replace the name with the officer's name before running it.
+The public site links to `/s` in the footer. The hub uses the existing site's Supabase project and does not require Vercel environment changes. Apply [the member hub migration](supabase/migrations/20261128222638_member_hub.sql) before issuing any member codes. From the Supabase SQL Editor, a project owner can run the following once to issue the first officer code. Replace the name with the officer's name before running it.
 
 ```sql
 with new_code as (

@@ -1,11 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import {
-  CalendarDays, ChevronRight, ClipboardList, ExternalLink, Headphones, House, KeyRound, Link2, RefreshCw, Vote,
-} from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
-import logo from '../assets/d4630c01b543cc75980f0b293230859d29654fbb.png';
-import performance from '../assets/icca-2026.webp';
 import showcase from '../data/currentShowcase.json';
 import { HubError, httpsLink, readHub, writeHub, type HubState, type RunAction, type Round } from '../memberHub/api';
 import { Officers } from '../memberHub/Officers';
@@ -41,7 +36,7 @@ function SignIn({ submit, busy }: { submit: (code: string, remember: boolean) =>
 
   return <section className="vu-hub-card vu-hub-signin" aria-labelledby="vu-hub-signin-label">
     <div className="vu-hub-section-heading">
-      <div className="vu-hub-icon"><KeyRound size={21} /></div><h2 id="vu-hub-signin-label">Member sign-in</h2>
+      <h2 id="vu-hub-signin-label">Member sign-in</h2>
     </div>
     <form className="vu-hub-form" onSubmit={onSubmit}>
       <label htmlFor="vu-hub-code">Personal member code</label>
@@ -69,29 +64,22 @@ function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) 
       </div>
       <ul className="vu-hub-link-list">
         <li><Link to="/rehearsal">
-          <div className="vu-hub-icon"><Headphones size={21} /></div>
           <div><strong>Rehearsal room</strong><span>Practice tracks and sheet music</span></div>
-          <ChevronRight size={19} aria-hidden="true" />
         </Link></li>
         <li><Link to={votingPath}>
-          <div className="vu-hub-icon"><Vote size={21} /></div>
           <div><strong>Song voting</strong><span>{hub?.round ? phaseLabel[hub.round.phase] : 'Suggest songs and cast your ballot'}</span></div>
-          <ChevronRight size={19} aria-hidden="true" />
         </Link></li>
         {hub?.resources.map(resource => {
           const url = httpsLink(resource.url);
           return url && <li key={resource.id}><a href={url} target="_blank" rel="noreferrer">
-            <div className="vu-hub-icon"><Link2 size={21} /></div>
             <div><strong>{resource.label}<span className="sr-only"> (opens in a new tab)</span></strong>
               {resource.detail && <span>{resource.detail}</span>}</div>
-            <ExternalLink size={17} aria-hidden="true" />
           </a></li>;
         })}
       </ul>
     </section>
     {signIn}
     <section className="vu-hub-event" aria-labelledby="vu-hub-event-heading">
-      <div className="vu-hub-icon"><CalendarDays size={21} /></div>
       <div>
         <h2 id="vu-hub-event-heading">{upcoming ? 'Next show' : 'Events'}</h2>
         {upcoming && <p><strong>{showcase.title}</strong><br />{showcase.dateLabel} · {showcase.display_time}<br />{showcase.location}</p>}
@@ -219,11 +207,11 @@ export function MemberHub() {
     : <SignIn busy={busy} submit={signIn} />);
 
   return <div className="vu-hub">
-    <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" noindex />
+    <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" image={null} noindex />
     <header className="vu-hub-top">
       <div className="vu-hub-container">
-        <Link to="/s" aria-label="Vocal U member hub"><img src={logo} alt="" /></Link>
-        <Link className="vu-hub-website" to="/">Vocal U website <ExternalLink size={15} aria-hidden="true" /></Link>
+        <Link className="vu-hub-brand" to="/s" aria-label="Vocal U member hub">Vocal U</Link>
+        <Link className="vu-hub-website" to="/">Vocal U website</Link>
       </div>
     </header>
     <div className="vu-hub-container vu-hub-body">
@@ -232,22 +220,19 @@ export function MemberHub() {
           <h1 id="vu-hub-heading">Member Hub</h1>
           <p>{hubDescription.replace(' for Vocal U', '')}</p>
         </div>
-        <div className="vu-hub-hero-photo">
-          <img src={performance} alt="Vocal U performing at ICCA" width="1500" height="1000" />
-        </div>
       </section>
       <div className="vu-hub-toolbar">
         <nav aria-label="Member hub">
-          <Link to="/s" aria-current={view === 'overview' ? 'page' : undefined}><House size={17} /> Overview</Link>
-          <Link to={votingPath} aria-current={view === 'voting' ? 'page' : undefined}><Vote size={17} /> Song voting</Link>
+          <Link to="/s" aria-current={view === 'overview' ? 'page' : undefined}>Overview</Link>
+          <Link to={votingPath} aria-current={view === 'voting' ? 'page' : undefined}>Song voting</Link>
           {hub?.member.role === 'officer' && <Link to="/s?view=officers" aria-current={view === 'officers' ? 'page' : undefined}>
-            <ClipboardList size={17} /> Officers
+            Officers
           </Link>}
         </nav>
         {hub && <div className="vu-hub-account">
           <span>{hub.member.name}</span>
           <button type="button" className="vu-hub-secondary" onClick={() => void refresh()} disabled={busy}>
-            <RefreshCw size={16} /> Refresh
+            Refresh
           </button>
           <button type="button" className="vu-hub-secondary" onClick={signOut} disabled={busy}>Sign out</button>
         </div>}

@@ -30,6 +30,7 @@ const pages = [
   {
     path: '/s',
     noindex: true,
+    image: null,
     title: 'Member Hub | Vocal U',
     description: 'Practice tracks, song voting, and member links for Vocal U.',
     heading: 'Member Hub',
@@ -202,7 +203,11 @@ for (const page of pages) {
   if (page.noindex) {
     html = html.replace(/<meta name="robots" content="[^"]*" \/>/, '<meta name="robots" content="noindex, nofollow" />');
   }
-  if (page.image) {
+  if (page.image === null) {
+    html = html
+      .replace(/^[ \t]*<meta property="(?:og:image(?::[^"]+)?|twitter:image)" content="[^"]*" \/>\n/gm, '')
+      .replace('property="twitter:card" content="summary_large_image"', 'property="twitter:card" content="summary"');
+  } else if (page.image) {
     const imageUrl = escapeHtml(new URL(page.image, siteUrl).href);
     html = html
       .replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${imageUrl}" />`)
