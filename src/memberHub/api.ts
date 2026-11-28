@@ -1,40 +1,14 @@
 import { loadSupabase } from '../utils/loadSupabase';
 
-export type Phase = 'suggestions' | 'voting' | 'closed' | 'published';
 export type Person = { id: string; name: string; role: 'member' | 'officer' };
 export type Resource = { id: string; label: string; detail: string; url: string };
-export type Song = {
-  id: string;
-  title: string;
-  artist: string;
-  url: string | null;
-  accepted: boolean | null;
-  votes: number | null;
-  suggestedBy: string | null;
-};
-export type Round = {
-  id: string;
-  title: string;
-  phase: Phase;
-  maxPicks: number;
-  songs: Song[];
-  picks: string[];
-  ballotCount: number | null;
-};
 export type HubState = {
-  member: Person & { canManageRoster: boolean };
+  member: Person & { canManageRoster: boolean; memberView: boolean };
   resources: Resource[];
   people: (Person & { active: boolean })[] | null;
-  archive: Pick<Round, 'id' | 'title'>[];
-  round: Round | null;
 };
 
 type Action =
-  | ['suggest', { roundId: string; title: string; artist: string; url: string }]
-  | ['vote', { roundId: string; picks: string[] }]
-  | ['createRound', { title: string; maxPicks: number }]
-  | ['review', { roundId: string; id: string; accepted: boolean }]
-  | ['phase', { roundId: string; phase: Phase | 'cancelled' }]
   | ['addResource' | 'editResource', Omit<Resource, 'id'> & { id?: string }]
   | ['removeResource' | 'rotate' | 'revoke', { id: string }]
   | ['invite', { name: string; role: Person['role'] }]
@@ -50,9 +24,9 @@ export class HubError extends Error {
   }
 }
 
-export async function readHub(code: string, roundId?: string): Promise<HubState> {
+export async function readHub(code: string): Promise<HubState> {
   const client = await loadSupabase();
-  const { data, error } = await client.rpc('vu_hub_state', { p_code: code, p_round: roundId ?? null });
+  const { data, error } = await client.rpc('vu_hub_state', { p_code: code });
   if (error) throw new HubError(error.code, error.message);
   return data;
 }
@@ -116,6 +90,20 @@ export type PracticeData = { memberId: string; settings: Record<string, unknown>
 export async function readPracticeData(token: string, changes?: Record<string, unknown>): Promise<PracticeData> {
   const client = await loadSupabase();
   const { data, error } = await client.rpc('vu_hub_practice', { p_token: token, p_changes: changes ?? null });
+  if (error) throw new HubError(error.code, error.message);
+  return data;
+}
+
+export async function setMemberView(token: string, enabled: boolean) {
+  const client = await loadSupabase();
+  const { error } = await client.rpc('vu_hub_set_member_view', { p_token: token, p_enabled: enabled });
+  if (error) throw new HubError(error.code, error.message);
+}
+
+export type FormBanner = { id: string; label: string; url: string; open: boolean };
+export async function readFormBanners(token: string, fields?: Partial<FormBanner>): Promise<FormBanner[]> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_forms', { p_token: token, p_action: fields ? 'save' : 'list', p_data: fields ?? {} });
   if (error) throw new HubError(error.code, error.message);
   return data;
 }

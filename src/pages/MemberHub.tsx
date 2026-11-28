@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { CalendarDays, Music2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
+import logo from '../assets/d4630c01b543cc75980f0b293230859d29654fbb.png';
 import showcase from '../data/currentShowcase.json';
-import { HubError, endSession, httpsLink, passwordSignIn, readHub, readRoster, resetPassword, writeHub, type HubState, type RosterEntry, type RunAction, type Round } from '../memberHub/api';
+import { HubError, endSession, httpsLink, passwordSignIn, readHub, readRoster, resetPassword, setMemberView, writeHub, type HubState, type RosterEntry, type RunAction } from '../memberHub/api';
 import { readMemberSession, saveMemberSession } from '../memberHub/session';
 import { Rehearsals } from '../memberHub/Rehearsals';
 import { HubDemos } from '../memberHub/Demos';
 import { Officers } from '../memberHub/Officers';
-import { Voting, phaseLabel } from '../memberHub/Voting';
+import { LiveVoting } from '../memberHub/LiveVoting';
+import { FormBannerEditor, OpenForms } from '../memberHub/FormBanners';
 import '../styles/member-hub.css';
 
 const hubDescription = 'Practice tracks, song voting, and member links for Vocal U.';
@@ -70,29 +73,10 @@ function SignIn({ submit, busy }: {
 function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) {
   const upcoming = Date.now() < Date.parse(showcase.endDate);
   return <div className={`vu-hub-overview ${hub ? 'is-member' : 'is-guest'}`}>
-    <section className="vu-hub-card vu-hub-links" aria-labelledby="vu-hub-links-label">
-      <div className="vu-hub-section-heading">
-        <h2 id="vu-hub-links-label">Quick links</h2>
-      </div>
-      <ul className="vu-hub-link-list">
-        <li><Link to="/rehearsal">
-          <div><strong>Rehearsal room</strong><span>Practice tracks and sheet music</span></div>
-        </Link></li>
-        {hub && <li><Link to="/s?view=rehearsals">
-          <div><strong>Rehearsal schedule</strong><span>Dates and what to prepare</span></div>
-        </Link></li>}
-        {hub?.round && <li><Link to={votingPath}>
-          <div><strong>{hub.round.title}</strong><span>{phaseLabel[hub.round.phase]}</span></div>
-        </Link></li>}
-        {hub?.resources.map(resource => {
-          const url = httpsLink(resource.url);
-          return url && <li key={resource.id}><a href={url} target="_blank" rel="noreferrer">
-            <div><strong>{resource.label}<span className="sr-only"> (opens in a new tab)</span></strong>
-              {resource.detail && <span>{resource.detail}</span>}</div>
-          </a></li>;
-        })}
-      </ul>
-    </section>
+    <nav className="vu-hub-practice-menu" aria-label="Practice">
+      <Link to="/rehearsal"><Music2 size={23} aria-hidden="true" /> Rehearse</Link>
+      <Link to="/s?view=rehearsals"><CalendarDays size={23} aria-hidden="true" /> Schedule</Link>
+    </nav>
     {signIn}
     <section className="vu-hub-event" aria-labelledby="vu-hub-event-heading">
       <div>
@@ -101,6 +85,18 @@ function Overview({ hub, signIn }: { hub: HubState | null; signIn: ReactNode }) 
       </div>
       <Link className="vu-hub-secondary" to={upcoming ? showcase.path : '/events'}>{upcoming ? 'Show details' : 'View events'}</Link>
     </section>
+    {hub && <section className="vu-hub-card vu-hub-links" aria-labelledby="vu-hub-links-label">
+      <div className="vu-hub-section-heading"><h2 id="vu-hub-links-label">Quick links</h2></div>
+      <ul className="vu-hub-link-list">
+        <li><a href="https://drive.google.com/drive/folders/1whktwFavjbr8B3g6mcBTUxl_olFeNT3x" target="_blank" rel="noreferrer"><strong>Vocal U Drive</strong></a></li>
+        {hub.resources.map(resource => {
+          const url = httpsLink(resource.url);
+          return url && <li key={resource.id}><a href={url} target="_blank" rel="noreferrer">
+            <div><strong>{resource.label}</strong>{resource.detail && <span>{resource.detail}</span>}</div>
+          </a></li>;
+        })}
+      </ul>
+    </section>}
   </div>;
 }
 
@@ -108,12 +104,12 @@ export function MemberHub() {
   const [query] = useSearchParams();
   const [code, setCode] = useState(readMemberSession);
   const [hub, setHub] = useState<HubState | null>(null);
-  const [selected, setSelected] = useState('');
-  const [archiveRound, setArchiveRound] = useState<Round | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
   const working = useRef(false);
-  const officer = hub?.member.role === 'officer';
+  const staff = hub?.member.role === 'officer';
+  const memberView = Boolean(hub?.member.memberView);
+  const officer = staff && !memberView;
   const view = query.get('view') === 'demos' && officer ? 'demos'
     : query.get('view') === 'rehearsals' ? 'rehearsals'
     : query.get('view') === 'voting' ? 'voting'
@@ -124,8 +120,6 @@ export function MemberHub() {
       setCode('');
       saveMemberSession('');
       setHub(null);
-      setSelected('');
-      setArchiveRound(null);
     }
     setError(problem instanceof HubError ? problem.message : 'Couldn’t reach the member hub. Try again.');
   }
@@ -184,8 +178,6 @@ export function MemberHub() {
     saveMemberSession('');
     setCode('');
     setHub(null);
-    setSelected('');
-    setArchiveRound(null);
     setError('');
   }
 
@@ -200,18 +192,18 @@ export function MemberHub() {
     if (!begin()) return;
     try {
       const next = await readHub(code);
-      if (selected) setArchiveRound((await readHub(code, selected)).round);
       setHub(next);
       saveMemberSession(code, next.member.id);
     } catch (problem) { handleError(problem); }
     finally { finish(); }
   }
 
-  async function selectRound(id: string) {
-    if (!begin()) return;
+  async function toggleMemberView() {
+    if (!hub || !begin()) return;
     try {
-      setArchiveRound(id ? (await readHub(code, id)).round : null);
-      setSelected(id);
+      const enabled = !memberView;
+      await setMemberView(code, enabled);
+      setHub(current => current && ({ ...current, member: { ...current.member, memberView: enabled } }));
     } catch (problem) { handleError(problem); }
     finally { finish(); }
   }
@@ -242,11 +234,12 @@ export function MemberHub() {
     <Seo title="Member Hub | Vocal U" description={hubDescription} path="/s" image={null} noindex />
     <header className="vu-hub-top">
       <div className="vu-hub-container">
-        <Link className="vu-hub-brand" to="/s" aria-label="Vocal U member hub">Vocal U</Link>
+        <Link className="vu-hub-brand" to="/s" aria-label="Vocal U member hub"><img src={logo} width={46} height={40} alt="Vocal U" /></Link>
         <Link className="vu-hub-website" to="/">Vocal U website</Link>
       </div>
     </header>
     <div className="vu-hub-container vu-hub-body">
+      <OpenForms token={hub ? code : ''} />
       <section className="vu-hub-hero" aria-labelledby="vu-hub-heading">
         <div className="vu-hub-hero-copy">
           <h1 id="vu-hub-heading">Member Hub</h1>
@@ -264,6 +257,8 @@ export function MemberHub() {
         </nav>
         {hub && <div className="vu-hub-account">
           <span>{hub.member.name}</span>
+          {staff && <button type="button" className="vu-hub-secondary" aria-pressed={memberView} disabled={busy}
+            onClick={() => void toggleMemberView()}>{memberView ? 'Exit member view' : 'Member view'}</button>}
           <button type="button" className="vu-hub-secondary" onClick={() => void refresh()} disabled={busy}>
             Refresh
           </button>
@@ -272,11 +267,12 @@ export function MemberHub() {
       </div>
       {error && <div className="vu-hub-banner" role="alert">{error}</div>}
       {view === 'overview' && <Overview hub={hub} signIn={signInPanel} />}
-      {view === 'voting' && (hub ? <Voting hub={hub} round={selected ? archiveRound : hub.round} selected={selected}
-        select={id => void selectRound(id)} run={run} busy={busy} /> : signInPanel)}
+      {view === 'voting' && (hub ? <LiveVoting token={code} officer={officer} /> : signInPanel)}
       {view === 'rehearsals' && (hub ? <Rehearsals token={code} /> : signInPanel)}
       {hub && view === 'demos' && <HubDemos />}
       {hub && view === 'officers' && <div className="vu-hub-officers">
+        <section className="vu-hub-card"><h2>Song voting</h2><Link to={votingPath} className="vu-hub-button vu-live-top">Open voting controls</Link></section>
+        <FormBannerEditor token={code} />
         <Rehearsals token={code} edit />
         <Officers hub={hub} run={run} busy={busy} resetMember={resetMember} />
       </div>}

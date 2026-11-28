@@ -13,3 +13,7 @@ export async function submitMerchInterest(endpoint: string, payload: Record<stri
     throw new Error('We couldn’t send your form. Please try again. Your choices are still here.');
   }
 }
+
+// November 12, 2026 at 11:59:59 p.m. in Minneapolis (CST).
+const merchClosesAt = Date.parse('2026-11-13T06:00:00Z');
+export const merchIsOpen = () => Date.now() < merchClosesAt;

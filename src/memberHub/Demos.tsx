@@ -1,104 +1,85 @@
 import { useCallback, useRef, useState } from 'react';
-import { OfficerVoting } from './Officers';
-import { Rehearsals, centralDate, type RehearsalSource } from './Rehearsals';
-import { Voting } from './Voting';
-import type { HubState, Rehearsal, Round, RunAction, Song } from './api';
+import { LiveVoting } from './LiveVoting';
+import { centralDate, Rehearsals, type RehearsalSource } from './Rehearsals';
+import { choices, type Choice, type LiveItem, type LiveSource, type LiveState, type LiveSong } from './liveApi';
+import type { Rehearsal } from './api';
 
-function demoSong(id: string, title: string, artist: string, suggestedBy = 'Demo singer'): Song {
-  return { id, title, artist, suggestedBy, url: null, accepted: null, votes: null };
-}
-
-function demoRound(): Round {
-  return {
-    id: 'demo-round', title: 'Demo repertoire vote', phase: 'suggestions', maxPicks: 2, picks: [], ballotCount: 0,
-    songs: [
-      demoSong('dog-days', 'Dog Days Are Over', 'Florence + the Machine'),
-      demoSong('hard-times', 'Hard Times', 'Paramore'),
-      demoSong('silk', 'Silk Chiffon', 'MUNA'),
-    ],
+function demoVoting(): LiveSource {
+  let songs: LiveSong[] = [
+    { id: 'song-one', title: 'Sample opener', artist: 'Vocal U demo', videoId: 'dQw4w9WgXcQ',
+      clipOne: 12, clipTwo: 50, pitch: 'Try a solo over a soft chord, then bring the group in at the chorus.',
+      lyricsOne: 'Sample lyrics for clip one', lyricsTwo: 'Sample lyrics for clip two', pile: null },
+    { id: 'song-two', title: 'Sample closer', artist: 'Vocal U demo', videoId: 'dQw4w9WgXcQ',
+      clipOne: 23, clipTwo: 70, pitch: '', lyricsOne: '', lyricsTwo: '', pile: null },
+  ];
+  let session: NonNullable<LiveState['session']> = {
+    id: 'demo', title: 'Repertoire vote demo', phase: 'submissions', limit: 3, votingSeconds: 15,
+    round: 0, isHost: true, submitted: songs.length, submitters: 2,
   };
-}
+  let queue: LiveSong[] = [];
+  let position = 0;
+  let item: LiveItem | null = null;
+  let history: Record<string, LiveItem['previous']> = {};
+  let mine: string[] = [];
 
-function VotingDemo() {
-  const [round, setRound] = useState<Round | null>(demoRound);
-  const [sampleBallots, setSampleBallots] = useState<string[][]>([]);
-  const [error, setError] = useState('');
-
-  function reset() {
-    setRound(demoRound());
-    setSampleBallots([]);
-    setError('');
+  function snapshot(): LiveState {
+    if (item?.phase === 'voting' && item.closesAt && Date.parse(item.closesAt) <= Date.now()) tally();
+    return { session: { ...session, submitted: songs.length }, songs: [...songs],
+      mine: songs.filter(song => mine.includes(song.id)), item: item && { ...item }, serverNow: new Date().toISOString() };
+  }
+  function prepare() {
+    const song = queue[position];
+    item = song ? { id: crypto.randomUUID(), phase: 'queued', position: position + 1, queueSize: queue.length, decision: null,
+      closesAt: null, song, choice: null, totals: null, previous: history[song.id] ?? [] } : null;
+  }
+  function tally() {
+    if (!item) return;
+    const votes: Choice[] = ['yes', 'yes', 'no', 'maybe', 'maybe'];
+    if (item.choice) votes.push(item.choice);
+    item = { ...item, phase: 'tallied', totals: { yes: votes.filter(v => v === 'yes').length,
+      no: votes.filter(v => v === 'no').length, maybe: votes.filter(v => v === 'maybe').length } };
   }
 
-  const run: RunAction = async (...action) => {
-    setError('');
-    const [kind, fields] = action;
-    if (kind === 'createRound') {
-      setRound({ ...demoRound(), id: crypto.randomUUID(), title: fields.title, maxPicks: fields.maxPicks, songs: [] });
-      setSampleBallots([]);
-    } else if (round) {
-      switch (kind) {
-        case 'suggest': {
-          if (round.songs.some(song => song.title.toLowerCase() === fields.title.trim().toLowerCase() &&
-            song.artist.toLowerCase() === fields.artist.trim().toLowerCase())) {
-            const message = 'That song is already on the list.';
-            setError(message);
-            throw new Error(message);
-          }
-          const song = { ...demoSong(crypto.randomUUID(), fields.title.trim(), fields.artist.trim(), 'You'), url: fields.url || null };
-          setRound({ ...round, songs: [...round.songs, song] });
-          break;
+  return {
+    async read() { return snapshot(); },
+    async act(action, fields) {
+      if (action === 'create') {
+        session = { ...session, ...fields, phase: 'submissions', round: 0, submitters: 0 };
+        songs = []; mine = []; history = {}; item = null;
+      }
+      if (action === 'submit' || action === 'add') {
+        const song: LiveSong = { ...fields, id: fields.id ?? crypto.randomUUID(), pile: null };
+        songs = [...songs.filter(existing => existing.id !== song.id), song];
+        if (action === 'submit' && !mine.includes(song.id)) mine = [...mine, song.id];
+      }
+      if (action === 'withdraw') { songs = songs.filter(song => song.id !== fields.id); mine = mine.filter(id => id !== fields.id); }
+      if (action === 'start' || action === 'round') {
+        session = { ...session, phase: 'live', round: session.round + 1 };
+        queue = action === 'round' ? fields.ids.map(id => songs.find(song => song.id === id)!) : [...songs];
+        position = 0;
+        prepare();
+      }
+      if (item) {
+        if (action === 'play') item = { ...item, phase: 'listening' };
+        if (action === 'open') item = { ...item, phase: 'voting',
+          closesAt: new Date(Date.now() + session.votingSeconds * 1000).toISOString() };
+        if (action === 'vote' && item.phase === 'voting') item = { ...item, choice: fields.choice };
+        if (action === 'close') tally();
+        if (action === 'assign' && choices.includes(fields.choice)) {
+          const updated = { ...item.song, pile: fields.choice };
+          songs = songs.map(song => song.id === updated.id ? updated : song);
+          item = { ...item, decision: fields.choice, song: updated };
         }
-        case 'review':
-          setRound({ ...round, songs: round.songs.map(song => song.id === fields.id ? { ...song, accepted: fields.accepted } : song) });
-          break;
-        case 'vote':
-          setRound({ ...round, picks: fields.picks, ballotCount: sampleBallots.length + Number(fields.picks.length > 0) });
-          break;
-        case 'phase': {
-          const phase = fields.phase;
-          if (phase === 'cancelled') { setRound(null); setSampleBallots([]); break; }
-          const ballots = [...sampleBallots, round.picks].filter(picks => picks.length);
-          const songs = round.songs.filter(song => song.accepted);
-          setRound({
-            ...round, phase, ballotCount: ballots.length,
-            songs: phase === 'closed' ? songs.map(song => ({
-              ...song, votes: ballots.filter(picks => picks.includes(song.id)).length,
-            })).sort((a, b) => b.votes - a.votes || a.title.localeCompare(b.title)) : songs,
-          });
-          break;
+        if (action === 'advance') {
+          if (item.totals) history[item.song.id] = [...item.previous, { round: session.round, totals: item.totals, decision: item.decision }];
+          position++;
+          prepare();
         }
       }
-    }
-    return { issuedCode: null };
+      if (action === 'finish') { session = { ...session, phase: 'finished' }; item = null; }
+      return snapshot();
+    },
   };
-
-  function addSampleBallots() {
-    if (!round || round.phase !== 'voting') return;
-    const ids = round.songs.map(song => song.id);
-    const ballots = [ids.slice(0, round.maxPicks), ids.slice(-round.maxPicks), ids.slice(0, 1)];
-    setSampleBallots(ballots);
-    setRound({ ...round, ballotCount: ballots.length + Number(round.picks.length > 0) });
-  }
-
-  const hub: HubState = {
-    member: { id: 'demo-member', name: 'Demo singer', role: 'member', canManageRoster: false },
-    people: null, resources: [], archive: [], round,
-  };
-
-  return <>
-    <div className="vu-hub-actions">
-      <button type="button" className="vu-hub-secondary" onClick={reset}>Reset voting demo</button>
-      {round?.phase === 'voting' && <button type="button" className="vu-hub-secondary" onClick={addSampleBallots} disabled={sampleBallots.length > 0}>
-        Add three sample ballots
-      </button>}
-    </div>
-    {error && <p className="vu-hub-error" role="alert">{error}</p>}
-    <div className="vu-hub-demo-panels">
-      <OfficerVoting key={round?.id ?? 'new'} round={round} run={run} busy={false} demo />
-      <Voting hub={hub} round={round} run={run} busy={false} selected="" select={() => {}} />
-    </div>
-  </>;
 }
 
 function DemoRehearsals() {
@@ -120,6 +101,9 @@ function DemoRehearsals() {
 
 export function HubDemos() {
   const [view, setView] = useState<'voting' | 'rehearsals'>('voting');
+  const [source, setSource] = useState(demoVoting);
+  const [asHost, setAsHost] = useState(true);
+  const [revision, setRevision] = useState(0);
   return <section className="vu-hub-officers" aria-labelledby="vu-hub-demo-title">
     <div className="vu-hub-demo-header">
       <h2 id="vu-hub-demo-title">Demos</h2>
@@ -129,7 +113,14 @@ export function HubDemos() {
         <button type="button" className="vu-hub-secondary" aria-pressed={view === 'rehearsals'} onClick={() => setView('rehearsals')}>Rehearsals</button>
       </div>
     </div>
-    <div hidden={view !== 'voting'} className="vu-hub-demo-view"><VotingDemo /></div>
-    <div hidden={view !== 'rehearsals'}><DemoRehearsals /></div>
+    {view === 'voting' ? <>
+      <div className="vu-hub-actions">
+        <button className="vu-hub-secondary" aria-pressed={!asHost} onClick={() => setAsHost(!asHost)}>{asHost ? 'Show member screen' : 'Show host screen'}</button>
+        <button className="vu-hub-secondary" onClick={() => {
+          setSource(() => demoVoting()); setAsHost(true); setRevision(value => value + 1);
+        }}>Reset voting demo</button>
+      </div>
+      <LiveVoting key={revision} officer={asHost} source={source} demo />
+    </> : <DemoRehearsals />}
   </section>;
 }

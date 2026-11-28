@@ -1,7 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { copyText } from '../utils/clipboard';
-import { httpsLink, type HubState, type Person, type Resource, type Round, type RunAction } from './api';
-import { phaseLabel, SongName, SuggestionForm } from './Voting';
+import { httpsLink, type HubState, type Person, type Resource, type RunAction } from './api';
 
 function OfficerSection({ title, children }: { title: string; children: ReactNode }) {
   return <section className="vu-hub-card">
@@ -48,75 +46,6 @@ function ConfirmAction({ label, message, busy, confirm }: { label: string; messa
 }
 
 
-export function OfficerVoting({ round: currentRound, run, busy, demo = false }: {
-  round: Round | null; run: RunAction; busy: boolean; demo?: boolean;
-}) {
-  const [ballotCopied, setBallotCopied] = useState(false);
-  const [addingSong, setAddingSong] = useState(false);
-  const round = currentRound?.phase === 'published' ? null : currentRound;
-  const accepted = round?.songs.filter(song => song.accepted).length ?? 0;
-
-  async function newRound(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    try {
-      await run('createRound', { title: String(fields.get('title')), maxPicks: Number(fields.get('maxPicks')) });
-      form.reset();
-    } catch { /* The hub displays the request error. */ }
-  }
-
-  return <OfficerSection title="Manage voting">
-      {!round ? <form className="vu-hub-form" onSubmit={newRound}>
-        <div className="vu-hub-fields vu-hub-round-fields">
-          <label>Round name<input name="title" required maxLength={100} placeholder="Spring repertoire" /></label>
-          <label>Picks per member<input name="maxPicks" type="number" min="1" max="10" required defaultValue="3" /></label>
-        </div>
-        <button className="vu-hub-button" disabled={busy}>Start taking suggestions</button>
-      </form> : <>
-        <div className="vu-hub-round-heading"><h3>{round.title}</h3><span className="vu-hub-phase">{phaseLabel[round.phase]}</span></div>
-        {!demo && round.phase !== 'closed' && <button className="vu-hub-secondary vu-hub-share" onClick={async () => {
-          setBallotCopied(await copyText(new URL('/s?view=voting', window.location.origin).href));
-        }}>{ballotCopied ? 'Link copied' : 'Copy voting link'}</button>}
-        {round.phase === 'suggestions' ? <>
-          <p className="vu-hub-note">{accepted} approved · {round.songs.filter(song => song.accepted === null).length} to review</p>
-          <ul className="vu-hub-list">
-            {round.songs.map(song => <li key={song.id} className="vu-hub-review-row">
-              <div><SongName song={song} /><small>Suggested by {song.suggestedBy}</small></div>
-              <div className="vu-hub-actions">
-                <button className="vu-hub-secondary" aria-pressed={song.accepted === true} disabled={busy}
-                  aria-label={`Approve ${song.title}`} onClick={() => void run('review', { roundId: round.id, id: song.id, accepted: true }).catch(() => {})}>Approve</button>
-                <button className="vu-hub-secondary" aria-pressed={song.accepted === false} disabled={busy}
-                  aria-label={`Pass on ${song.title}`} onClick={() => void run('review', { roundId: round.id, id: song.id, accepted: false }).catch(() => {})}>Pass</button>
-              </div>
-            </li>)}
-          </ul>
-          {addingSong ? <SuggestionForm roundId={round.id} run={run} busy={busy} done={() => setAddingSong(false)} />
-            : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAddingSong(true)}>Add a song</button>}
-          <div className="vu-hub-actions vu-hub-divider">
-            {accepted > 0 && <ConfirmAction label="Open ballot" message="This closes suggestions and locks the approved songs." busy={busy}
-              confirm={() => void run('phase', { roundId: round.id, phase: 'voting' }).catch(() => {})} />}
-            <ConfirmAction label="Cancel round" message="This ends the round and hides its suggestions." busy={busy}
-              confirm={() => void run('phase', { roundId: round.id, phase: 'cancelled' }).catch(() => {})} />
-          </div>
-        </> : <>
-          <p className="vu-hub-note">{round.ballotCount} {round.ballotCount === 1 ? 'ballot' : 'ballots'} submitted</p>
-          {round.phase === 'voting' ? <ConfirmAction label="Close ballot" message="Members will no longer be able to change their picks." busy={busy}
-            confirm={() => void run('phase', { roundId: round.id, phase: 'closed' }).catch(() => {})} />
-            : <>
-              <ol className="vu-hub-list vu-hub-tallies" aria-label="Results preview">
-                {round.songs.map(song => <li key={song.id} className="vu-hub-tally">
-                  <SongName song={song} /><strong>{song.votes} {song.votes === 1 ? 'vote' : 'votes'}</strong>
-                </li>)}
-              </ol>
-              <ConfirmAction label="Post results" message="All members will be able to see the totals." busy={busy}
-                confirm={() => void run('phase', { roundId: round.id, phase: 'published' }).catch(() => {})} />
-            </>}
-        </>}
-      </>}
-    </OfficerSection>;
-}
-
 export function Officers({ hub, run, busy, resetMember }: {
   hub: HubState; run: RunAction; busy: boolean; resetMember: (id: string) => Promise<boolean>;
 }) {
@@ -140,7 +69,6 @@ export function Officers({ hub, run, busy, resetMember }: {
   }
 
   return <div className="vu-hub-officers">
-    <OfficerVoting round={hub.round} run={run} busy={busy} />
     <OfficerSection title="Resource links">
       {hub.resources.length === 0 && <p className="vu-hub-note">Add the Drive folder, group chat, or any link members need.</p>}
       <ul className="vu-hub-list">

@@ -2,11 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Seo } from '../components/Seo';
 import '../styles/merch.css';
 import merchConfig from '../data/merch.json';
-import { submitMerchInterest } from '../utils/merchSubmission';
-
-// November 12, 2026 at 11:59:59 p.m. in Minneapolis (CST).
-const merchClosesAt = Date.parse('2026-11-13T06:00:00Z');
-const merchIsOpen = () => Date.now() < merchClosesAt;
+import { merchIsOpen, submitMerchInterest } from '../utils/merchSubmission';
 
 const products = [
   { id: 'shirt', title: 'Vocal U T-shirt', image: '/merch/anniversary-shirt.webp', description: 'Vocal blue T-shirt with our white logo and Est. 2011 for our 15th anniversary!', sizes: ['YS', 'YM', 'YL', 'S', 'M', 'L', 'XL', '2X'] },
