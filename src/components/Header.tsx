@@ -150,14 +150,14 @@ export function Header() {
         <div className="vu-frame relative">
           <motion.header
             layout
-            className={`pointer-events-auto relative z-20 w-full rounded-[20px] border px-6 py-3 transition-[background-color,border-color] duration-200 lg:px-8 ${
+            className={`pointer-events-auto relative z-20 w-full rounded-[20px] border px-5 py-3 transition-[background-color,border-color] duration-200 lg:px-8 ${
               isSolid
                 ? 'border-white/45 bg-[#8FA8C8]/95 shadow-[0_6px_18px_rgba(43,76,111,0.1)]'
                 : 'border-transparent bg-transparent shadow-none'
             }`}
           >
-            <div className="grid w-full items-center gap-4 md:grid-cols-[9.5rem_minmax(0,1fr)_9.5rem] lg:grid-cols-[10.5rem_minmax(0,1fr)_10.5rem]">
-              <div className="flex min-w-0 items-center justify-start">
+            <div className="flex w-full items-center justify-between gap-3 lg:grid lg:grid-cols-[10.5rem_minmax(0,1fr)_10.5rem] lg:gap-4">
+              <div className="flex shrink-0 items-center justify-start">
                 <Link to="/" className="flex shrink-0 items-center" aria-label="Vocal U home">
                   <motion.img whileHover={{ scale: 1.06, rotate: -2 }} transition={{ type: 'spring', stiffness: 360, damping: 18 }} src={logoImage} alt="Vocal U" className="h-10 w-auto lg:h-12" />
                 </Link>
@@ -171,7 +171,7 @@ export function Header() {
                     Boolean(item.path === '/events' && isEventsActive);
                   return (
                     <div key={item.path} className="flex items-center">
-                      <div className="relative flex flex-col items-center px-3 py-2 lg:px-4 xl:px-5">
+                      <div className="relative flex flex-col items-center px-2.5 py-2 lg:px-4 xl:px-5">
                         {item.dropdown ? (
                           <div
                             className="relative flex items-center"
@@ -188,7 +188,7 @@ export function Header() {
                               onClick={() => setAboutDropdownOpen((open) => !open)}
                               onFocus={() => setAboutDropdownOpen(true)}
                               className={`whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
-                              style={{ ...fontYearbook, fontSize: 'clamp(17px, 1.8vw, 22px)', letterSpacing: '0.05em' }}
+                              style={{ ...fontYearbook, fontSize: 'clamp(15px, 1.65vw, 22px)', letterSpacing: '0.05em' }}
                               aria-expanded={aboutDropdownOpen}
                               aria-haspopup="menu"
                             >
@@ -228,21 +228,21 @@ export function Header() {
                           <Link
                             to={item.path}
                             className={`block whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
-                            style={{ ...fontYearbook, fontSize: 'clamp(17px, 1.8vw, 22px)', letterSpacing: '0.05em' }}
+                            style={{ ...fontYearbook, fontSize: 'clamp(15px, 1.65vw, 22px)', letterSpacing: '0.05em' }}
                             aria-current={active ? 'page' : undefined}
                           >
                             {item.name}
                           </Link>
                         )}
-                        {active && <motion.span layoutId="desktop-active-nav" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute bottom-[5px] inset-x-3 h-[2.5px] rounded-full bg-white" />}
+                        {active && <motion.span layoutId="desktop-active-nav" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute bottom-[5px] inset-x-2.5 lg:inset-x-3 h-[2.5px] rounded-full bg-white" />}
                       </div>
-                      {index < navItems.length - 1 && <div className="mx-1 h-5 w-px bg-white/35 lg:mx-1.5" />}
+                      {index < navItems.length - 1 && <div className="mx-0.5 h-5 w-px bg-white/35 lg:mx-1.5" />}
                     </div>
                   );
                 })}
               </nav>
 
-              <div className="flex min-w-0 items-center justify-end gap-1.5 lg:gap-2">
+              <div className="flex shrink-0 items-center justify-end gap-1.5 lg:gap-2">
                 {socialLinks.map((social) => (
                   <SocialIcon key={social.label} href={social.href} label={social.label} Icon={social.Icon} />
                 ))}
