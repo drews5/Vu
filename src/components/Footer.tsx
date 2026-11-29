@@ -1,7 +1,7 @@
 import { memo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
-import { Copy, Instagram, Facebook, Youtube } from 'lucide-react';
+import { Instagram, Facebook, Youtube } from 'lucide-react';
 import footerLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
@@ -19,7 +19,7 @@ const resourceLinks = [
   { to: '/s', label: 'Member Hub', external: false },
   { to: '/media', label: 'Media', external: false },
   { href: 'https://gopherlink.umn.edu/organization/vocalu', label: 'GopherLink', external: true },
-  { to: '/events/showcase', label: 'Winter Showcase', external: false },
+  { to: '/events/showcase', label: 'Showcase', external: false },
 ];
 const socialIcons = [
   { href: 'https://www.instagram.com/vocal_u', label: 'Instagram', Icon: Instagram },
@@ -41,7 +41,7 @@ export const Footer = memo(function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-[4fr_3fr_3fr] gap-4 md:gap-12 mb-6 md:mb-12 text-left">
           <div className="flex flex-col items-start pr-2 md:pr-4">
             <img src={footerLogo} alt="Vocal U" className="h-8 md:h-16 w-auto mb-2 md:mb-4" loading="lazy" />
-            <p className="text-white/80 text-sm leading-relaxed max-w-sm">
+            <p className="text-white/70 text-[10px] md:text-sm leading-relaxed max-w-sm">
               Gender-inclusive a cappella at the University of Minnesota, established in 2011.
             </p>
           </div>
@@ -69,13 +69,14 @@ export const Footer = memo(function Footer() {
             <h3 className="mb-1 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(14px, 2vw, 18px)' }}>
               CONNECT
             </h3>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:flex-col md:items-start">
-              <div className="flex items-center gap-2">
-                <a href="mailto:vocalu@umn.edu" className="text-sm text-white/80 underline-offset-4 hover:underline">vocalu@umn.edu</a>
-                <button type="button" onClick={handleCopy} className="flex size-9 items-center justify-center rounded-lg text-white/85 hover:bg-white/15" aria-label="Copy Vocal U email address">
-                  <Copy className="size-4" aria-hidden="true" />
+            <div className="flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 w-full">
+              <div className="mb-1 md:mb-4 relative shrink-0">
+                <button onClick={handleCopy} className="text-white/70 hover:text-white/90 transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+                  vocalu@umn.edu
+                  <span className={`absolute -top-8 left-0 bg-white text-[#2B4C6F] text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold ${copied ? 'opacity-100' : 'opacity-0'}`}>
+                    COPIED!
+                  </span>
                 </button>
-                <span className="sr-only" role="status">{copied ? 'Email address copied' : ''}</span>
               </div>
               <div className="flex gap-2">
                 {socialIcons.map((s) => (
@@ -88,7 +89,7 @@ export const Footer = memo(function Footer() {
           </div>
         </div>
         <div className="pt-4 md:pt-8 border-t border-white/10">
-          <p className="text-white/75 text-xs md:text-sm text-center" style={fontInter}>
+          <p className="text-white/50 text-[10px] md:text-sm text-center" style={fontInter}>
             &copy; {new Date().getFullYear()} Vocal U A Cappella. This group is a Registered Student Organization and is independent of the University of Minnesota.
           </p>
         </div>

@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "./public-site.css";
 @variant dark (&:is(.dark *));
 @variant hover (&:hover);
 
@@ -306,8 +305,17 @@ body {
     }
 }
 
+.vu-member-card {
+    height: 10rem;
+}
+
 .vu-faq summary::-webkit-details-marker {
     display: none;
+}
+
+@media (hover: hover) and (min-width: 768px) {
+    .vu-member-card:nth-child(odd) { transform: rotate(-.15deg); }
+    .vu-member-card:nth-child(even) { transform: rotate(.15deg); }
 }
 
 .vu-image-frame {

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import fullLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
-import { bridgeAvifSources, bridgePhoto, groupPhoto } from '../data/seasonPhotos';
-import siteContent from '../data/siteContent.json';
+import heroBackground from '../assets/hero-1600.webp';
+import heroBackgroundLarge from '../assets/hero-2400.webp';
+import groupPhoto from '../assets/group-photo.webp';
 
 import { Link } from 'react-router-dom';
-import { Instagram, Calendar, MapPin, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { motion } from 'motion/react';
+import { Instagram, Calendar, MapPin, ChevronDown, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { loadSupabase } from '../utils/loadSupabase';
 import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
@@ -59,6 +60,7 @@ function formatFeaturedEvent(row: FeaturedEventRow, now = new Date()): FeaturedE
 
 const MAX_VISIBLE_EVENT_CARDS = 3;
 const MAX_VISIBLE_EVENT_DOTS = 3;
+const HERO_SCROLL_LOCK_MS = 160;
 
 function getVisibleCardCount(width: number) {
   if (width >= 1024) return MAX_VISIBLE_EVENT_CARDS;
@@ -100,7 +102,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         />
         <div className="absolute top-4 left-4">
           <span
-            className={`${event.status === 'Previous' ? 'bg-[#46576a]' : 'bg-[#2B4C6F]'} text-white px-3 py-1 text-xs tracking-wider font-yearbook`}
+            className={`${event.status === 'Previous' ? 'bg-gray-400' : 'bg-[#8FA8C8]'} text-white px-3 py-1 text-[10px] tracking-widest font-yearbook`}
             style={{ borderRadius: '8px', ...fontYearbook }}
           >
             {event.tag}
@@ -109,7 +111,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
       </div>
       <div className="p-6 flex flex-col flex-grow">
         <div className="flex items-center mb-1">
-          <div className="flex items-center gap-2 text-[#486488] text-sm font-semibold" style={fontInter}>
+          <div className="flex items-center gap-2 text-[#8FA8C8] text-xs font-bold" style={fontInter}>
             <Calendar className="w-3.5 h-3.5" />
             {event.date}
           </div>
@@ -120,9 +122,9 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         >
           {event.title}
         </h3>
-        <div className="mt-auto flex items-start gap-2 text-[#2B4C6F]/80 text-sm" style={fontInter}>
+        <div className="mt-auto flex items-center gap-2 text-[#2B4C6F]/60 text-sm" style={fontInter}>
           <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
-          <span>{event.location}</span>
+          <span className="truncate">{event.location}</span>
         </div>
       </div>
     </>
@@ -177,7 +179,118 @@ export function Home() {
   const [items, setItems] = useState<FeaturedEvent[]>(() => [formatFeaturedEvent(currentShowcase)]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [visibleCards, setVisibleCards] = useState(1);
-  const showcaseUpcoming = isListedEventUpcoming(currentShowcase.slug, new Date(currentShowcase.date));
+  const [hasScrolledAtAll, setHasScrolledAtAll] = useState(
+    typeof window !== 'undefined' && window.scrollY > 0
+  );
+  const [isHeroContained, setIsHeroContained] = useState(
+    typeof window !== 'undefined' && window.scrollY > 0
+  );
+  const heroContainedRef = useRef(isHeroContained);
+  const heroTransitionLockedRef = useRef(false);
+  const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth < 768);
+  const [isExtraSmall, setIsExtraSmall] = useState(typeof window !== 'undefined' && window.innerWidth <= 468);
+
+  // The first downward gesture reveals the contained webpage layout without also
+  // moving it underneath the fixed header. Later gestures scroll normally.
+  useEffect(() => {
+    let unlockTimer = 0;
+    let touchStartY: number | null = null;
+    let hasEnteredPageScroll = window.scrollY > 0;
+
+    const publishHeroState = (contained: boolean) => {
+      document.documentElement.dataset.homeHeroContained = String(contained);
+      window.dispatchEvent(new CustomEvent('vu:home-hero-state', { detail: { contained } }));
+    };
+
+    const unlockAfterTransition = () => {
+      window.clearTimeout(unlockTimer);
+      unlockTimer = window.setTimeout(() => {
+        heroTransitionLockedRef.current = false;
+      }, HERO_SCROLL_LOCK_MS);
+    };
+
+    const containHero = () => {
+      if (heroContainedRef.current) return;
+      heroContainedRef.current = true;
+      heroTransitionLockedRef.current = true;
+      setIsHeroContained(true);
+      setHasScrolledAtAll(true);
+      publishHeroState(true);
+      unlockAfterTransition();
+    };
+
+    const expandHero = () => {
+      if (!heroContainedRef.current) return;
+      heroContainedRef.current = false;
+      heroTransitionLockedRef.current = false;
+      setIsHeroContained(false);
+      publishHeroState(false);
+    };
+
+    const handleWheel = (event: WheelEvent) => {
+      if (window.scrollY > 0 || event.deltaY <= 0) return;
+      if (!heroContainedRef.current) {
+        event.preventDefault();
+        containHero();
+        return;
+      }
+      if (heroTransitionLockedRef.current) {
+        event.preventDefault();
+      }
+    };
+
+    const handleTouchStart = (event: TouchEvent) => {
+      touchStartY = event.touches[0]?.clientY ?? null;
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      const currentY = event.touches[0]?.clientY;
+      if (touchStartY === null || currentY === undefined || touchStartY - currentY < 8 || window.scrollY > 0) return;
+      if (!heroContainedRef.current || heroTransitionLockedRef.current) {
+        event.preventDefault();
+        containHero();
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isDownwardNavigation = ['ArrowDown', 'PageDown', ' ', 'End'].includes(event.key);
+      if (!isDownwardNavigation || window.scrollY > 0 || heroContainedRef.current) return;
+      event.preventDefault();
+      containHero();
+    };
+
+    const handleScroll = () => {
+      if (window.scrollY > 0) {
+        hasEnteredPageScroll = true;
+        setHasScrolledAtAll(true);
+        if (!heroContainedRef.current) {
+          heroContainedRef.current = true;
+          setIsHeroContained(true);
+          publishHeroState(true);
+        }
+      } else if (hasEnteredPageScroll) {
+        hasEnteredPageScroll = false;
+        expandHero();
+      }
+    };
+
+    publishHeroState(heroContainedRef.current);
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('touchstart', handleTouchStart, { passive: true });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.clearTimeout(unlockTimer);
+      delete document.documentElement.dataset.homeHeroContained;
+      window.dispatchEvent(new CustomEvent('vu:home-hero-state', { detail: { contained: false } }));
+      window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, []);
 
   useEffect(() => {
     let frameId = 0;
@@ -185,7 +298,10 @@ export function Home() {
     const handleResize = () => {
       cancelAnimationFrame(frameId);
       frameId = window.requestAnimationFrame(() => {
-        setVisibleCards(getVisibleCardCount(window.innerWidth));
+        const width = window.innerWidth;
+        setVisibleCards(getVisibleCardCount(width));
+        setIsMobile(width < 768);
+        setIsExtraSmall(width <= 468);
       });
     };
     handleResize();
@@ -262,6 +378,11 @@ export function Home() {
     setCurrentIndex((index) => Math.min(index, finalIndex));
   }, [items.length, visibleCards]);
 
+  const heroStageHeight = isHeroContained
+    ? isMobile
+      ? 'clamp(480px, 72svh, 576px)'
+      : '726px'
+    : 'max(560px, min(100svh, 900px))';
   const homeSchema = [
     {
       '@context': 'https://schema.org',
@@ -281,67 +402,193 @@ export function Home() {
         title="Vocal U A Cappella | University of Minnesota A Cappella Group"
         description={homeDescription}
         path="/"
-        image={siteContent.season.shareImage}
         keywords={['Vocal U Minneapolis', 'UMN gender-inclusive a cappella', 'Twin Cities vocal group']}
         schema={homeSchema}
       />
 
-      <section className="vu-home-hero" aria-labelledby="home-heading">
-        <picture className="vu-home-hero-photo">
-          <source type="image/avif" srcSet={bridgeAvifSources} sizes="100vw" />
-          <img {...bridgePhoto} decoding="async" {...({ fetchpriority: 'high' } as Record<string, string>)} />
-        </picture>
-        <div className="vu-home-hero-brand">
-          <h1 id="home-heading">
-            <span className="sr-only">Vocal U A Cappella</span>
-            <img src={fullLogo} alt="" width={1743} height={862} />
-          </h1>
-          <p>University of Minnesota</p>
-        </div>
-        <div className="vu-home-hero-actions">
-          <Link to={showcaseUpcoming ? currentShowcase.path : '/events'} className="vu-button vu-button-light">
-            <Calendar width={18} height={18} aria-hidden="true" />
-            {showcaseUpcoming ? 'Winter Showcase' : 'See our events'}
-          </Link>
-          <a
-            href="https://www.instagram.com/vocal_u/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="vu-button vu-button-outline-light"
-          >
-            <Instagram width={18} height={18} aria-hidden="true" />
-            Visit our Instagram
-          </a>
-        </div>
+      {/* Hero Section */}
+      <section
+        className="relative left-1/2 mb-[25px] w-screen -translate-x-1/2"
+        style={{ zIndex: 1, height: heroStageHeight }}
+      >
+        <motion.div
+          layout
+          layoutDependency={isHeroContained}
+          initial={false}
+          transition={{ layout: { duration: 0.48, ease: [0.22, 1, 0.36, 1] } }}
+          className={`absolute overflow-hidden bg-[#2B4C6F] ${
+            isHeroContained
+              ? 'inset-x-0 top-0 mx-auto w-[calc(100%-24px)] rounded-[18px] border border-white/70 md:top-[134px] md:h-[576px] md:w-[calc(100%-100px)] md:max-w-[1340px]'
+              : 'inset-0 h-full w-full rounded-none border border-transparent'
+          }`}
+          style={isHeroContained && isMobile ? { height: 'clamp(480px, 72svh, 576px)' } : undefined}
+        >
+          <img
+            src={heroBackground}
+            srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
+            sizes="100vw"
+            alt="Vocal U Group"
+            className="w-full h-full object-cover"
+            style={{ objectPosition: 'center bottom' }}
+            decoding="async"
+            {...({ fetchpriority: 'high' } as Record<string, string>)}
+          />
+          <div className="absolute inset-0 flex flex-col items-center px-4 pointer-events-none">
+            <motion.div
+              className={`flex-shrink-0 pointer-events-auto transition-[width,max-width] duration-500 ease-out ${
+                isHeroContained && isMobile
+                  ? 'w-[60vw] max-w-[230px]'
+                  : 'w-[85vw] max-w-[340px] md:w-[280px] md:max-w-[280px]'
+              }`}
+              initial={false}
+              animate={{ paddingTop: isMobile ? 'calc(10vh - 10px)' : (isHeroContained ? 22 : 132) }}
+              transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <div className="vu-hero-logo-shell cursor-default outline-none select-none">
+                <img
+                  src={fullLogo}
+                  alt="Vocal U - University of Minnesota's A Cappella Group"
+                  className="block w-full"
+                  style={{ filter: 'drop-shadow(0 2px 3px rgba(19, 43, 68, 0.2))' }}
+                />
+              </div>
+            </motion.div>
+
+            <div
+              className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4"
+              style={{ bottom: isHeroContained ? (isExtraSmall ? '38px' : '30px') : (isExtraSmall ? '135px' : '125px') }}
+            >
+              <motion.div
+                whileHover={{ scale: 1.04, y: -2 }}
+                whileTap={{ scale: 0.97 }}
+                className="pointer-events-auto rounded-[16px]"
+              >
+                <a
+                  href="https://www.instagram.com/vocal_u/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group relative block overflow-hidden border border-white/80 bg-white/95 px-6 md:px-12 py-2.5 md:py-4 text-center text-[#2B4C6F] transition-all duration-300 hover:border-[#8FA8C8] hover:bg-[#8FA8C8] hover:text-white whitespace-nowrap"
+                  style={{
+                    ...fontYearbook,
+                    fontSize: 'clamp(14px, 4vw, 20px)',
+                    letterSpacing: '0.05em',
+                    borderRadius: '16px',
+                  }}
+                >
+                  <span className="relative flex items-center justify-center gap-2">
+                    <Instagram className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    VISIT OUR INSTAGRAM
+                  </span>
+                </a>
+              </motion.div>
+            </div>
+          </div>
+
+          {/* Scroll cue - mobile */}
+          <AnimatePresence>
+            {!hasScrolledAtAll && isMobile && (
+              <motion.button
+                type="button"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ delay: 2, duration: 0.3 }}
+                onClick={() => document.getElementById('meet-vocal-u')?.scrollIntoView({ behavior: 'smooth' })}
+                className="absolute bottom-[96px] left-1/2 z-20 -translate-x-1/2 text-white/95 drop-shadow-[0_2px_3px_rgba(19,43,68,0.65)]"
+                aria-label="Scroll to meet Vocal U"
+              >
+                <motion.span
+                  className="block"
+                  animate={{ y: [0, 5, 0] }}
+                  transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
+                >
+                  <ChevronDown className="h-7 w-7 stroke-[2.5px]" />
+                </motion.span>
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </motion.div>
       </section>
 
-      <motion.section id="meet-vocal-u" variants={childVariants} className="vu-home-intro">
-        <div className="vu-home-intro-copy">
-          <h2 className="font-yearbook">We Are Vocal U</h2>
-          <p>{siteContent.home.intro}</p>
-          <p>{siteContent.home.community}</p>
-          <div className="vu-button-row">
-            <Link to="/members" className="vu-button">Meet the group</Link>
-            <Link to="/about" className="vu-button vu-button-outline">About Vocal U</Link>
+      {/* We Are Vocal U Section */}
+      <motion.section
+        id="meet-vocal-u"
+        variants={childVariants}
+        className="vu-panel bg-white border border-gray-100 p-6 md:p-12 grid grid-cols-1 lg:grid-cols-2 items-center relative z-10"
+        style={{
+          gap: '25px',
+          marginBottom: '25px',
+          borderRadius: '16px'
+        }}
+      >
+        <div>
+          <h2 className="mb-6 md:mb-8 whitespace-nowrap">
+            <span
+              className="text-[#A3B8D3] font-yearbook"
+              style={{ ...fontYearbook, fontSize: 'clamp(32px, 5.2vw, 56px)' }}
+            >
+              We Are{' '}
+            </span>
+            <span
+              className="text-[#2B4C6F] font-yearbook"
+              style={{ ...fontYearbook, fontSize: 'clamp(32px, 5.2vw, 56px)' }}
+            >
+              Vocal U
+            </span>
+          </h2>
+
+          <div
+            className="space-y-4 text-[#2B4C6F] leading-relaxed mb-6"
+            style={{ ...fontInter, fontSize: '17px', fontWeight: '400', lineHeight: '1.7' }}
+          >
+            <p>
+              Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in
+              2011. We are a registered student organization dedicated to spreading our music across the
+              Twin Cities and beyond, and having a great time while doing it.
+            </p>
+            <p>
+              We come from all different majors and backgrounds, but we're all a part of VU because we love
+              music and the arts. More than an a cappella group, Vocal U is a family. We support and push
+              each other to be the best performers we can be, which translates to the stage.
+            </p>
           </div>
+
+          <motion.div
+            whileHover={{ x: 6 }}
+            whileTap={{ scale: 0.97 }}
+          >
+            <Link
+              to="/about"
+              className="inline-flex items-center gap-2 bg-[#2B4C6F] text-white px-8 py-3 border border-[#2B4C6F] hover:bg-white hover:text-[#2B4C6F] transition-all duration-300 group cursor-pointer font-yearbook"
+              style={{ ...fontYearbook, fontSize: '18px', letterSpacing: '0.05em', borderRadius: '12px' }}
+            >
+              Learn More
+            </Link>
+          </motion.div>
         </div>
-        <img
-          {...groupPhoto}
-          sizes="(min-width: 1440px) 688px, (min-width: 1024px) 50vw, 100vw"
-          className="vu-home-intro-photo"
-          loading="lazy"
-          decoding="async"
-        />
+
+        <div
+          className="vu-image-frame overflow-hidden border border-gray-100"
+          style={{ borderRadius: '16px' }}
+        >
+          <img
+            src={groupPhoto}
+            alt="Vocal U Group Members"
+            className="w-full h-[300px] md:h-[500px] object-cover"
+            style={{ filter: 'brightness(1.08) saturate(1.05)' }}
+            loading="lazy"
+          />
+        </div>
       </motion.section>
 
       {/* Events Section */}
       <motion.section
         variants={childVariants}
-        className="vu-events-stage relative py-10 md:py-16 px-4 md:px-12"
+        className="vu-events-stage relative py-12 md:py-16 px-6 md:px-12"
         style={{
           marginBottom: '25px',
           borderRadius: '16px',
-          background: '#2B4C6F',
+          background: '#8FA8C8',
           overflow: 'hidden',
           zIndex: 1,
         }}
@@ -358,7 +605,7 @@ export function Home() {
             >
               Events
             </h2>
-            <p className="text-white/90 text-base" style={fontInter}>
+            <p className="text-white/90 font-normal tracking-wide text-sm md:text-base" style={fontInter}>
               Join us for live performances, competitions, and more.
             </p>
           </div>
@@ -390,13 +637,12 @@ export function Home() {
                     if (info.offset.x < -55) nextSlide();
                     if (info.offset.x > 55) prevSlide();
                   }}
-                  className={`flex ${showArrows ? 'cursor-grab active:cursor-grabbing' : 'justify-center'}`}
+                  className="flex cursor-grab active:cursor-grabbing"
                   style={{ width: '100%' }}
                 >
                   {items.map((event, idx) => (
                     <div
-                      key={event.slug}
-                      ref={(card) => { if (card) card.inert = idx < currentIndex || idx >= currentIndex + visibleCards; }}
+                      key={idx}
                       className="shrink-0 px-2 md:px-4 flex items-stretch"
                       style={{ width: `${100 / visibleCards}%` }}
                     >
@@ -428,7 +674,7 @@ export function Home() {
             )}
 
             {/* Pagination */}
-            {slideCount > 1 && (
+            {items.length > 1 && (
               <div className="mt-3 flex justify-center gap-0.5" aria-label="Choose an event">
                 {visibleDotIndices.map((idx) => (
                   <button

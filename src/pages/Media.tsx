@@ -1,13 +1,10 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Instagram, Youtube, ExternalLink, Calendar, MessageCircle, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
-import { PublicPageHero } from '../components/PublicPageHero';
-import { SeasonGallery, mediaPhoto } from '../components/SeasonGallery';
-import siteContent from '../data/siteContent.json';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { fetchJson } from '../utils/network';
@@ -84,11 +81,8 @@ const InstagramCard = memo(function InstagramCard({ post }: { post: InstaPost })
     );
 });
 const VideoModal = ({ vId, onClose }: { vId: string; onClose: () => void }) => {
-    const closeButton = useRef<HTMLButtonElement>(null);
-
     useEffect(() => {
         const originalOverflow = document.body.style.overflow;
-        const opener = document.activeElement;
         const onKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') {
                 onClose();
@@ -96,13 +90,11 @@ const VideoModal = ({ vId, onClose }: { vId: string; onClose: () => void }) => {
         };
 
         document.body.style.overflow = 'hidden';
-        closeButton.current?.focus();
         window.addEventListener('keydown', onKeyDown);
 
         return () => {
             document.body.style.overflow = originalOverflow;
             window.removeEventListener('keydown', onKeyDown);
-            if (opener instanceof HTMLElement) opener.focus();
         };
     }, [onClose]);
 
@@ -124,7 +116,7 @@ const VideoModal = ({ vId, onClose }: { vId: string; onClose: () => void }) => {
                 aria-modal="true"
                 aria-label="Vocal U video player"
             >
-                <button ref={closeButton} type="button" onClick={onClose} className="absolute right-4 top-4 z-20 rounded-full bg-black/45 p-2 text-white transition-colors hover:bg-black/60 hover:text-[#8FA8C8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" aria-label="Close video player">
+                <button onClick={onClose} className="absolute right-4 top-4 z-20 rounded-full bg-black/45 p-2 text-white transition-colors hover:bg-black/60 hover:text-[#8FA8C8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" aria-label="Close video player">
                     <X className="w-7 h-7" />
                 </button>
                 <iframe className="h-full w-full border-0" src={`https://www.youtube.com/embed/${vId}?autoplay=1&rel=0`} allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen title="Video Player" referrerPolicy="strict-origin-when-cross-origin" />
@@ -143,8 +135,7 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
                 }`}
             style={{ borderRadius: '16px' }}
         >
-            <div className="relative grid aspect-video place-items-center bg-[#203e5b]">
-                <Youtube className="size-9 text-white/75" aria-hidden="true" />
+            <div className={`relative bg-black ${isHighlighted ? 'pt-[56.25%]' : 'pt-[56.25%]'}`}>
                 {isHighlighted && (
                     <div className="absolute bottom-4 left-4 z-10">
                         <span className="bg-[#8FA8C8] text-white px-4 py-1.5 rounded-full text-[10px] tracking-[0.2em] border border-white/20 font-yearbook" style={fontYearbook}>
@@ -157,14 +148,7 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
                         <Youtube className="w-8 h-8 text-white" />
                     </div>
                 </div>
-                <img
-                    src={`https://i.ytimg.com/vi/${vId}/hqdefault.jpg`}
-                    alt=""
-                    className="absolute inset-0 h-full w-full object-cover"
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={(event) => { event.currentTarget.hidden = true; }}
-                />
+                <img src={`https://img.youtube.com/vi/${vId}/maxresdefault.jpg`} alt={title} className="absolute top-0 left-0 w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
             </div>
             <div className={`p-5 flex-grow flex flex-col justify-between transition-colors ${isHighlighted ? 'bg-gray-50/50' : ''}`}>
                 <div>
@@ -187,14 +171,13 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
 });
 export function Media() {
     const mediaDescription =
-        'Watch Vocal U performances and see photos of the University of Minnesota a cappella group.';
+        'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota gender-inclusive a cappella group.';
     const [videos, setVideos] = useState<YouTubeVideo[]>([]);
     const [instaPosts, setInstaPosts] = useState<InstaPost[]>([]);
     const [loading, setLoading] = useState(true);
     const [youtubeError, setYoutubeError] = useState(false);
     const [instagramError, setInstagramError] = useState(false);
     const [activeVideo, setActiveVideo] = useState<string | null>(null);
-    const closeVideo = useCallback(() => setActiveVideo(null), []);
     useEffect(() => {
         const controller = new AbortController();
         let cancelled = false;
@@ -267,7 +250,6 @@ export function Media() {
                 title="Vocal U Media"
                 description={mediaDescription}
                 path="/media"
-                image={siteContent.season.shareImage}
                 keywords={['Vocal U videos', 'Vocal U Instagram', 'UMN a cappella media']}
                 breadcrumbs={[
                     { name: 'Home', path: '/' },
@@ -276,17 +258,19 @@ export function Media() {
                 schema={mediaSchema}
             />
             <AnimatePresence>
-                {activeVideo && <VideoModal vId={activeVideo} onClose={closeVideo} />}
+                {activeVideo && <VideoModal vId={activeVideo} onClose={() => setActiveVideo(null)} />}
             </AnimatePresence>
-            <PublicPageHero
-                title="Media"
-                description="Watch our performances and flip through this season’s photos."
-                photo={mediaPhoto}
-            >
-                <div className="vu-button-row">
-                    <a href="#season-photos" className="vu-button vu-button-outline">Photo gallery</a>
+            {/* Header Section */}
+            <motion.section variants={childVariants} style={{ marginTop: '25px', marginBottom: '25px' }}>
+                <div className="vu-page-hero bg-[#8FA8C8] py-10 md:py-16 px-4 text-center" style={{ borderRadius: '16px' }}>
+                    <h1 className="text-white font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
+                        Media
+                    </h1>
+                    <p className="text-white/90 mt-2 max-w-2xl mx-auto text-sm md:text-base" style={{ fontFamily: 'Inter, sans-serif' }}>
+                        Catch our latest performances and keep up with us on social media.
+                    </p>
                 </div>
-            </PublicPageHero>
+            </motion.section>
             {/* Main Feeds Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 mb-16">
                 {/* YouTube Column */}
@@ -348,7 +332,6 @@ export function Media() {
                     </div>
                 </motion.section>
             </div>
-            <SeasonGallery />
             {/* Reach Out Section */}
             <motion.section variants={childVariants} className="bg-gray-50 border border-gray-100 p-8 md:p-12 text-center" style={{ borderRadius: '16px' }}>
                 <div className="flex justify-center mb-6">
@@ -369,7 +352,7 @@ export function Media() {
                     </Link>
                 </motion.div>
             </motion.section>
-            <section className="mt-6 flex flex-wrap items-center gap-3 rounded-2xl border border-[#c9d8e8] bg-[#eef4fa] p-5 md:px-8">
+            <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#c9d8e8] bg-[#eef4fa] p-5 md:px-8">
                 <h2 className="mr-auto font-yearbook text-2xl text-[#2B4C6F]">Rehearsal</h2>
                 <Link to="/rehearsal" className="inline-flex items-center rounded-lg bg-[#2B4C6F] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#3a6087]">Song library</Link>
                 <Link to="/alumni/all-for-us" className="inline-flex items-center rounded-lg border border-[#b9cadd] bg-white px-4 py-2.5 text-sm font-semibold text-[#2B4C6F] hover:bg-[#e4edf6]">All For Us</Link>

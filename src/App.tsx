@@ -75,18 +75,18 @@ function ProductionInstrumentation() {
 
 function AppContent() {
   const location = useLocation();
+  const isAuditionsPage = location.pathname === '/auditions';
   const path = location.pathname.replace(/\/$/, '');
-  const hideHeaderFooter = ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
+  const hideHeaderFooter = isAuditionsPage || ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
 
   return (
-    <div className={`vu-site-shell min-h-screen bg-white${hideHeaderFooter ? '' : ' pb-24 md:pb-8'}`}>
+    <div className="vu-site-shell min-h-screen bg-white">
       <ScrollToTop />
       <GlobalHaptics />
       <ProductionInstrumentation />
-      {!hideHeaderFooter && <a href="#main-content" className="vu-skip-link vu-button">Skip to content</a>}
       <div className="vu-frame vu-content-shell">
         {!hideHeaderFooter && <Header />}
-        <main id="main-content" tabIndex={-1} className={location.pathname !== '/' && !hideHeaderFooter ? 'md:pt-[110px]' : ''}>
+        <main className={location.pathname !== '/' && !hideHeaderFooter ? 'md:pt-[110px]' : ''}>
           <Suspense fallback={<PageLoader />}>
             <AnimatePresence mode="wait">
               <Routes location={location} key={location.pathname}>

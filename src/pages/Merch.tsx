@@ -16,10 +16,6 @@ type MerchReceipt = {
   items: { product: string; size: string; quantity: number }[];
 };
 
-function pickupMessage() {
-  return Date.now() <= Date.parse(merchConfig.pickupEndsAt) ? merchConfig.pickupAtShowcase : merchConfig.pickupAfterShowcase;
-}
-
 export function MerchConfirmation({ receipt }: { receipt: MerchReceipt }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -32,7 +28,7 @@ export function MerchConfirmation({ receipt }: { receipt: MerchReceipt }) {
     <dl className="merch-receipt-contact"><div><dt>Name</dt><dd>{receipt.name}</dd></div><div><dt>Email</dt><dd>{receipt.email}</dd></div></dl>
     <h2>What you submitted</h2>
     <table><thead><tr><th scope="col">Item</th><th scope="col">Size</th><th scope="col">Quantity</th></tr></thead><tbody>{receipt.items.map(item => <tr key={`${item.product}-${item.size}`}><td>{item.product}</td><td>{item.size}</td><td>{item.quantity}</td></tr>)}</tbody></table>
-    <p className="merch-receipt-pickup">{pickupMessage()}</p>
+    <p className="merch-receipt-pickup">Pickup at Winter Showcase on December 5, or through a Vocal U member.</p>
   </section>;
 }
 
@@ -59,7 +55,7 @@ export function Merch() {
     if (status === 'sending' || status === 'success') return;
     if (!merchIsOpen()) {
       setIsOpen(false);
-      setError('The merch interest form is closed.');
+      setError('The merch interest form closed November 12.');
       return;
     }
     const form = event.currentTarget;
@@ -88,17 +84,17 @@ export function Merch() {
   }
 
   return <div className="merch-page">
-    <Seo title="Merch interest | Vocal U" description={isOpen ? 'Let Vocal U know which anniversary T-shirts and navy hoodies you’re interested in.' : 'Vocal U merch interest is closed. See pickup information.'} path="/merch" noindex />
+    <Seo title="Merch interest | Vocal U" description="Let Vocal U know which anniversary T-shirts and navy hoodies you’re interested in." path="/merch" noindex />
     <div className="merch-wrap">
       {submitted && receipt ? <MerchConfirmation receipt={receipt} /> : !isOpen ? <section className="merch-receipt" role="status">
         <h1>Merch interest is closed</h1>
-        <p>The form closed on {merchConfig.deadlineLabel}. Thanks to everyone who filled it out!</p>
-        <p>{pickupMessage()}</p>
+        <p>The form closed on Thursday, November 12, 2026 at 11:59 p.m. Central. Thanks to everyone who filled it out!</p>
+        <p>Items will be available at our Winter Showcase on December 5, or through a Vocal U member.</p>
       </section> : <>
       <header className="merch-heading">
         <h1>Vocal U merch<br />interest form</h1>
-        <p>Hello VU friends and family! Tell us which sizes and quantities you want so we can order the right amount. The form closes {merchConfig.deadlineLabel}.</p>
-        <p>{pickupMessage()}</p>
+        <p>Hello VU friends and family! Please fill out this form with how many items and which sizes of each merch item you want so we can order the right amount. The form closes Thursday, November 12 at 11:59 p.m. Central.</p>
+        <p>Items will be available at our Winter Showcase on December 5. If you can’t make it, a Vocal U member can pick up items for you.</p>
         <p>The prices will be pay what you can, starting at $10 for shirts and $30 for hoodies.</p>
       </header>
       <form onSubmit={submit} aria-label="Merch interest form" aria-busy={status === 'sending'}>

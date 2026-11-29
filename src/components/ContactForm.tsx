@@ -21,7 +21,7 @@ const ContactInfo = memo(function ContactInfo() {
               <h4 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '16px', fontWeight: '600' }}>
                 Email
               </h4>
-              <a href={`mailto:${contactEmail}`} className="text-[#486488] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
+              <a href={`mailto:${contactEmail}`} className="text-[#8FA8C8] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
                 {contactEmail}
               </a>
             </div>
@@ -34,19 +34,20 @@ const ContactInfo = memo(function ContactInfo() {
               <h4 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '16px', fontWeight: '600' }}>
                 Instagram DMs
               </h4>
-              <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#486488] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
+              <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#8FA8C8] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
                 @vocal_u
               </a>
             </div>
           </div>
         </div>
       </div>
-      <div className="bg-[#2B4C6F] p-6 md:p-8 text-white" style={{ borderRadius: '16px' }}>
+      <div className="bg-[#8FA8C8] p-6 md:p-8 text-white" style={{ borderRadius: '16px' }}>
         <h3 className="mb-4" style={{ ...fontYearbook, fontSize: 'clamp(24px, 4vw, 28px)' }}>
           INTERESTED IN JOINING?
         </h3>
         <p className="mb-6 leading-relaxed" style={{ ...fontInter, fontSize: '15px', lineHeight: '1.7' }}>
-          Check the auditions page for our next dates and follow us on Instagram for updates.
+          We hold auditions at the beginning of each semester. Follow us on social media to stay updated
+          on audition dates and other opportunities to get involved!
         </p>
         <Link to="/auditions" className="bg-white text-[#2B4C6F] px-6 md:px-8 py-3 hover:bg-[#2B4C6F] hover:text-white hover:translate-x-1.5 active:scale-[0.97] transition-all duration-200 inline-block cursor-pointer" style={{ ...fontYearbook, fontSize: '16px', letterSpacing: '0.05em', borderRadius: '12px' }}>
           AUDITION INFO

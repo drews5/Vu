@@ -4,14 +4,13 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
-import { PublicPageHero } from '../components/PublicPageHero';
 import { loadSupabase } from '../utils/loadSupabase';
 import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
 import { getEventDatePresentation, getEventDescription, getEventDisplayTime, getEventDisplayTitle, getEventPath } from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
-import { eventTimeZone, getGoogleCalendarUrl, isListedEventUpcoming } from '../utils/eventDate';
+import { getGoogleCalendarUrl, isListedEventUpcoming } from '../utils/eventDate';
 import currentShowcase from '../data/currentShowcase.json';
 
 const fontInter = { fontFamily: 'Inter, sans-serif' };
@@ -58,7 +57,7 @@ function formatEvent(row: EventRow): Event {
         date: date.short,
         year: date.year,
         title: getEventDisplayTitle(row.slug, row.title),
-        time: getEventDisplayTime(row.slug, row.display_time || fullDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: eventTimeZone })),
+        time: getEventDisplayTime(row.slug, row.display_time || fullDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
         location: row.location,
         address: row.address,
         description: getEventDescription(row.slug, row.description),
@@ -78,8 +77,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
         e.preventDefault();
         e.stopPropagation();
         const eventLink = `${window.location.origin}${eventPath}`;
-        const details = [event.title, `${event.date}, ${event.year}`, event.time, event.location].filter(Boolean).join(' · ');
-        const info = `${details}\n${eventLink}`;
+        const info = `Come see Vocal U at ${event.title} on ${event.date}, ${event.year} at ${event.time} at ${event.location}! ${eventLink}`;
         if (await copyText(info)) {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
@@ -149,7 +147,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                     </div>
                     {isUpcoming && (
                         <div className="absolute top-4 left-4">
-                            <span className="bg-[#2B4C6F] text-white px-4 py-1.5 rounded-full text-xs tracking-wide border border-white/20 font-yearbook" style={fontYearbook}>
+                            <span className="bg-[#8FA8C8] text-white px-4 py-1.5 rounded-full text-[10px] tracking-[0.2em] border border-white/20 font-yearbook" style={fontYearbook}>
                                 Upcoming
                             </span>
                         </div>
@@ -158,7 +156,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                 {/* Content Section */}
                 <div className="p-6 md:p-8 flex flex-col flex-grow justify-center relative bg-white">
                     <div className="flex justify-between items-end mb-1">
-                        <div className="flex items-center gap-2 text-[#486488] font-semibold text-sm" style={fontInter}>
+                        <div className="flex items-center gap-2 text-[#8FA8C8] font-bold text-xs tracking-widest" style={fontInter}>
                             <Calendar className="w-3.5 h-3.5" />
                             {event.date}, {event.year}
                         </div>
@@ -172,14 +170,14 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                     <h3 className="text-[#2B4C6F] text-2xl md:text-3xl leading-tight group-hover:text-[#8FA8C8] transition-colors font-yearbook" style={fontYearbook}>
                         {event.title}
                     </h3>
-                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/80 text-sm mb-4" style={fontInter}>
+                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/60 text-sm mb-4" style={fontInter}>
                         <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-[#8FA8C8]/60" />
                             {event.time}
                         </div>
                         <div className="flex items-center gap-2 max-w-xs">
                             <MapPin className="w-4 h-4 text-[#8FA8C8]/60 shrink-0" />
-                            <span className="min-w-0 break-words">{event.location}</span>
+                            <span className="truncate">{event.location}</span>
                         </div>
                     </div>
                     <div className="flex flex-col gap-4">
@@ -191,22 +189,22 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                                 <motion.a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                                     whileHover={{ y: -2 }}
                                     whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 group/btn cursor-pointer"
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 group/btn cursor-pointer"
                                 >
                                     <Calendar className="w-3.5 h-3.5" />
-                                    <span className="text-sm font-medium" style={fontInter}>Add to Calendar</span>
+                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Add to Calendar</span>
                                 </motion.a>
                                 <motion.a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                                     whileHover={{ x: 4 }}
                                     whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer"
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer"
                                 >
                                     <Navigation className="w-3.5 h-3.5" />
-                                    <span className="text-sm font-medium" style={fontInter}>Navigate</span>
+                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Navigate</span>
                                 </motion.a>
-                                <motion.button onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer">
+                                <motion.button onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer">
                                     <Share2 className="w-3.5 h-3.5" />
-                                    <span className="text-sm font-medium" style={fontInter}>Share</span>
+                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Share</span>
                                 </motion.button>
                             </div>
                         )}
@@ -224,7 +222,7 @@ const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
                     <img src={event.image} alt={event.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" style={{ filter: 'saturate(1.1) contrast(1.1)', objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
                 </div>
                 <div className="p-5 flex flex-col flex-grow">
-                    <div className="flex items-center gap-2 text-[#486488] font-semibold text-xs tracking-wide mb-2 uppercase" style={fontInter}>
+                    <div className="flex items-center gap-2 text-[#8FA8C8] font-bold text-[10px] tracking-[0.2em] mb-2 uppercase" style={fontInter}>
                         {event.date}, {event.year}
                     </div>
                     <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#8FA8C8] transition-colors line-clamp-2" style={fontYearbook}>
@@ -356,99 +354,114 @@ export function Events() {
                 ]}
                 schema={eventsSchema}
             />
-            <PublicPageHero title="Events" description="See Vocal U live at showcases, competitions, and around the Twin Cities." />
-            <div className="w-full space-y-12">
-                {upcomingEvents.length > 0 && (
-                    <motion.section variants={childVariants}>
-                        <div className="flex items-center gap-4 mb-8">
-                            <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
-                                Upcoming Events
-                            </h2>
-                            <div className="h-[1px] bg-[#8FA8C8]/20 flex-grow" />
-                        </div>
-                        <div className="grid grid-cols-1 gap-8">
-                            {upcomingEvents.map((event) => (
-                                <UnifiedEventCard key={event.id} event={event} />
-                            ))}
-                        </div>
-                    </motion.section>
-                )}
-                {!loading && !loadError && upcomingEvents.length === 0 && (
-                    <p className="text-[#486488]">Check back for our next performance.</p>
-                )}
-                {pastEvents.length > 0 && <motion.section variants={childVariants}>
-                    <div className="flex items-center gap-4 mb-8">
-                        <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
-                            Past Events
-                        </h2>
-                        <div className="h-[1px] bg-[#8FA8C8]/20 flex-grow" />
+            {/* Header Section */}
+            <motion.section variants={childVariants} style={{ marginTop: '25px', marginBottom: '25px' }}>
+                <div className="vu-page-hero bg-[#91a8c6] py-10 md:py-16 px-4 text-center border border-gray-100 relative overflow-hidden" style={{ borderRadius: '16px' }}>
+                    <div className="max-w-4xl mx-auto relative z-10">
+                        <h1 className="text-white mb-2 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
+                            Events
+                        </h1>
+                        <p className="text-white/90 tracking-wide text-xs md:text-base" style={fontInter}>
+                            Join us for live performances, competitions, and more.
+                        </p>
                     </div>
-                    <div
-                        className="relative group/carousel pb-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8FA8C8]"
-                        role="region"
-                        aria-label="Past events carousel"
-                        tabIndex={showPastArrows ? 0 : -1}
-                        onKeyDown={(event) => {
-                            if (event.key === 'ArrowLeft') {
-                                event.preventDefault();
-                                prevPast();
-                            }
-                            if (event.key === 'ArrowRight') {
-                                event.preventDefault();
-                                nextPast();
-                            }
-                        }}
-                    >
-                        <div className="overflow-hidden px-4 md:px-0 pb-2">
-                            <motion.div
-                                animate={{ x: `-${pastIndex * translatePercent}%` }}
-                                transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                                drag="x"
-                                dragConstraints={{ left: 0, right: 0 }}
-                                dragElastic={0.12}
-                                onDragEnd={(_, info) => {
-                                    if (info.offset.x < -55) nextPast();
-                                    if (info.offset.x > 55) prevPast();
-                                }}
-                                className="flex touch-pan-y"
-                            >
-                                {pastEvents.map((event, idx) => (
-                                    <div key={event.id} ref={(card) => { if (card) card.inert = idx < pastIndex || idx >= pastIndex + visiblePastCards; }} className="shrink-0 px-2" style={{ width: `${100 / visiblePastCards}%`, paddingBottom: '4px' }}>
-                                        <PastEventCard event={event} />
-                                    </div>
-                                ))}
-                            </motion.div>
-                        </div>
-                        {showPastArrows && (
-                            <> <button onClick={prevPast} className="absolute left-0 top-1/2 z-20 flex h-11 w-11 -translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-[#8FA8C8]/20 bg-white text-[#2B4C6F] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2B4C6F] md:-translate-x-6" aria-label="Previous past events">
-                                <ChevronLeft className="w-6 h-6" />
-                            </button>
-                                <button onClick={nextPast} className="absolute right-0 top-1/2 z-20 flex h-11 w-11 translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-[#8FA8C8]/20 bg-white text-[#2B4C6F] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2B4C6F] md:translate-x-6" aria-label="Next past events">
-                                    <ChevronRight className="w-6 h-6" />
-                                </button>
-                            </>
-                        )}
-                        {/* Pagination Dots for Mobile */}
-                        {visiblePastCards === 1 && finalPastIndex > 0 && (
-                            <div className="mt-3 flex justify-center md:hidden" aria-label="Choose a past event">
-                                {pastEvents.map((_, idx) => (
-                                    <button
-                                        key={idx}
-                                        onClick={() => setPastIndex(idx)}
-                                        className="group/dot flex h-11 w-8 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#2B4C6F]"
-                                        aria-label={`Show past event ${idx + 1} of ${pastEvents.length}`}
-                                        aria-current={pastIndex === idx ? 'true' : undefined}
-                                    >
-                                        <span className={`h-2 rounded-full transition-all duration-200 ${pastIndex === idx ? 'w-5 bg-[#8FA8C8]' : 'w-2 bg-[#8FA8C8]/40 group-hover/dot:bg-[#8FA8C8]/70'}`} />
-                                    </button>
+                </div>
+            </motion.section>
+            <div className="w-full space-y-12">
+                {loading ? (
+                    <div className="flex justify-center py-20">
+                        <div className="w-10 h-10 border-4 border-[#8FA8C8]/30 border-t-[#8FA8C8] rounded-full animate-spin" />
+                    </div>
+                ) : (
+                    <> {upcomingEvents.length > 0 && (
+                        <motion.section variants={childVariants}>
+                            <div className="flex items-center gap-4 mb-8">
+                                <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
+                                    Upcoming Events
+                                </h2>
+                                <div className="h-[1px] bg-[#8FA8C8]/20 flex-grow" />
+                            </div>
+                            <div className="grid grid-cols-1 gap-8">
+                                {upcomingEvents.map((event) => (
+                                    <UnifiedEventCard key={event.id} event={event} />
                                 ))}
                             </div>
+                        </motion.section>
+                    )}
+                        {pastEvents.length > 0 && <motion.section variants={childVariants}>
+                            <div className="flex items-center gap-4 mb-8">
+                                <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
+                                    Past Events
+                                </h2>
+                                <div className="h-[1px] bg-[#8FA8C8]/20 flex-grow" />
+                            </div>
+                            <div
+                                className="relative group/carousel pb-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8FA8C8]"
+                                role="region"
+                                aria-label="Past events carousel"
+                                tabIndex={showPastArrows ? 0 : -1}
+                                onKeyDown={(event) => {
+                                    if (event.key === 'ArrowLeft') {
+                                        event.preventDefault();
+                                        prevPast();
+                                    }
+                                    if (event.key === 'ArrowRight') {
+                                        event.preventDefault();
+                                        nextPast();
+                                    }
+                                }}
+                            >
+                                <div className="overflow-hidden px-4 md:px-0 pb-2">
+                                    <motion.div
+                                        animate={{ x: `-${pastIndex * translatePercent}%` }}
+                                        transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                                        drag="x"
+                                        dragConstraints={{ left: 0, right: 0 }}
+                                        dragElastic={0.12}
+                                        onDragEnd={(_, info) => {
+                                            if (info.offset.x < -55) nextPast();
+                                            if (info.offset.x > 55) prevPast();
+                                        }}
+                                        className="flex touch-pan-y"
+                                    >
+                                        {pastEvents.map((event) => (
+                                            <div key={event.id} className="shrink-0 px-2" style={{ width: `${100 / visiblePastCards}%`, paddingBottom: '4px' }}>
+                                                <PastEventCard event={event} />
+                                            </div>
+                                        ))}
+                                    </motion.div>
+                                </div>
+                                {showPastArrows && (
+                                    <> <button onClick={prevPast} className="absolute left-0 top-1/2 z-20 flex h-11 w-11 -translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-[#8FA8C8]/20 bg-white text-[#2B4C6F] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2B4C6F] md:-translate-x-6" aria-label="Previous past events">
+                                        <ChevronLeft className="w-6 h-6" />
+                                    </button>
+                                        <button onClick={nextPast} className="absolute right-0 top-1/2 z-20 flex h-11 w-11 translate-x-2 -translate-y-1/2 items-center justify-center rounded-full border border-[#8FA8C8]/20 bg-white text-[#2B4C6F] transition-colors hover:bg-[#F8FAFC] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2B4C6F] md:translate-x-6" aria-label="Next past events">
+                                            <ChevronRight className="w-6 h-6" />
+                                        </button>
+                                    </>
+                                )}
+                                {/* Pagination Dots for Mobile */}
+                                {visiblePastCards === 1 && finalPastIndex > 0 && (
+                                    <div className="mt-3 flex justify-center md:hidden" aria-label="Choose a past event">
+                                        {pastEvents.map((_, idx) => (
+                                            <button
+                                                key={idx}
+                                                onClick={() => setPastIndex(idx)}
+                                                className="group/dot flex h-11 w-8 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-[#2B4C6F]"
+                                                aria-label={`Show past event ${idx + 1} of ${pastEvents.length}`}
+                                                aria-current={pastIndex === idx ? 'true' : undefined}
+                                            >
+                                                <span className={`h-2 rounded-full transition-all duration-200 ${pastIndex === idx ? 'w-5 bg-[#8FA8C8]' : 'w-2 bg-[#8FA8C8]/40 group-hover/dot:bg-[#8FA8C8]/70'}`} />
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </motion.section>}
+                        {loadError && (
+                            <p className="text-center text-[#2B4C6F]/70" role="status">Other events are unavailable right now. Refresh to try again.</p>
                         )}
-                    </div>
-                </motion.section>}
-                {loading && <p className="text-center text-[#486488]" role="status">Loading more events…</p>}
-                {loadError && (
-                    <p className="text-center text-[#486488]" role="status">Other events are unavailable right now. Refresh to try again.</p>
+                    </>
                 )}
                 <ExploreMore currentPath="/events" className="mt-20" />
             </div>

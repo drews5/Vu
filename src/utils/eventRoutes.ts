@@ -1,5 +1,4 @@
 import currentShowcase from '../data/currentShowcase.json';
-import { eventTimeZone } from './eventDate';
 
 export const springShowcaseSlug = 'spring-showcase-2026';
 export const springShowcasePath = `/event/${springShowcaseSlug}`;
@@ -45,24 +44,16 @@ export function getEventDisplayTime(slug: string, displayTime: string) {
     return 'September 16 & 17, 6:00–9:00 PM';
   }
 
-  if (slug === 'umn-homecoming-2026') {
-    return '';
-  }
-
   return displayTime;
 }
 
 export function getEventDescription(slug: string, description: string) {
   if (slug === 'minnesota-state-fair-2026') {
-    return 'Vocal U performed at the Minnesota State Fair on the University of Minnesota Outdoor Stage.';
+    return 'Catch Vocal U live at 10:00 AM on the University of Minnesota Outdoor Stage at the Minnesota State Fair. The stage is on the south side of Dan Patch Avenue between Underwood and Cooper streets.';
   }
 
   if (slug === auditionsSlug) {
-    return 'Fall auditions for the 2026–27 Vocal U roster.';
-  }
-
-  if (slug === 'umn-homecoming-2026') {
-    return 'Homecoming week at the University of Minnesota Twin Cities.';
+    return 'Come sing with Vocal U on September 16 or 17. Choose a live audition slot between 6:00 and 9:00 PM, prepare about 60 seconds of a contemporary song, and arrive 15 minutes early. Location details will be shared with singers.';
   }
 
   return description;
@@ -77,7 +68,8 @@ export function getEventDatePresentation(slug: string, date: Date): EventDatePre
     return { full: 'October 19–24, 2026', short: 'Oct 19–24', year: '2026' };
   }
 
-  const timeZone = eventTimeZone;
+  // The listed showcase takes place in Minneapolis even when viewed from another time zone.
+  const timeZone = slug === currentShowcase.slug ? 'America/Chicago' : undefined;
   return {
     full: date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone }),
     short: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone }),
