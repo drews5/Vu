@@ -1,27 +1,31 @@
+import { Instagram } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { PageTransition } from '../components/PageTransition';
+import { PublicPageHero } from '../components/PublicPageHero';
 import { Seo } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { newMembersPhoto } from '../data/seasonPhotos';
+import siteContent from '../data/siteContent.json';
 
 export function Auditions() {
+  const { title, description } = siteContent.auditions;
+
   return (
-    <PageTransition className="flex min-h-screen items-center justify-center px-4 py-16">
+    <PageTransition className="pb-8 md:pb-16">
       <Seo
-        title="Thank You for Auditioning | Vocal U"
-        description="Thank you for auditioning for Vocal U. Results will be emailed to you shortly. Auditions for 2027 will open in August."
+        title={title}
+        description={description}
         path="/auditions"
+        breadcrumbs={[{ name: 'Home', path: '/' }, { name: title, path: '/auditions' }]}
       />
-      <section className="max-w-2xl text-center text-[#2B4C6F]">
-        <h1
-          className="mb-5"
-          style={{ ...fontYearbook, fontSize: 'clamp(38px, 7vw, 68px)', lineHeight: 1.1 }}
-        >
-          Thank you for auditioning!
-        </h1>
-        <p className="mb-7 text-lg md:text-2xl">Results will be emailed to you shortly.</p>
-        <p className="text-sm text-[#2B4C6F]/70 md:text-base">
-          Auditions for 2027 will open in August.
-        </p>
-      </section>
+      <PublicPageHero title={title} description={description} photo={newMembersPhoto}>
+        <div className="vu-button-row">
+          <a href="https://www.instagram.com/vocal_u/" target="_blank" rel="noopener noreferrer" className="vu-button">
+            <Instagram width={18} height={18} aria-hidden="true" />
+            Audition updates
+          </a>
+          <Link to="/contact" className="vu-button vu-button-outline">Ask a question</Link>
+        </div>
+      </PublicPageHero>
     </PageTransition>
   );
 }

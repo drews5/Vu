@@ -9,6 +9,11 @@ const memberDetails = JSON.parse(await readFile(resolve('src/data/memberDetails.
 const siteContent = JSON.parse(await readFile(resolve('src/data/siteContent.json'), 'utf8'));
 const birthday = JSON.parse(await readFile(resolve('src/data/birthday.json'), 'utf8'));
 const showcase = JSON.parse(await readFile(resolve('src/data/currentShowcase.json'), 'utf8'));
+const merch = JSON.parse(await readFile(resolve('src/data/merch.json'), 'utf8'));
+const seasonImage = { image: siteContent.season.shareImage, imageWidth: 1200, imageHeight: 630 };
+const now = Date.now();
+const merchOpen = now < Date.parse(merch.closesAt);
+const merchPickup = now <= Date.parse(merch.pickupEndsAt) ? merch.pickupAtShowcase : merch.pickupAfterShowcase;
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -40,9 +45,11 @@ const pages = [
     path: '/merch',
     noindex: true,
     title: 'Merch interest | Vocal U',
-    description: 'Let Vocal U know which anniversary T-shirts and navy hoodies you’re interested in.',
-    heading: 'Vocal U merch interest form',
-    content: '<p>Tell us which items and sizes you are interested in by November 12. Shirts start at $10 and hoodies at $30. Pick up at Winter Showcase on December 5 or through a Vocal U member. Please enable JavaScript to fill out this form.</p>',
+    description: merchOpen ? 'Let Vocal U know which anniversary T-shirts and navy hoodies you’re interested in.' : 'Vocal U merch interest is closed. See pickup information.',
+    heading: merchOpen ? 'Vocal U merch interest form' : 'Merch interest is closed',
+    content: merchOpen
+      ? `<p>The form closes ${escapeHtml(merch.deadlineLabel)}. Enable JavaScript to fill it out.</p><p>${escapeHtml(merchPickup)}</p>`
+      : `<p>The form closed on ${escapeHtml(merch.deadlineLabel)}.</p><p>${escapeHtml(merchPickup)}</p>`,
   },
   {
     path: '/alumni/all-for-us',
@@ -70,11 +77,12 @@ const pages = [
   },
   {
     path: '/',
+    ...seasonImage,
     title: 'Vocal U A Cappella | University of Minnesota A Cappella Group',
     description: 'Vocal U is a gender-inclusive a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
     heading: 'Vocal U A Cappella',
-    content: `<h2>We Are Vocal U</h2><p>Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in 2011. We are a registered student organization dedicated to spreading our music across the Twin Cities and beyond, and having a great time while doing it.</p>
-      <p>We come from all different majors and backgrounds, but we're all a part of VU because we love music and the arts. More than an a cappella group, Vocal U is a family. We support and push each other to be the best performers we can be, which translates to the stage.</p>
+    content: `<h2>We Are Vocal U</h2><p>${escapeHtml(siteContent.home.intro)}</p><p>${escapeHtml(siteContent.home.community)}</p>
+      <p>${link('/members', 'Meet the group')} · ${link('/events', 'See our events')}</p>
       ${faqHtml}<h2>Get in Touch</h2><p>Reach out about booking and audition information, collaborations, or general inquiries.</p><p>${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p>`,
   },
   {
@@ -88,8 +96,9 @@ const pages = [
   },
   {
     path: '/members',
+    ...seasonImage,
     title: 'Vocal U Members | Vocal U A Cappella',
-    description: 'Meet the current singers of Vocal U, the University of Minnesota gender-inclusive a cappella group.',
+    description: `Meet the ${siteContent.season.label} singers of Vocal U, the University of Minnesota gender-inclusive a cappella group.`,
     heading: 'Our members',
     content: memberGroups.map(({ part, members }) =>
       `<section><h2>${escapeHtml(part)}</h2><ul>${members.map((name) => {
@@ -112,10 +121,11 @@ const pages = [
   },
   {
     path: '/media',
+    ...seasonImage,
     title: 'Vocal U Media | Vocal U A Cappella',
-    description: 'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota gender-inclusive a cappella group.',
+    description: 'Watch Vocal U performances and see photos of the University of Minnesota a cappella group.',
     heading: 'Vocal U media',
-    content: `<p>Watch Vocal U performances and follow recent updates from the group.</p><p>${link('https://www.youtube.com/@vocal-u', 'Vocal U on YouTube')} · ${link('https://www.instagram.com/vocal_u', 'Vocal U on Instagram')}</p>`,
+    content: `<p>Watch Vocal U performances and follow recent updates from the group.</p><p>${link('https://www.youtube.com/@vocal-u', 'Vocal U on YouTube')} · ${link('https://www.instagram.com/vocal_u', 'Vocal U on Instagram')}</p><section id="season-photos"><h2>${escapeHtml(siteContent.season.label)} Photo Gallery</h2><img src="${escapeHtml(siteContent.season.shareImage)}" width="1200" height="630" style="width:100%;height:auto" alt="Vocal U lined up on an iron bridge among fall trees"></section>`,
   },
   {
     path: '/events',
@@ -142,7 +152,7 @@ const pages = [
       image: new URL(showcase.image_url, siteUrl).href,
       startDate: showcase.date,
       endDate: showcase.endDate,
-      eventStatus: 'https://schema.org/EventScheduled',
+      eventStatus: now <= Date.parse(showcase.endDate) ? 'https://schema.org/EventScheduled' : undefined,
       eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
       location: {
         '@type': 'Place',
@@ -174,10 +184,10 @@ const pages = [
   },
   {
     path: '/auditions',
-    title: 'Thank You for Auditioning | Vocal U',
-    description: 'Thank you for auditioning for Vocal U. Results will be emailed to you shortly. Auditions for 2027 will open in August.',
-    heading: 'Auditions',
-    content: `<p>Thank you for auditioning for Vocal U. Results will be emailed to you shortly. Auditions for 2027 will open in August.</p><p>${link('/contact', 'Contact Vocal U')} with questions.</p>`,
+    title: `${siteContent.auditions.title} | Vocal U`,
+    description: siteContent.auditions.description,
+    heading: siteContent.auditions.title,
+    content: `<p>${escapeHtml(siteContent.auditions.description)}</p><p>${link('https://www.instagram.com/vocal_u/', 'Audition updates')} · ${link('/contact', 'Ask a question')}</p>`,
   },
 ];
 

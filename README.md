@@ -21,7 +21,6 @@ Never commit `.env` or a Supabase service-role key. The service-role key is only
 
 - `npm run typecheck` checks TypeScript.
 - `npm run build` generates the sitemap and creates a production build in `build/`.
-- `npm run check` runs both checks.
 
 ## Audition signup notifications
 
@@ -60,7 +59,9 @@ your account.
 
 ## Content
 
-The member roster lives in `src/data/memberGroups.json`. Events come from Supabase. Local images in `src/assets` are used when an event has a matching optimized asset.
+Update the roster in `src/data/memberGroups.json` and roles, majors, and school years in `src/data/memberDetails.json`. The season label and audition copy live in `src/data/siteContent.json`. Season photos used in page headers are in `src/assets/season-2026-27`, and the Media gallery uses `public/photos/2026-27`.
+
+Events come from Supabase, with the current showcase in `src/data/currentShowcase.json`. Local images in `src/assets` are used when an event has a matching optimized asset.
 
 Static page metadata lives in each page's `Seo` component. The canonical production origin is `https://www.vocalu.org`.
 
@@ -76,7 +77,7 @@ FormSubmit may send an activation link to `vocalu@umn.edu` on first submission. 
 
 ## Merch interest
 
-`/merch` is unlisted and noindex, with no links in menus, the footer, sitemap, or public page listings. It collects name, email, and quantities per size and submits to Formspark without leaving the page. The form endpoint is in `src/data/merch.json`. Responses are available in the Formspark dashboard and can be exported for size totals. Failed requests preserve the entered values; success appears only after Formspark accepts the request. No payment is collected. Update the November 11 deadline and December 5 pickup date for future runs.
+`/merch` is unlisted and noindex, with no links in menus, the footer, sitemap, or public page listings. It collects name, email, and quantities per size and submits to Formspark without leaving the page. The endpoint, deadline, and pickup details are in `src/data/merch.json`. Responses are available in the Formspark dashboard and can be exported for size totals. Failed requests preserve the entered values and success appears after Formspark accepts the request. No payment is collected.
 
 ## Member Hub
 

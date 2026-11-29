@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from './network';
+import merchConfig from '../data/merch.json';
 
 export async function submitMerchInterest(endpoint: string, payload: Record<string, FormDataEntryValue>): Promise<void> {
   if (!/^https:\/\/submit-form\.com\/[a-zA-Z0-9]+$/.test(endpoint)) {
@@ -14,6 +15,5 @@ export async function submitMerchInterest(endpoint: string, payload: Record<stri
   }
 }
 
-// November 12, 2026 at 11:59:59 p.m. in Minneapolis (CST).
-const merchClosesAt = Date.parse('2026-11-13T06:00:00Z');
+const merchClosesAt = Date.parse(merchConfig.closesAt);
 export const merchIsOpen = () => Date.now() < merchClosesAt;

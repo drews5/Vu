@@ -1,4 +1,4 @@
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useLocation } from 'react-router-dom';
 import { ReactNode } from 'react';
 
@@ -6,26 +6,22 @@ import { ReactNode } from 'react';
 export const pageVariants = {
     initial: {
         opacity: 0,
-        y: 22,
-        scale: 0.995,
+        y: 10,
     },
     animate: {
         opacity: 1,
         y: 0,
-        scale: 1,
         transition: {
-            duration: 0.52,
-            ease: [0.22, 1, 0.36, 1] as const, // Custom ease-out
-            when: 'beforeChildren',
-            staggerChildren: 0.075,
+            duration: 0.28,
+            ease: [0.22, 1, 0.36, 1] as const,
+            staggerChildren: 0.025,
         },
     },
     exit: {
         opacity: 0,
-        y: -12,
-        scale: 0.997,
+        y: -6,
         transition: {
-            duration: 0.26,
+            duration: 0.18,
             ease: [0.22, 1, 0.36, 1] as const,
         },
     },
@@ -34,13 +30,13 @@ export const pageVariants = {
 export const childVariants = {
     initial: {
         opacity: 0,
-        y: 20,
+        y: 8,
     },
     animate: {
         opacity: 1,
         y: 0,
         transition: {
-            duration: 0.5,
+            duration: 0.28,
             ease: [0.22, 1, 0.36, 1] as const,
         },
     },
@@ -54,13 +50,14 @@ interface PageTransitionProps {
 
 export function PageTransition({ children, className = '', delay = 0 }: PageTransitionProps) {
     const location = useLocation();
+    const reduceMotion = useReducedMotion();
 
     return (
         <motion.div
             key={location.pathname}
-            initial="initial"
+            initial={reduceMotion ? false : 'initial'}
             animate="animate"
-            exit="exit"
+            exit={reduceMotion ? undefined : 'exit'}
             variants={{
                 ...pageVariants,
                 animate: {

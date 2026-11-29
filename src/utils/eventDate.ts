@@ -1,6 +1,13 @@
 import currentShowcase from '../data/currentShowcase.json';
 
 const timePattern = /(\d{1,2})(?::(\d{2}))?\s*(AM|PM)/i;
+export const eventTimeZone = 'America/Chicago';
+const eventDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: eventTimeZone,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 export function parseEventDate(rawDate: string, displayTime?: string | null) {
   const dateParts = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -27,9 +34,7 @@ export function parseEventDate(rawDate: string, displayTime?: string | null) {
 }
 
 export function isEventUpcoming(date: Date, now = new Date()) {
-  const endOfDay = new Date(date);
-  endOfDay.setHours(23, 59, 59, 999);
-  return endOfDay >= now;
+  return eventDay.format(date) >= eventDay.format(now);
 }
 
 export function isListedEventUpcoming(slug: string, date: Date, now = new Date()) {

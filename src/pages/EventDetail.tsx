@@ -10,7 +10,7 @@ import { getEventDatePresentation, getEventDescription, getEventDisplayTime, isE
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
-import { getGoogleCalendarUrl, isEventUpcoming, isListedEventUpcoming } from '../utils/eventDate';
+import { eventTimeZone, getGoogleCalendarUrl, isEventUpcoming, isListedEventUpcoming } from '../utils/eventDate';
 import { getSafeExternalUrl } from '../utils/safeUrl';
 import currentShowcase from '../data/currentShowcase.json';
 
@@ -78,7 +78,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                     slug: data.slug,
                     title: data.title,
                     date: getEventDatePresentation(data.slug, d).full,
-                    time: getEventDisplayTime(data.slug, data.display_time || d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+                    time: getEventDisplayTime(data.slug, data.display_time || d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: eventTimeZone })),
                     location: data.location,
                     address: data.address,
                     description: getEventDescription(data.slug, data.description),
@@ -107,7 +107,8 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
     const handleCopyInfo = async () => {
         if (!event) return;
         const eventLink = window.location.href;
-        const info = `Come see Vocal U at ${event.title} on ${event.date} at ${event.time} at ${event.location}! ${eventLink}`;
+        const details = [event.title, event.date, event.time, event.location].filter(Boolean).join(' · ');
+        const info = `${details}\n${eventLink}`;
         if (await copyText(info)) {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
@@ -225,9 +226,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
         image: event.imageUrl ? [toAbsoluteUrl(event.imageUrl)] : undefined,
         startDate: showcase ? currentShowcase.date : event.fullDate?.toISOString(),
         endDate: showcase ? currentShowcase.endDate : undefined,
-        eventStatus: isUpcoming
-            ? 'https://schema.org/EventScheduled'
-            : 'https://schema.org/EventCompleted',
+        eventStatus: isUpcoming ? 'https://schema.org/EventScheduled' : undefined,
         eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
         location: {
             '@type': 'Place',
@@ -243,13 +242,10 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
         organizer: {
             '@id': toAbsoluteUrl('/#organization'),
         },
-        offers: event.ticketLink
+        offers: event.ticketLink && isUpcoming
             ? {
                 '@type': 'Offer',
                 url: event.ticketLink,
-                availability: isUpcoming
-                    ? 'https://schema.org/InStock'
-                    : 'https://schema.org/SoldOut',
             }
             : undefined,
     };
@@ -274,7 +270,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                     {/* Back Button */}
                     <div className="p-6 md:p-8 pb-0">
                         <div className="inline-block hover:-translate-x-1 transition-transform duration-200">
-                            <Link to="/events" className="inline-flex items-center gap-2 text-[#8FA8C8] hover:text-[#2B4C6F] transition-colors duration-200 text-sm tracking-widest cursor-pointer" style={fontInter}>
+                            <Link to="/events" className="inline-flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-sm font-semibold cursor-pointer" style={fontInter}>
                                 Back to Events
                             </Link>
                         </div>
@@ -284,19 +280,19 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                             {/* Header Info */}
                             <motion.div variants={childVariants}>
                                 <div className="flex justify-start mb-2 relative">
-                                    <button onClick={handleCopyInfo} className="flex items-center gap-2 text-[#8FA8C8] hover:text-[#2B4C6F] transition-colors duration-200 text-xs tracking-widest cursor-pointer group/copy relative" style={fontInter}>
+                                    <button type="button" onClick={handleCopyInfo} className="flex min-h-11 items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-sm cursor-pointer group/copy relative" style={fontInter}>
                                         <Copy className="w-4 h-4" /> Copy Event Info
-                                        <span className={`ml-2 bg-[#2B4C6F] text-white text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
-                                            COPIED!
+                                        <span role="status" className={`ml-2 bg-[#2B4C6F] text-white text-xs px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
+                                            {copied ? 'Copied' : ''}
                                         </span>
                                     </button>
                                 </div>
                                 <h1 className="text-[#2B4C6F] mb-4 leading-tight" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 72px)' }}>
                                     {event.title}
                                 </h1>
-                                <div className="flex flex-wrap gap-6 text-[#2B4C6F]/60" style={fontInter}>
+                                <div className="flex flex-wrap gap-x-6 gap-y-2 text-[#2B4C6F]/90" style={fontInter}>
                                     <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#8FA8C8]" /><span>{event.date}</span></div>
-                                    <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#8FA8C8]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>
+                                    {event.time && <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#8FA8C8]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>}
                                 </div>
                                 {showcase && (
                                     <p className="mt-4 text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>
@@ -326,7 +322,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                 <motion.div variants={childVariants} className={showcase ? 'order-first flex flex-col-reverse gap-6 lg:order-none' : 'space-y-6'}>
                                     {/* Action Buttons */}
                                     <div className="flex flex-col gap-3">
-                                        {event.ticketLink && (
+                                        {event.ticketLink && isUpcoming && (
                                             <a href={event.ticketLink} target="_blank" rel="noreferrer" className="w-full bg-[#8FA8C8] text-white py-5 rounded-2xl text-center border border-[#8FA8C8] hover:bg-[#2B4C6F] hover:border-[#2B4C6F] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer block" style={fontYearbook}>
                                                 GET TICKETS
                                             </a>

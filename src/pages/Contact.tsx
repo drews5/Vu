@@ -4,6 +4,7 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
+import { PublicPageHero } from '../components/PublicPageHero';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { contactEmail, submitContactMessage } from '../utils/contact';
@@ -78,19 +79,7 @@ export function Contact() {
                     },
                 }}
             />
-            {/* Hero Section */}
-            <motion.section variants={childVariants} style={{ marginTop: '25px', marginBottom: '25px' }}>
-                <div className="vu-page-hero bg-[#8FA8C8] py-10 md:py-16 px-4 md:px-8" style={{ borderRadius: '16px' }}>
-                    <div className="max-w-5xl mx-auto text-center">
-                        <h1 className="text-white mb-2 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
-                            Contact Us
-                        </h1>
-                        <p className="text-white text-sm md:text-base" style={fontInter}>
-                            We'd love to hear from you!
-                        </p>
-                    </div>
-                </div>
-            </motion.section>
+            <PublicPageHero title="Contact Us" description="Reach out about bookings, collaborations, auditions, or anything else Vocal U." />
             <div className="grid grid-cols-1 lg:grid-cols-2" style={{ gap: '25px' }}>
                 {/* Contact Form */}
                 <motion.div variants={childVariants} className="vu-panel bg-white p-6 md:p-8 border border-gray-100" style={{ borderRadius: '16px' }}>
@@ -196,8 +185,7 @@ export function Contact() {
                             Interested in joining?
                         </h2>
                         <p className="mb-6 leading-relaxed" style={{ ...fontInter, fontSize: '16px', lineHeight: '1.7' }}>
-                            We hold auditions at the beginning of each semester. Follow us on social media to stay
-                            updated on audition dates and other opportunities to get involved!
+                            Check the auditions page for our next dates and follow us on Instagram for updates.
                         </p>
                         <motion.div whileHover={{ x: 6 }} whileTap={{ scale: 0.97 }} className="inline-block">
                             <Link to="/auditions" className="bg-white text-[#2B4C6F] px-6 md:px-8 py-3 border border-gray-100 hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/50 transition-all duration-300 inline-block cursor-pointer font-yearbook" style={{ ...fontYearbook, fontSize: '16px', letterSpacing: '0.05em', borderRadius: '12px' }}>

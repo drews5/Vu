@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Facebook, Instagram, Menu, X, Youtube } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useLocation } from 'react-router-dom';
@@ -53,10 +53,10 @@ const SocialIcon = memo(function SocialIcon({
       rel="noopener noreferrer"
       whileHover={{ y: -2 }}
       whileTap={{ scale: 0.94 }}
-      className="group flex size-8 shrink-0 aspect-square items-center justify-center rounded-full bg-white/95 shadow-sm transition-colors duration-200 hover:bg-[#2B4C6F] lg:size-9"
+      className="group flex size-8 shrink-0 aspect-square items-center justify-center rounded-full bg-white/95 shadow-sm transition-colors duration-200 hover:bg-[#d8e6f4] lg:size-9"
       aria-label={label}
     >
-      <Icon className="size-3.5 text-[#8FA8C8] transition-colors duration-200 group-hover:text-white lg:size-4" />
+      <Icon className="size-3.5 text-[#2B4C6F] transition-colors duration-200 group-hover:text-[#2B4C6F] lg:size-4" />
     </motion.a>
   );
 });
@@ -66,10 +66,8 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aboutDropdownOpen, setAboutDropdownOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(() => typeof window !== 'undefined' && window.scrollY > 24);
-  const [isHomeHeroContained, setIsHomeHeroContained] = useState(
-    () => typeof document !== 'undefined' && document.documentElement.dataset.homeHeroContained === 'true'
-  );
-
+  const desktopAboutButton = useRef<HTMLButtonElement>(null);
+  const mobileMenuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     let lastScrolledState = window.scrollY > 24;
 
@@ -86,21 +84,6 @@ export function Header() {
   }, [location.pathname]);
 
   useEffect(() => {
-    const handleHeroState = (event: Event) => {
-      setIsHomeHeroContained(Boolean((event as CustomEvent<{ contained: boolean }>).detail?.contained));
-    };
-
-    if (location.pathname !== '/') {
-      setIsHomeHeroContained(false);
-      return;
-    }
-
-    setIsHomeHeroContained(document.documentElement.dataset.homeHeroContained === 'true');
-    window.addEventListener('vu:home-hero-state', handleHeroState);
-    return () => window.removeEventListener('vu:home-hero-state', handleHeroState);
-  }, [location.pathname]);
-
-  useEffect(() => {
     setMobileMenuOpen(false);
     setAboutDropdownOpen(false);
   }, [location.pathname]);
@@ -112,6 +95,8 @@ export function Header() {
       if (event.key === 'Escape') {
         setAboutDropdownOpen(false);
         setMobileMenuOpen(false);
+        if (mobileMenuOpen) mobileMenuButton.current?.focus();
+        else if (document.activeElement?.closest('#desktop-about-links')) desktopAboutButton.current?.focus();
       }
     };
 
@@ -130,8 +115,10 @@ export function Header() {
     location.pathname === '/media' ||
     location.pathname === '/donate' ||
     location.pathname === '/auditions';
-  const isSolid = isScrolled || isHomeHeroContained || location.pathname !== '/';
-  const currentPage = navItems.find((item) => location.pathname === item.path)?.name || (isAboutActive ? 'About' : 'Menu');
+  const isSolid = isScrolled || location.pathname !== '/';
+  const isEventDetail = /^\/events\/|^\/event\//.test(location.pathname);
+  const currentPage = navItems.find((item) => location.pathname === item.path)?.name ??
+    (isEventDetail ? 'Events' : isAboutActive ? 'About' : 'Menu');
 
   return (
     <>
@@ -146,7 +133,7 @@ export function Header() {
             layout
             className={`pointer-events-auto relative z-20 w-full rounded-[20px] border px-6 py-3 transition-[background-color,border-color] duration-200 lg:px-8 ${
               isSolid
-                ? 'border-white/45 bg-[#8FA8C8]/95 shadow-[0_6px_18px_rgba(43,76,111,0.1)]'
+                ? 'border-white/20 bg-[#2B4C6F] shadow-[0_6px_18px_rgba(43,76,111,0.14)]'
                 : 'border-transparent bg-transparent shadow-none'
             }`}
           >
@@ -159,7 +146,7 @@ export function Header() {
 
               <nav className="flex items-center justify-center" aria-label="Primary navigation">
                 {navItems.map((item, index) => {
-                  const active = location.pathname === item.path || Boolean(item.dropdown && isAboutActive);
+                  const active = location.pathname === item.path || Boolean(item.dropdown && isAboutActive) || (item.path === '/events' && isEventDetail);
                   return (
                     <div key={item.path} className="flex items-center">
                       <div className="relative flex flex-col items-center px-3 py-2 lg:px-4 xl:px-5">
@@ -168,15 +155,18 @@ export function Header() {
                             className="relative flex items-center"
                             onMouseEnter={() => setAboutDropdownOpen(true)}
                             onMouseLeave={() => setAboutDropdownOpen(false)}
+                            onBlur={(event) => {
+                              if (!event.currentTarget.contains(event.relatedTarget)) setAboutDropdownOpen(false);
+                            }}
                           >
                             <button
+                              ref={desktopAboutButton}
                               type="button"
-                              onClick={() => setAboutDropdownOpen((open) => !open)}
-                              onFocus={() => setAboutDropdownOpen(true)}
+                              onClick={(event) => setAboutDropdownOpen((open) => event.detail > 0 || !open)}
                               className={`whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
                               style={{ ...fontYearbook, fontSize: 'clamp(17px, 1.8vw, 22px)', letterSpacing: '0.05em' }}
                               aria-expanded={aboutDropdownOpen}
-                              aria-haspopup="menu"
+                              aria-controls={aboutDropdownOpen ? 'desktop-about-links' : undefined}
                             >
                               {item.name}
                             </button>
@@ -189,12 +179,12 @@ export function Header() {
                                   transition={{ duration: 0.15 }}
                                   className="pointer-events-auto absolute left-1/2 top-full z-30 -translate-x-1/2 pt-2"
                                 >
-                                  <div className="min-w-[220px] rounded-[14px] border border-[#8FA8C8]/20 bg-white py-2.5 shadow-[0_10px_24px_-16px_rgba(43,76,111,0.26)]" role="menu">
+                                  <div id="desktop-about-links" className="min-w-[220px] rounded-[14px] border border-[#8FA8C8]/20 bg-white py-2.5 shadow-[0_10px_24px_-16px_rgba(43,76,111,0.26)]">
                                     {item.dropdown.map((dropItem) => (
                                       <Link
                                         key={dropItem.path}
                                         to={dropItem.path}
-                                        role="menuitem"
+                                        aria-current={location.pathname === dropItem.path ? 'page' : undefined}
                                         className={`mx-1.5 block rounded-[10px] px-6 py-2.5 transition-colors duration-150 ${
                                           location.pathname === dropItem.path
                                             ? 'bg-[#8FA8C8]/15 text-[#2B4C6F]'
@@ -215,7 +205,7 @@ export function Header() {
                             to={item.path}
                             className={`block whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
                             style={{ ...fontYearbook, fontSize: 'clamp(17px, 1.8vw, 22px)', letterSpacing: '0.05em' }}
-                            aria-current={active ? 'page' : undefined}
+                            aria-current={location.pathname === item.path ? 'page' : undefined}
                           >
                             {item.name}
                           </Link>
@@ -244,33 +234,26 @@ export function Header() {
         initial={{ opacity: 0, y: 28 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.55, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-        className="pointer-events-none fixed inset-x-0 bottom-3 z-[60] flex justify-center px-4 md:hidden"
+        className="vu-mobile-nav pointer-events-none fixed inset-x-0 bottom-3 z-[60] flex justify-center px-4 md:hidden"
       >
         <div className="pointer-events-none relative w-full max-w-[420px]">
-          <div className="pointer-events-auto relative z-20 overflow-hidden rounded-[18px] border border-white/45 bg-[#8FA8C8] px-5 py-[6px] shadow-[0_6px_18px_rgba(43,76,111,0.1)]">
+          <div className="pointer-events-auto relative z-20 overflow-hidden rounded-[18px] border border-white/35 bg-[#2B4C6F] px-5 py-[6px] shadow-[0_6px_18px_rgba(43,76,111,0.1)]">
             <div className={`flex items-center justify-between ${mobileMenuOpen ? 'gap-4 border-b border-white/20 pb-4' : 'gap-3'}`}>
               <Link to="/" className="flex shrink-0 items-center" onClick={closeMobileMenu} aria-label="Vocal U home">
                 <img src={logoImage} alt="Vocal U" className="h-8 w-auto" loading="lazy" />
               </Link>
-              {!mobileMenuOpen && (
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate px-2 text-center text-[22px] text-white/95"
-                  onClick={() => setMobileMenuOpen(true)}
-                  style={{ ...fontYearbook, letterSpacing: '0.05em' }}
-                  aria-label="Open navigation menu"
-                >
-                  {currentPage}
-                </button>
-              )}
               <button
+                ref={mobileMenuButton}
                 type="button"
-                className="shrink-0 rounded-[12px] bg-white/10 p-2.5 text-white transition-colors hover:bg-white/20"
+                className="flex min-w-0 flex-1 items-center justify-end gap-3 text-white"
                 onClick={() => setMobileMenuOpen((open) => !open)}
                 aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
                 aria-expanded={mobileMenuOpen}
               >
-                {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+                {!mobileMenuOpen && <span className="flex-1 truncate text-center text-[22px] tracking-wide" style={fontYearbook}>{currentPage}</span>}
+                <span className="shrink-0 rounded-[12px] bg-white/10 p-2.5" aria-hidden="true">
+                  {mobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+                </span>
               </button>
             </div>
 
@@ -281,7 +264,7 @@ export function Header() {
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="overflow-hidden px-4"
+                  className="vu-mobile-nav-panel overflow-y-auto px-4"
                 >
                   <nav className="mt-4 flex flex-col gap-1" aria-label="Mobile navigation">
                     {navItems.map((item) =>

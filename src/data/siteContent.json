@@ -1,4 +1,16 @@
 {
+  "season": {
+    "label": "2026–27",
+    "shareImage": "/og/vocal-u-2026-27.jpg"
+  },
+  "home": {
+    "intro": "Vocal U is a gender-inclusive a cappella group at the University of Minnesota. Since 2011, we’ve been singing on campus and around the Twin Cities.",
+    "community": "We come from all kinds of majors and backgrounds, and we make time to sing together because we love it. We show up for each other in rehearsal, onstage, and everywhere in between."
+  },
+  "auditions": {
+    "title": "Auditions",
+    "description": "Fall 2026 auditions are closed. Auditions for the 2027–28 group open in August 2027."
+  },
   "booking": {
     "heading": "Book Us for a Gig",
     "description": "Have us perform at your next event! We love collaborating with other groups and performing for the community.",
@@ -13,7 +25,7 @@
     },
     {
       "question": "What do you sing?",
-      "answer": "Our repertoire includes Back to Black, Ribs, Wings, and a Phineas & Ferb medley. Each semester, we carry over half of our existing songs and choose new ones by a vote.",
+      "answer": "We sing everything from pop and R&B to TV-theme medleys. Each semester, we carry over about half of our songs and vote on what to learn next.",
       "path": "/about",
       "linkText": "Our Repertoire"
     },

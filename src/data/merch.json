@@ -1,3 +1,8 @@
 {
-  "endpoint": "https://submit-form.com/BqHk4wyPF"
+  "endpoint": "https://submit-form.com/BqHk4wyPF",
+  "closesAt": "2026-11-13T06:00:00Z",
+  "pickupEndsAt": "2026-12-05T21:00:00-06:00",
+  "deadlineLabel": "Thursday, November 12, 2026 at 11:59 p.m. Central",
+  "pickupAtShowcase": "Pickup is at Winter Showcase on December 5, or through a Vocal U member.",
+  "pickupAfterShowcase": "Contact a Vocal U member to arrange pickup."
 }
