@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import fullLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
 import heroBackground from '../assets/hero-1600.webp';
 import heroBackgroundLarge from '../assets/hero-2400.webp';
+import heroBackgroundMobile from '../assets/hero-mobile.webp';
 import groupPhoto from '../assets/group-photo.webp';
 
 import { Link } from 'react-router-dom';
@@ -432,24 +433,28 @@ export function Home() {
           }`}
           style={isHeroContained && isMobile ? { height: 'clamp(480px, 72svh, 576px)' } : undefined}
         >
-          {/* Mobile hero keeps all 16 singers visible inside our vocal-navy backdrop */}
-          <div className="relative flex h-full w-full items-center justify-center md:block">
+          <picture className="block h-full w-full">
+            <source media="(max-width: 767px)" srcSet={heroBackgroundMobile} />
             <img
               src={heroBackground}
               srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
               sizes="100vw"
-              alt="Vocal U 2026–27 members standing together on the Stone Arch Bridge approach"
-              className="w-full object-contain md:h-full md:object-cover"
-              style={{ objectPosition: isHeroContained ? 'center 56%' : 'center 70%' }}
+              alt="Vocal U A Cappella singers posing together in Minneapolis"
+              className="h-full w-full object-cover"
+              style={{
+                objectPosition: isMobile
+                  ? (isHeroContained ? 'center 35%' : 'center 42%')
+                  : (isHeroContained ? 'center 56%' : 'center 70%'),
+              }}
               decoding="async"
               {...({ fetchpriority: 'high' } as Record<string, string>)}
             />
-          </div>
+          </picture>
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               background: isMobile
-                ? 'linear-gradient(180deg, rgba(24,44,68,0.68) 0%, rgba(24,44,68,0.12) 32%, rgba(24,44,68,0.08) 65%, rgba(24,44,68,0.72) 100%)'
+                ? 'linear-gradient(180deg, rgba(24,44,68,0.58) 0%, rgba(24,44,68,0.14) 30%, transparent 52%, rgba(24,44,68,0.62) 100%)'
                 : 'linear-gradient(180deg, rgba(24,44,68,0.5) 0%, rgba(24,44,68,0.14) 36%, transparent 56%, rgba(24,44,68,0.44) 100%)',
             }}
           />
@@ -457,13 +462,13 @@ export function Home() {
             <motion.div
               className={`flex-shrink-0 pointer-events-auto transition-[width,max-width] duration-500 ease-out ${
                 isHeroContained && isMobile
-                  ? 'w-[56vw] max-w-[215px]'
+                  ? 'w-[44vw] max-w-[165px]'
                   : isHeroContained
                     ? 'w-[78vw] max-w-[290px] md:w-[225px] md:max-w-[225px]'
-                    : 'w-[76vw] max-w-[295px] md:w-[275px] md:max-w-[275px]'
+                    : 'w-[56vw] max-w-[215px] md:w-[275px] md:max-w-[275px]'
               }`}
               initial={false}
-              animate={{ paddingTop: isMobile ? (isHeroContained ? 26 : 'calc(7svh)') : (isHeroContained ? 18 : 124) }}
+              animate={{ paddingTop: isMobile ? (isHeroContained ? 14 : 52) : (isHeroContained ? 18 : 124) }}
               transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="vu-hero-logo-shell cursor-default outline-none select-none">
@@ -477,8 +482,8 @@ export function Home() {
             </motion.div>
 
             <div
-              className="pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-center justify-center gap-3 px-4"
-              style={{ bottom: isHeroContained ? (isExtraSmall ? '26px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
+              className="pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-center justify-center gap-2.5 md:gap-3 px-4"
+              style={{ bottom: isHeroContained ? (isMobile ? '18px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
             >
               {showcaseIsUpcoming && (
                 <motion.div
