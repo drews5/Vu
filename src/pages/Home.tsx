@@ -439,11 +439,11 @@ export function Home() {
               src={heroBackground}
               srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
               sizes="100vw"
-              alt="Vocal U A Cappella singers posing together in Minneapolis"
+              alt="All 16 members of Vocal U A Cappella posing together for the 2026–27 season"
               className="h-full w-full object-cover"
               style={{
                 objectPosition: isMobile
-                  ? (isHeroContained ? 'center 35%' : 'center 42%')
+                  ? (isHeroContained ? 'center 38%' : '52% 45%')
                   : (isHeroContained ? 'center 56%' : 'center 70%'),
               }}
               decoding="async"
