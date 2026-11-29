@@ -8,11 +8,11 @@
   "Fiona Meaney": { "major": "Undecided", "year": "Freshman" },
   "Drew Scheid": { "major": "Information Systems", "year": "Senior", "officer": "President" },
   "Gabriel Juenemann": { "major": "Architecture", "year": "Senior", "officer": "Assistant Music Director" },
-  "Alex Nault": { "major": "Psych", "year": "Sophomore" },
-  "Dominic Geryol": { "major": "Math", "year": "Junior" },
+  "Alex Nault": { "major": "Psychology", "year": "Sophomore" },
+  "Dominic Geryol": { "major": "Mathematics", "year": "Junior" },
   "Alex Buhl": { "major": "Computer Science", "year": "Junior" },
-  "Logan Cox": { "major": "Mechanic Engineering", "year": "Freshman" },
+  "Logan Cox": { "major": "Mechanical Engineering", "year": "Freshman" },
   "Hunter Farris": { "major": "Physics", "year": "Freshman" },
   "Dominic Dennis": { "major": "Astrophysics", "year": "Freshman" },
-  "Ayden Chew": { "major": "Psych", "year": "Freshman", "label": "Vocal Percussion" }
+  "Ayden Chew": { "major": "Psychology", "year": "Freshman", "label": "Vocal Percussion" }
 }

@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Calendar, Copy, MapPin, Navigation, Share2, Check } from 'lucide-react';
+import { Calendar, Copy, MapPin, Navigation, Share2, Check, ArrowLeft } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import showcasePhoto from '../assets/spring-showcase.jpg';
@@ -275,9 +275,10 @@ export function SpringShowcase() {
         <motion.div whileHover={{ x: -4 }} className="inline-block mb-6 md:mb-8">
           <Link
             to="/events"
-            className="inline-flex items-center gap-2 text-[#6F8BA8] font-medium transition-colors hover:text-[#2B4C6F]"
+            className="inline-flex items-center gap-2 text-[#486488] font-medium transition-colors hover:text-[#2B4C6F]"
             style={fontInter}
           >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Events
           </Link>
         </motion.div>
@@ -304,13 +305,12 @@ export function SpringShowcase() {
             <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-white to-transparent pointer-events-none md:hidden"></div>
             <div className="hidden md:block absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-white to-transparent pointer-events-none"></div>
 
-            {/* "You're Invited" floating badge */}
             <div className="absolute top-4 sm:top-6 left-4 sm:left-6 md:top-8 md:left-8">
               <span
                 className="bg-white/95 text-[#2B4C6F] px-4 py-2 text-[12px] font-yearbook border border-white"
                 style={{ borderRadius: '12px', ...fontInter, fontWeight: 700 }}
               >
-                YOU&apos;RE INVITED!
+                {isEventUpcoming(event.fullDate) ? "YOU'RE INVITED!" : 'SPRING 2026 ARCHIVE'}
               </span>
             </div>
           </div>

@@ -22,6 +22,7 @@ const staticRoutes = [
 const fallbackEventRoutes = [
   { path: '/event/icca-quarterfinal-2025', lastmod: '2025-03-01' },
   { path: '/event/icca-quarterfinal-2026', lastmod: '2026-02-14' },
+  { path: '/event/icca-quarterfinal-2027', lastmod: '2027-02-13' },
   { path: '/event/ichsa-quarterfinal-4-2026', lastmod: '2026-02-21' },
   { path: '/event/minnesota-state-fair-2026', lastmod: '2026-09-05' },
   { path: '/event/night-songs', lastmod: '2026-02-15' },

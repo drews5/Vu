@@ -37,6 +37,7 @@
     --font-yearbook-stack: "Yearbook Solid", "Graduate", "Rockwell Extra Bold", "Bookman Old Style", Georgia, serif;
     --vu-navy: #2B4C6F;
     --vu-blue: #8FA8C8;
+    --vu-muted: #486488;
     --vu-powder: #DDEAF7;
     --font-size: 16px;
     --background: #fff;
@@ -266,8 +267,8 @@ body {
 .vu-card {
     position: relative;
     border-radius: 18px !important;
-    border-color: rgba(143, 168, 200, .24) !important;
-    box-shadow: none !important;
+    border-color: rgba(143, 168, 200, .28) !important;
+    box-shadow: 0 2px 10px -6px rgba(43, 76, 111, .08) !important;
     transition:
         transform .22s ease-out,
         box-shadow .22s ease-out,
@@ -277,8 +278,8 @@ body {
 .vu-panel {
     position: relative;
     border-radius: 18px !important;
-    border-color: rgba(143, 168, 200, .22) !important;
-    box-shadow: none !important;
+    border-color: rgba(143, 168, 200, .26) !important;
+    box-shadow: 0 2px 10px -6px rgba(43, 76, 111, .06) !important;
 }
 
 .vu-song-card {
@@ -300,13 +301,16 @@ body {
 @media (hover: hover) {
     .vu-card:hover {
         transform: translateY(-2px);
-        border-color: rgba(143, 168, 200, .62) !important;
-        box-shadow: none !important;
+        border-color: rgba(143, 168, 200, .68) !important;
+        box-shadow: 0 12px 24px -16px rgba(43, 76, 111, .22) !important;
     }
 }
 
 .vu-member-card {
-    height: 10rem;
+    transition:
+        transform .24s ease-out,
+        border-color .24s ease-out,
+        box-shadow .24s ease-out !important;
 }
 
 .vu-faq summary::-webkit-details-marker {
@@ -314,8 +318,13 @@ body {
 }
 
 @media (hover: hover) and (min-width: 768px) {
-    .vu-member-card:nth-child(odd) { transform: rotate(-.15deg); }
-    .vu-member-card:nth-child(even) { transform: rotate(.15deg); }
+    .vu-member-card:nth-child(odd) { transform: rotate(-.35deg); }
+    .vu-member-card:nth-child(even) { transform: rotate(.35deg); }
+    .vu-member-card:hover {
+        transform: translateY(-3px) rotate(0deg);
+        border-color: rgba(143, 168, 200, .85) !important;
+        box-shadow: 0 14px 28px -18px rgba(43, 76, 111, .28) !important;
+    }
 }
 
 .vu-image-frame {

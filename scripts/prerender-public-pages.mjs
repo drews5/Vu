@@ -40,9 +40,9 @@ const pages = [
     path: '/merch',
     noindex: true,
     title: 'Merch interest | Vocal U',
-    description: 'Let Vocal U know which anniversary T-shirts and navy hoodies you’re interested in.',
-    heading: 'Vocal U merch interest form',
-    content: '<p>Tell us which items and sizes you are interested in by November 12. Shirts start at $10 and hoodies at $30. Pick up at Winter Showcase on December 5 or through a Vocal U member. Please enable JavaScript to fill out this form.</p>',
+    description: 'Vocal U 15th anniversary T-shirt and navy hoodie merch interest archive.',
+    heading: 'Vocal U merch interest is closed',
+    content: '<p>The merch interest form closed on November 12, 2026. Items will be available at our Winter Showcase on December 5, or through a Vocal U member.</p>',
   },
   {
     path: '/alumni/all-for-us',
@@ -84,7 +84,9 @@ const pages = [
     heading: 'About Vocal U',
     content: `<h2>Our Mission</h2><p>Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.</p>
       <p>We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our members, seek to build the University community at U of M events, and spread our harmonies in the surrounding communities, especially the University District and greater Twin Cities area. Our mission is to share the universal language of music through the unique form of a cappella, reaching as many people as we can.</p>
-      <blockquote>A cappella is a way to unify a huge world of culture with the human voice. By arranging, practicing and performing, we are able to pay unique homage to some of today's greatest hits and yesterday's greatest memories.</blockquote>`,
+      <blockquote>A cappella is a way to unify a huge world of culture with the human voice. By arranging, practicing and performing, we are able to pay unique homage to some of today's greatest hits and yesterday's greatest memories.</blockquote>
+      <p>Winner of the 2026 Tony Diggs Excellence Award for Event Planning.</p>
+      <h2>Our Repertoire</h2><p>Dive, Shut Up and Drive, Back to Black, Black Horse and the Cherry Tree, Die With A Smile, Disturbia, Green Light / Ribs, Let's Groove, Oscar Winning Tears, Phineas &amp; Ferb Medley, Teeth, Wings, and All For Us.</p>`,
   },
   {
     path: '/members',
@@ -122,7 +124,7 @@ const pages = [
     title: 'Vocal U Events | Vocal U A Cappella',
     description: 'See upcoming Vocal U performances, showcases, competitions, and past events from the University of Minnesota a cappella group.',
     heading: 'Vocal U events',
-    content: `<section><h2>${link(showcase.path, showcase.title)}</h2>${showcaseSchedule}<p>${escapeHtml(showcase.description)}</p></section><p>Vocal U performs at campus and community events, showcases, and competitions. ${link('/contact', 'Contact us')} about a booking.</p>`,
+    content: `<section><h2>${link(showcase.path, showcase.title)}</h2>${showcaseSchedule}<p>${escapeHtml(showcase.description)}</p></section><section><h2>${link('/event/icca-quarterfinal-2027', '2027 ICCA Great Lakes Quarterfinal 3')}</h2><p><time datetime="2027-02-13T19:00:00-06:00">Saturday, February 13, 2027</time> · 7:00 PM CT<br>Wisconsin Union Theater · Shannon Hall, Madison, WI</p></section><p>Vocal U performs at campus and community events, showcases, and competitions. ${link('/contact', 'Contact us')} about a booking.</p>`,
   },
   {
     path: showcase.path,
@@ -174,10 +176,10 @@ const pages = [
   },
   {
     path: '/auditions',
-    title: 'Thank You for Auditioning | Vocal U',
-    description: 'Thank you for auditioning for Vocal U. Results will be emailed to you shortly. Auditions for 2027 will open in August.',
+    title: 'Auditions | Vocal U A Cappella',
+    description: 'Fall 2026 auditions have concluded and Vocal U welcomed 9 new members. Fall 2027 auditions open in August at the University of Minnesota.',
     heading: 'Auditions',
-    content: `<p>Thank you for auditioning for Vocal U. Results will be emailed to you shortly. Auditions for 2027 will open in August.</p><p>${link('/contact', 'Contact Vocal U')} with questions.</p>`,
+    content: `<p>Fall 2026 auditions have wrapped up and we welcomed 9 new voices to our 2026–27 ensemble! Auditions for Fall 2027 will open in August at the University of Minnesota.</p><p>${link('/contact', 'Contact Vocal U')} or follow ${link('https://www.instagram.com/vocal_u', '@vocal_u on Instagram')} for updates.</p>`,
   },
 ];
 

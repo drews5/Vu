@@ -10,7 +10,14 @@ import { motion, AnimatePresence } from 'motion/react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { loadSupabase } from '../utils/loadSupabase';
 import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
-import { getEventDatePresentation, getEventDescription, getEventDisplayTitle, getEventPath } from '../utils/eventRoutes';
+import {
+  getEventDatePresentation,
+  getEventDescription,
+  getEventDisplayTitle,
+  getEventPath,
+  localEventsCatalog,
+  mergeWithLocalEvents,
+} from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
@@ -111,19 +118,19 @@ function EventCard({ event }: { event: FeaturedEvent }) {
       </div>
       <div className="p-6 flex flex-col flex-grow">
         <div className="flex items-center mb-1">
-          <div className="flex items-center gap-2 text-[#8FA8C8] text-xs font-bold" style={fontInter}>
-            <Calendar className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold" style={fontInter}>
+            <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
             {event.date}
           </div>
         </div>
         <h3
-          className="text-[#2B4C6F] mb-3 text-xl leading-tight group-hover:text-[#8FA8C8] transition-colors line-clamp-2 font-yearbook"
+          className="text-[#2B4C6F] mb-3 text-xl leading-tight group-hover:text-[#597AA2] transition-colors line-clamp-2 font-yearbook"
           style={fontYearbook}
         >
           {event.title}
         </h3>
-        <div className="mt-auto flex items-center gap-2 text-[#2B4C6F]/60 text-sm" style={fontInter}>
-          <MapPin className="w-3.5 h-3.5 flex-shrink-0" />
+        <div className="mt-auto flex items-center gap-2 text-[#2B4C6F]/75 text-sm" style={fontInter}>
+          <MapPin className="w-3.5 h-3.5 shrink-0 text-[#486488]" />
           <span className="truncate">{event.location}</span>
         </div>
       </div>
@@ -176,7 +183,10 @@ function EventCard({ event }: { event: FeaturedEvent }) {
 export function Home() {
   const homeDescription =
     'Official site for Vocal U, the University of Minnesota gender-inclusive a cappella group. Explore performances, members, media, auditions, and ways to support the group.';
-  const [items, setItems] = useState<FeaturedEvent[]>(() => [formatFeaturedEvent(currentShowcase)]);
+  const [items, setItems] = useState<FeaturedEvent[]>(() =>
+    localEventsCatalog.map((row) => formatFeaturedEvent(row))
+  );
+  const showcaseIsUpcoming = isListedEventUpcoming(currentShowcase.slug, new Date(currentShowcase.date));
   const [currentIndex, setCurrentIndex] = useState(0);
   const [visibleCards, setVisibleCards] = useState(1);
   const [hasScrolledAtAll, setHasScrolledAtAll] = useState(
@@ -333,10 +343,9 @@ export function Home() {
         if (cancelled) return;
 
         const now = new Date();
-        const allEvents = [
-          currentShowcase,
-          ...(eventsData || []).filter((row) => row.slug !== currentShowcase.slug),
-        ].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
+        const allEvents = mergeWithLocalEvents(eventsData || []).sort(
+          (a, b) => Date.parse(a.date) - Date.parse(b.date),
+        );
         const formattedEvents = allEvents.map((row) => formatFeaturedEvent(row, now));
 
         if (cancelled) return;
@@ -423,25 +432,38 @@ export function Home() {
           }`}
           style={isHeroContained && isMobile ? { height: 'clamp(480px, 72svh, 576px)' } : undefined}
         >
-          <img
-            src={heroBackground}
-            srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
-            sizes="100vw"
-            alt="Vocal U Group"
-            className="w-full h-full object-cover"
-            style={{ objectPosition: 'center bottom' }}
-            decoding="async"
-            {...({ fetchpriority: 'high' } as Record<string, string>)}
+          {/* Mobile hero keeps all 16 singers visible inside our vocal-navy backdrop */}
+          <div className="relative flex h-full w-full items-center justify-center md:block">
+            <img
+              src={heroBackground}
+              srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
+              sizes="100vw"
+              alt="Vocal U 2026–27 members standing together on the Stone Arch Bridge approach"
+              className="w-full object-contain md:h-full md:object-cover"
+              style={{ objectPosition: isHeroContained ? 'center 56%' : 'center 70%' }}
+              decoding="async"
+              {...({ fetchpriority: 'high' } as Record<string, string>)}
+            />
+          </div>
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background: isMobile
+                ? 'linear-gradient(180deg, rgba(24,44,68,0.68) 0%, rgba(24,44,68,0.12) 32%, rgba(24,44,68,0.08) 65%, rgba(24,44,68,0.72) 100%)'
+                : 'linear-gradient(180deg, rgba(24,44,68,0.5) 0%, rgba(24,44,68,0.14) 36%, transparent 56%, rgba(24,44,68,0.44) 100%)',
+            }}
           />
           <div className="absolute inset-0 flex flex-col items-center px-4 pointer-events-none">
             <motion.div
               className={`flex-shrink-0 pointer-events-auto transition-[width,max-width] duration-500 ease-out ${
                 isHeroContained && isMobile
-                  ? 'w-[60vw] max-w-[230px]'
-                  : 'w-[85vw] max-w-[340px] md:w-[280px] md:max-w-[280px]'
+                  ? 'w-[56vw] max-w-[215px]'
+                  : isHeroContained
+                    ? 'w-[78vw] max-w-[290px] md:w-[225px] md:max-w-[225px]'
+                    : 'w-[76vw] max-w-[295px] md:w-[275px] md:max-w-[275px]'
               }`}
               initial={false}
-              animate={{ paddingTop: isMobile ? 'calc(10vh - 10px)' : (isHeroContained ? 22 : 132) }}
+              animate={{ paddingTop: isMobile ? (isHeroContained ? 26 : 'calc(7svh)') : (isHeroContained ? 18 : 124) }}
               transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
             >
               <div className="vu-hero-logo-shell cursor-default outline-none select-none">
@@ -449,15 +471,38 @@ export function Home() {
                   src={fullLogo}
                   alt="Vocal U - University of Minnesota's A Cappella Group"
                   className="block w-full"
-                  style={{ filter: 'drop-shadow(0 2px 3px rgba(19, 43, 68, 0.2))' }}
+                  style={{ filter: 'drop-shadow(0 3px 8px rgba(15, 32, 52, 0.45))' }}
                 />
               </div>
             </motion.div>
 
             <div
-              className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4"
-              style={{ bottom: isHeroContained ? (isExtraSmall ? '38px' : '30px') : (isExtraSmall ? '135px' : '125px') }}
+              className="pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-center justify-center gap-3 px-4"
+              style={{ bottom: isHeroContained ? (isExtraSmall ? '26px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
             >
+              {showcaseIsUpcoming && (
+                <motion.div
+                  whileHover={{ scale: 1.04, y: -2 }}
+                  whileTap={{ scale: 0.97 }}
+                  className="pointer-events-auto rounded-[16px]"
+                >
+                  <Link
+                    to={currentShowcase.path}
+                    className="block overflow-hidden border border-white/85 bg-[#8FA8C8]/95 px-5 md:px-8 py-2.5 md:py-3.5 text-center text-white transition-all duration-300 hover:bg-[#2B4C6F] hover:border-white whitespace-nowrap"
+                    style={{
+                      ...fontYearbook,
+                      fontSize: 'clamp(13px, 3.6vw, 18px)',
+                      letterSpacing: '0.05em',
+                      borderRadius: '16px',
+                    }}
+                  >
+                    <span className="flex items-center justify-center gap-2">
+                      <Calendar className="h-4 w-4 md:h-5 md:w-5 shrink-0" aria-hidden="true" />
+                      WINTER SHOWCASE · DEC 5
+                    </span>
+                  </Link>
+                </motion.div>
+              )}
               <motion.div
                 whileHover={{ scale: 1.04, y: -2 }}
                 whileTap={{ scale: 0.97 }}
@@ -467,16 +512,16 @@ export function Home() {
                   href="https://www.instagram.com/vocal_u/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group relative block overflow-hidden border border-white/80 bg-white/95 px-6 md:px-12 py-2.5 md:py-4 text-center text-[#2B4C6F] transition-all duration-300 hover:border-[#8FA8C8] hover:bg-[#8FA8C8] hover:text-white whitespace-nowrap"
+                  className="group relative block overflow-hidden border border-white/80 bg-white/95 px-6 md:px-10 py-2.5 md:py-3.5 text-center text-[#2B4C6F] transition-all duration-300 hover:border-[#8FA8C8] hover:bg-[#8FA8C8] hover:text-white whitespace-nowrap"
                   style={{
                     ...fontYearbook,
-                    fontSize: 'clamp(14px, 4vw, 20px)',
+                    fontSize: 'clamp(13px, 3.6vw, 18px)',
                     letterSpacing: '0.05em',
                     borderRadius: '16px',
                   }}
                 >
                   <span className="relative flex items-center justify-center gap-2">
-                    <Instagram className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <Instagram className="h-4 w-4 md:h-5 md:w-5 shrink-0" aria-hidden="true" />
                     VISIT OUR INSTAGRAM
                   </span>
                 </a>
@@ -524,7 +569,7 @@ export function Home() {
         <div>
           <h2 className="mb-6 md:mb-8 whitespace-nowrap">
             <span
-              className="text-[#A3B8D3] font-yearbook"
+              className="text-[#6F8DB1] font-yearbook"
               style={{ ...fontYearbook, fontSize: 'clamp(32px, 5.2vw, 56px)' }}
             >
               We Are{' '}
@@ -573,9 +618,8 @@ export function Home() {
         >
           <img
             src={groupPhoto}
-            alt="Vocal U Group Members"
-            className="w-full h-[300px] md:h-[500px] object-cover"
-            style={{ filter: 'brightness(1.08) saturate(1.05)' }}
+            alt="All 16 current members of Vocal U posing together for the 2026–27 season"
+            className="w-full aspect-[1400/880] object-cover object-center"
             loading="lazy"
           />
         </div>

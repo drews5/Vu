@@ -167,7 +167,7 @@ export function Contact() {
                                     <h3 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '17px', fontWeight: '600' }}>
                                         Instagram DMs
                                     </h3>
-                                    <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#8FA8C8] hover:text-[#2B4C6F] transition-all duration-300 inline-block hover:underline underline-offset-2" style={{ ...fontInter, fontSize: '16px' }}>
+                                    <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#486488] font-medium hover:text-[#2B4C6F] transition-all duration-300 inline-block underline underline-offset-4" style={{ ...fontInter, fontSize: '16px' }}>
                                         @vocal_u
                                     </a>
                                 </div>

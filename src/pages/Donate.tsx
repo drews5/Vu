@@ -76,7 +76,7 @@ export function Donate() {
                                     <p className="text-[#008CFF]" style={fontInter}>@vocalu</p>
                                 </div>
                             </div>
-                            <p className="mb-5 text-sm leading-6 text-[#2B4C6F]/65" style={fontInter}>
+                            <p className="mb-5 text-sm leading-6 text-[#486488]" style={fontInter}>
                                 Payments are secure and processed directly by Venmo. Vocal U is a self-funded student organization.
                             </p>
                             <motion.a href="https://venmo.com/u/vocalu" target="_blank" rel="noopener noreferrer" whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} className="block w-full rounded-xl bg-[#008CFF] py-3.5 text-center text-base font-semibold text-white transition-colors hover:bg-[#0074D9]" style={fontInter}>
@@ -86,10 +86,10 @@ export function Donate() {
                     </div>
                 </motion.div>
                 {/* Givebutter Embed Container (Left on Desktop, MIDDLE on Mobile) */}
-                <motion.div variants={childVariants} className="order-2 lg:order-1 lg:col-span-7 lg:row-span-2 bg-white overflow-hidden relative flex flex-col border border-gray-100" style={{ borderRadius: '16px', minHeight: '800px', width: '100%' }}>
+                <motion.div variants={childVariants} className="order-2 lg:order-1 lg:col-span-7 lg:row-span-2 bg-white overflow-hidden relative flex flex-col border border-gray-100 min-h-[580px] md:min-h-[800px] w-full" style={{ borderRadius: '16px' }}>
                     <div className="p-4 bg-gray-50 border-b flex justify-between items-center">
                         <span className="text-[#2B4C6F] font-bold text-sm" style={fontInter}>Givebutter Secure Donation</span>
-                        <a href="https://givebutter.com/vu" target="_blank" rel="noopener noreferrer" className="text-[#8FA8C8] text-xs hover:text-[#2B4C6F] hover:underline transition-all duration-300 font-bold underline-offset-2" style={fontInter}>
+                        <a href="https://givebutter.com/vu" target="_blank" rel="noopener noreferrer" className="text-[#486488] text-xs hover:text-[#2B4C6F] underline transition-all duration-300 font-bold underline-offset-2" style={fontInter}>
                             Open in new tab
                         </a>
                     </div>

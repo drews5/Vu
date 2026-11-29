@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Calendar, MapPin, Clock, Share2, Navigation, Copy } from 'lucide-react';
+import { Calendar, MapPin, Clock, Share2, Navigation, Copy, ArrowLeft } from 'lucide-react';
 import { useParams, Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { loadSupabase } from '../utils/loadSupabase';
 import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
-import { getEventDatePresentation, getEventDescription, getEventDisplayTime, isEventScheduleConfirmed } from '../utils/eventRoutes';
+import {
+    findLocalEvent,
+    getEventDatePresentation,
+    getEventDescription,
+    getEventDisplayTime,
+    isEventScheduleConfirmed,
+} from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
@@ -56,6 +62,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
         let cancelled = false;
         const controller = new AbortController();
         async function fetchEventDetail() {
+            const localSeed = eventId ? findLocalEvent(eventId) : undefined;
             try {
                 const supabase = await loadSupabase();
                 const { data, error } = await supabase
@@ -63,15 +70,33 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                     .select('slug, title, date, display_time, location, address, description, ticket_link, image_url')
                     .eq('slug', eventId)
                     .abortSignal(controller.signal)
-                    .single();
+                    .maybeSingle();
                 if (error) {
-                    if (error.code === 'PGRST116') {
-                        if (!cancelled) setEvent(null);
-                        return;
-                    }
                     throw error;
                 }
-                if (!data || cancelled) return;
+                if (!data) {
+                    if (!cancelled && localSeed) {
+                        const d = new Date(localSeed.date);
+                        setEvent({
+                            slug: localSeed.slug,
+                            title: localSeed.title,
+                            date: getEventDatePresentation(localSeed.slug, d).full,
+                            time: getEventDisplayTime(localSeed.slug, localSeed.display_time),
+                            location: localSeed.location,
+                            address: localSeed.address,
+                            description: getEventDescription(localSeed.slug, localSeed.description),
+                            ticketLink: getSafeExternalUrl(localSeed.ticket_link),
+                            imageUrl: getEventImage(localSeed.slug, localSeed.image_url),
+                            fullDate: d,
+                            status: isEventUpcoming(d) ? 'Upcoming' : 'Previous',
+                        });
+                        setLoadError(false);
+                    } else if (!cancelled) {
+                        setEvent(null);
+                    }
+                    return;
+                }
+                if (cancelled) return;
                 const d = new Date(data.date);
 
                 setEvent({
@@ -274,7 +299,8 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                     {/* Back Button */}
                     <div className="p-6 md:p-8 pb-0">
                         <div className="inline-block hover:-translate-x-1 transition-transform duration-200">
-                            <Link to="/events" className="inline-flex items-center gap-2 text-[#8FA8C8] hover:text-[#2B4C6F] transition-colors duration-200 text-sm tracking-widest cursor-pointer" style={fontInter}>
+                            <Link to="/events" className="inline-flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-sm font-medium tracking-wider cursor-pointer" style={fontInter}>
+                                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                                 Back to Events
                             </Link>
                         </div>
@@ -284,7 +310,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                             {/* Header Info */}
                             <motion.div variants={childVariants}>
                                 <div className="flex justify-start mb-2 relative">
-                                    <button onClick={handleCopyInfo} className="flex items-center gap-2 text-[#8FA8C8] hover:text-[#2B4C6F] transition-colors duration-200 text-xs tracking-widest cursor-pointer group/copy relative" style={fontInter}>
+                                    <button type="button" onClick={handleCopyInfo} className="flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-xs font-semibold tracking-widest cursor-pointer group/copy relative" style={fontInter}>
                                         <Copy className="w-4 h-4" /> Copy Event Info
                                         <span className={`ml-2 bg-[#2B4C6F] text-white text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
                                             COPIED!
@@ -294,9 +320,9 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                 <h1 className="text-[#2B4C6F] mb-4 leading-tight" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 72px)' }}>
                                     {event.title}
                                 </h1>
-                                <div className="flex flex-wrap gap-6 text-[#2B4C6F]/60" style={fontInter}>
-                                    <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#8FA8C8]" /><span>{event.date}</span></div>
-                                    <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#8FA8C8]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>
+                                <div className="flex flex-wrap gap-6 text-[#2B4C6F]/75" style={fontInter}>
+                                    <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#486488]" /><span>{event.date}</span></div>
+                                    <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#486488]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>
                                 </div>
                                 {showcase && (
                                     <p className="mt-4 text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>
@@ -348,11 +374,11 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                     {/* Location Card */}
                                     <div className="bg-gray-50 p-6 rounded-2xl space-y-4 border border-gray-100">
                                         <div className="flex items-start gap-3">
-                                            <MapPin className="w-6 h-6 text-[#8FA8C8] shrink-0 mt-1" />
+                                            <MapPin className="w-6 h-6 text-[#486488] shrink-0 mt-1" />
                                             <div>
                                                 <h4 className="font-bold text-[#2B4C6F]" style={fontInter}>Location</h4>
-                                                <p className="text-[#2B4C6F]/70 text-sm leading-relaxed" style={fontInter}>{event.location}</p>
-                                                <p className="text-[#2B4C6F]/50 text-xs leading-relaxed mt-1" style={fontInter}>{event.address}</p>
+                                                <p className="text-[#2B4C6F]/85 text-sm leading-relaxed" style={fontInter}>{event.location}</p>
+                                                <p className="text-[#486488] text-xs leading-relaxed mt-1" style={fontInter}>{event.address}</p>
                                             </div>
                                         </div>
                                     </div>

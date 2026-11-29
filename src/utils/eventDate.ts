@@ -26,10 +26,19 @@ export function parseEventDate(rawDate: string, displayTime?: string | null) {
   return new Date(Number(year), Number(month) - 1, Number(day), hours, minutes);
 }
 
+const chicagoDayFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Chicago',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function isEventUpcoming(date: Date, now = new Date()) {
-  const endOfDay = new Date(date);
-  endOfDay.setHours(23, 59, 59, 999);
-  return endOfDay >= now;
+  if (Number.isNaN(date.getTime())) {
+    return false;
+  }
+
+  return chicagoDayFormatter.format(date) >= chicagoDayFormatter.format(now);
 }
 
 export function isListedEventUpcoming(slug: string, date: Date, now = new Date()) {

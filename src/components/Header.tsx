@@ -130,8 +130,14 @@ export function Header() {
     location.pathname === '/media' ||
     location.pathname === '/donate' ||
     location.pathname === '/auditions';
+  const isEventsActive =
+    location.pathname === '/events' ||
+    location.pathname.startsWith('/event/') ||
+    location.pathname === '/events/showcase';
   const isSolid = isScrolled || isHomeHeroContained || location.pathname !== '/';
-  const currentPage = navItems.find((item) => location.pathname === item.path)?.name || (isAboutActive ? 'About' : 'Menu');
+  const currentPage =
+    navItems.find((item) => location.pathname === item.path)?.name ||
+    (isAboutActive ? 'About' : isEventsActive ? 'Events' : 'Menu');
 
   return (
     <>
@@ -159,7 +165,10 @@ export function Header() {
 
               <nav className="flex items-center justify-center" aria-label="Primary navigation">
                 {navItems.map((item, index) => {
-                  const active = location.pathname === item.path || Boolean(item.dropdown && isAboutActive);
+                  const active =
+                    location.pathname === item.path ||
+                    Boolean(item.dropdown && isAboutActive) ||
+                    Boolean(item.path === '/events' && isEventsActive);
                   return (
                     <div key={item.path} className="flex items-center">
                       <div className="relative flex flex-col items-center px-3 py-2 lg:px-4 xl:px-5">
@@ -168,6 +177,11 @@ export function Header() {
                             className="relative flex items-center"
                             onMouseEnter={() => setAboutDropdownOpen(true)}
                             onMouseLeave={() => setAboutDropdownOpen(false)}
+                            onBlur={(event) => {
+                              if (!event.currentTarget.contains(event.relatedTarget)) {
+                                setAboutDropdownOpen(false);
+                              }
+                            }}
                           >
                             <button
                               type="button"
@@ -281,7 +295,7 @@ export function Header() {
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="overflow-hidden px-4"
+                  className="max-h-[78svh] overflow-y-auto px-4"
                 >
                   <nav className="mt-4 flex flex-col gap-1" aria-label="Mobile navigation">
                     {navItems.map((item) =>
@@ -311,7 +325,9 @@ export function Header() {
                                     key={dropItem.path}
                                     to={dropItem.path}
                                     onClick={closeMobileMenu}
-                                    className="block px-6 py-2.5 text-white/85 transition-colors hover:bg-white/10 hover:text-white"
+                                    className={`block px-6 py-2.5 transition-colors hover:bg-white/10 hover:text-white ${
+                                      location.pathname === dropItem.path ? 'bg-white/15 text-white' : 'text-white/85'
+                                    }`}
                                     style={{ ...fontYearbook, fontSize: '16px' }}
                                   >
                                     {dropItem.name}

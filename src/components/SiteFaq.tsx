@@ -15,7 +15,7 @@ export function SiteFaq() {
           <details key={question} className="vu-panel vu-faq group border border-[#8FA8C8] bg-white text-[#2B4C6F]">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2B4C6F]" style={{ ...fontYearbook, fontSize: '20px', lineHeight: 1.3 }}>
               {question}
-              <Plus aria-hidden="true" className="size-5 shrink-0 group-open:rotate-45" />
+              <Plus aria-hidden="true" className="size-5 shrink-0 transition-transform duration-200 group-open:rotate-45" />
             </summary>
             <div className="px-5 pb-6" style={{ fontFamily: 'Inter, sans-serif', fontSize: '16px', lineHeight: 1.7 }}>
               <p>{answer}</p>

@@ -7,7 +7,7 @@ import { Seo } from '../components/Seo';
 import { contactEmail, submitContactMessage } from '../utils/contact';
 import { birthdayRequestSubject, birthdayRequestText, type BirthdayRequest } from '../utils/birthdayRequest';
 import birthday from '../data/birthday.json';
-import groupPhoto from '../assets/winter-showcase.webp';
+import groupPhoto from '../assets/birthday-group.webp';
 import '../styles/birthday.css';
 
 const emptyRequest: BirthdayRequest = {
@@ -93,7 +93,7 @@ export function Birthday() {
         </div>
         <figure className="birthday-photo">
           <BirthdayConfetti />
-          <img src={groupPhoto} alt="Vocal U smiling and posing together after the winter showcase" width={1500} height={1003} fetchPriority="high" />
+          <img src={groupPhoto} alt="Vocal U smiling and walking together for the 2026–27 season" width={1400} height={933} fetchPriority="high" />
         </figure>
       </motion.section>
 

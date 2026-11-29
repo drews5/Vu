@@ -36,28 +36,28 @@ export const Footer = memo(function Footer() {
     }
   };
   return (
-    <footer className="bg-[#2B4C6F] text-white py-5 md:py-12 px-6 md:px-12 border border-white/5 mx-3 md:mx-0" style={{ borderRadius: '16px', marginTop: '48px' }}>
+    <footer className="bg-[#2B4C6F] text-white py-6 md:py-12 px-6 md:px-12 border border-white/5 mx-3 md:mx-0 mb-24 md:mb-0" style={{ borderRadius: '16px', marginTop: '48px' }}>
       <div className="max-w-7xl mx-auto">
-        <div className="grid grid-cols-1 md:grid-cols-[4fr_3fr_3fr] gap-4 md:gap-12 mb-6 md:mb-12 text-left">
+        <div className="grid grid-cols-1 md:grid-cols-[4fr_3fr_3fr] gap-6 md:gap-12 mb-6 md:mb-12 text-left">
           <div className="flex flex-col items-start pr-2 md:pr-4">
-            <img src={footerLogo} alt="Vocal U" className="h-8 md:h-16 w-auto mb-2 md:mb-4" loading="lazy" />
-            <p className="text-white/70 text-[10px] md:text-sm leading-relaxed max-w-sm">
+            <img src={footerLogo} alt="Vocal U" className="h-9 md:h-16 w-auto mb-3 md:mb-4" loading="lazy" />
+            <p className="text-white/85 text-xs md:text-sm leading-relaxed max-w-sm">
               Gender-inclusive a cappella at the University of Minnesota, established in 2011.
             </p>
           </div>
           <div className="flex flex-col items-start">
-            <h3 className="mb-1 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(14px, 2vw, 18px)' }}>
+            <h3 className="mb-2 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(15px, 2vw, 18px)' }}>
               RESOURCES
             </h3>
-            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 gap-y-1 md:space-y-2 w-full" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 gap-y-2 md:space-y-2 w-full" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
               {resourceLinks.map((link) => (
                 <li key={link.label}>
                   {link.external ? (
-                    <a href={link.href} target="_blank" rel="noopener noreferrer" className="text-white/70 hover:text-[#8FA8C8] transition-colors duration-300">
+                    <a href={link.href} target="_blank" rel="noopener noreferrer" className="text-white/85 hover:text-[#A3B8D3] transition-colors duration-300">
                       {link.label}
                     </a>
                   ) : (
-                    <Link to={link.to || ''} className="text-white/70 hover:text-[#8FA8C8] transition-colors duration-300">
+                    <Link to={link.to || ''} className="text-white/85 hover:text-[#A3B8D3] transition-colors duration-300">
                       {link.label}
                     </Link>
                   )}
@@ -66,21 +66,21 @@ export const Footer = memo(function Footer() {
             </ul>
           </div>
           <div className="flex flex-col items-start overflow-hidden">
-            <h3 className="mb-1 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(14px, 2vw, 18px)' }}>
+            <h3 className="mb-2 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(15px, 2vw, 18px)' }}>
               CONNECT
             </h3>
-            <div className="flex flex-row md:flex-col items-center md:items-start gap-4 md:gap-0 w-full">
-              <div className="mb-1 md:mb-4 relative shrink-0">
-                <button onClick={handleCopy} className="text-white/70 hover:text-white/90 transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+            <div className="flex flex-col items-start gap-3 md:gap-0 w-full">
+              <div className="mb-1 md:mb-4 relative max-w-full">
+                <button onClick={handleCopy} className="text-white/85 hover:text-white transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
                   vocalu@umn.edu
                   <span className={`absolute -top-8 left-0 bg-white text-[#2B4C6F] text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold ${copied ? 'opacity-100' : 'opacity-0'}`}>
                     COPIED!
                   </span>
                 </button>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {socialIcons.map((s) => (
-                  <motion.a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" whileHover={{ y: -2, scale: 1.1 }} whileTap={{ scale: 0.9 }} className="flex size-10 shrink-0 aspect-square items-center justify-center rounded-full bg-white/10 transition-all duration-200 hover:bg-[#8FA8C8]/20 hover:text-[#8FA8C8] cursor-pointer md:size-11" aria-label={s.label}>
+                  <motion.a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" whileHover={{ y: -2, scale: 1.1 }} whileTap={{ scale: 0.9 }} className="flex size-10 shrink-0 aspect-square items-center justify-center rounded-full bg-white/15 transition-all duration-200 hover:bg-[#8FA8C8]/30 hover:text-white cursor-pointer md:size-11" aria-label={s.label}>
                     <s.Icon className="size-4 md:size-[18px]" />
                   </motion.a>
                 ))}
@@ -88,8 +88,8 @@ export const Footer = memo(function Footer() {
             </div>
           </div>
         </div>
-        <div className="pt-4 md:pt-8 border-t border-white/10">
-          <p className="text-white/50 text-[10px] md:text-sm text-center" style={fontInter}>
+        <div className="pt-4 md:pt-8 border-t border-white/15">
+          <p className="text-white/75 text-xs md:text-sm text-center" style={fontInter}>
             &copy; {new Date().getFullYear()} Vocal U A Cappella. This group is a Registered Student Organization and is independent of the University of Minnesota.
           </p>
         </div>

@@ -75,9 +75,8 @@ function ProductionInstrumentation() {
 
 function AppContent() {
   const location = useLocation();
-  const isAuditionsPage = location.pathname === '/auditions';
   const path = location.pathname.replace(/\/$/, '');
-  const hideHeaderFooter = isAuditionsPage || ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
+  const hideHeaderFooter = ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
 
   return (
     <div className="vu-site-shell min-h-screen bg-white">

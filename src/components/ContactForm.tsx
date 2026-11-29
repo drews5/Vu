@@ -21,7 +21,7 @@ const ContactInfo = memo(function ContactInfo() {
               <h4 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '16px', fontWeight: '600' }}>
                 Email
               </h4>
-              <a href={`mailto:${contactEmail}`} className="text-[#8FA8C8] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
+              <a href={`mailto:${contactEmail}`} className="text-[#486488] font-medium hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
                 {contactEmail}
               </a>
             </div>
@@ -34,7 +34,7 @@ const ContactInfo = memo(function ContactInfo() {
               <h4 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '16px', fontWeight: '600' }}>
                 Instagram DMs
               </h4>
-              <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#8FA8C8] hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
+              <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#486488] font-medium hover:text-[#2B4C6F] hover:underline underline-offset-2 transition-all duration-300" style={{ ...fontInter, fontSize: '15px' }}>
                 @vocal_u
               </a>
             </div>

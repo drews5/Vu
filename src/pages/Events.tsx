@@ -6,12 +6,19 @@ import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { loadSupabase } from '../utils/loadSupabase';
 import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
-import { getEventDatePresentation, getEventDescription, getEventDisplayTime, getEventDisplayTitle, getEventPath } from '../utils/eventRoutes';
+import {
+  getEventDatePresentation,
+  getEventDescription,
+  getEventDisplayTime,
+  getEventDisplayTitle,
+  getEventPath,
+  localEventsCatalog,
+  mergeWithLocalEvents,
+} from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
 import { fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
 import { getGoogleCalendarUrl, isListedEventUpcoming } from '../utils/eventDate';
-import currentShowcase from '../data/currentShowcase.json';
 
 const fontInter = { fontFamily: 'Inter, sans-serif' };
 
@@ -66,8 +73,6 @@ function formatEvent(row: EventRow): Event {
         fullDate,
     };
 }
-
-const showcaseRow = { ...currentShowcase, id: currentShowcase.slug };
 
 const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Event }) {
     const isUpcoming = event.status === 'Upcoming';
@@ -155,33 +160,33 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                 </div>
                 {/* Content Section */}
                 <div className="p-6 md:p-8 flex flex-col flex-grow justify-center relative bg-white">
-                    <div className="flex justify-between items-end mb-1">
-                        <div className="flex items-center gap-2 text-[#8FA8C8] font-bold text-xs tracking-widest" style={fontInter}>
-                            <Calendar className="w-3.5 h-3.5" />
+                    <div className="flex justify-between items-end mb-1.5">
+                        <div className="flex items-center gap-2 text-[#486488] font-semibold text-xs tracking-widest uppercase" style={fontInter}>
+                            <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
                             {event.date}, {event.year}
                         </div>
-                        <button onClick={handleCopyInfo} className="relative z-20 -mr-2 shrink-0 cursor-pointer rounded-full p-2 transition-colors duration-200 hover:bg-[#8FA8C8]/10" aria-label={`Copy details for ${event.title}`}>
+                        <button type="button" onClick={handleCopyInfo} className="group/copy relative z-20 -mr-2 shrink-0 cursor-pointer rounded-full p-2 transition-colors duration-200 hover:bg-[#8FA8C8]/15" aria-label={`Copy details for ${event.title}`}>
                             <span aria-live="polite" className={`absolute -top-8 right-0 bg-[#2B4C6F] text-white text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
                                 COPIED!
                             </span>
-                            <Copy className="w-3.5 h-3.5 text-[#8FA8C8]/60 group-hover/copy:text-[#8FA8C8]" />
+                            <Copy className="w-3.5 h-3.5 text-[#486488] group-hover/copy:text-[#2B4C6F]" />
                         </button>
                     </div>
-                    <h3 className="text-[#2B4C6F] text-2xl md:text-3xl leading-tight group-hover:text-[#8FA8C8] transition-colors font-yearbook" style={fontYearbook}>
+                    <h3 className="text-[#2B4C6F] text-2xl md:text-3xl leading-tight mb-2 group-hover:text-[#597AA2] transition-colors font-yearbook" style={fontYearbook}>
                         {event.title}
                     </h3>
-                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/60 text-sm mb-4" style={fontInter}>
+                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/75 text-sm mb-4" style={fontInter}>
                         <div className="flex items-center gap-2">
-                            <Clock className="w-4 h-4 text-[#8FA8C8]/60" />
+                            <Clock className="w-4 h-4 text-[#486488]" />
                             {event.time}
                         </div>
                         <div className="flex items-center gap-2 max-w-xs">
-                            <MapPin className="w-4 h-4 text-[#8FA8C8]/60 shrink-0" />
+                            <MapPin className="w-4 h-4 text-[#486488] shrink-0" />
                             <span className="truncate">{event.location}</span>
                         </div>
                     </div>
                     <div className="flex flex-col gap-4">
-                        <p className="text-[#2B4C6F]/70 text-sm line-clamp-2 md:line-clamp-3 leading-relaxed max-w-2xl" style={fontInter}>
+                        <p className="text-[#2B4C6F]/80 text-sm md:text-[15px] line-clamp-2 md:line-clamp-3 leading-relaxed max-w-2xl" style={fontInter}>
                             {event.description}
                         </p>
                         {isUpcoming && (
@@ -189,22 +194,22 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                                 <motion.a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                                     whileHover={{ y: -2 }}
                                     whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 group/btn cursor-pointer"
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
-                                    <Calendar className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Add to Calendar</span>
+                                    <Calendar className="w-3.5 h-3.5 text-[#486488]" />
+                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Add to Calendar</span>
                                 </motion.a>
                                 <motion.a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                                     whileHover={{ x: 4 }}
                                     whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer"
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
-                                    <Navigation className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Navigate</span>
+                                    <Navigation className="w-3.5 h-3.5 text-[#486488]" />
+                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Navigate</span>
                                 </motion.a>
-                                <motion.button onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#8FA8C8] px-4 py-2 rounded-full hover:bg-[#8FA8C8]/10 hover:border-[#8FA8C8]/40 transition-all duration-200 border border-[#8FA8C8]/20 cursor-pointer">
-                                    <Share2 className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-normal tracking-wider" style={fontInter}>Share</span>
+                                <motion.button type="button" onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer">
+                                    <Share2 className="w-3.5 h-3.5 text-[#486488]" />
+                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Share</span>
                                 </motion.button>
                             </div>
                         )}
@@ -222,10 +227,10 @@ const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
                     <img src={event.image} alt={event.title} className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" style={{ filter: 'saturate(1.1) contrast(1.1)', objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
                 </div>
                 <div className="p-5 flex flex-col flex-grow">
-                    <div className="flex items-center gap-2 text-[#8FA8C8] font-bold text-[10px] tracking-[0.2em] mb-2 uppercase" style={fontInter}>
+                    <div className="flex items-center gap-2 text-[#486488] font-bold text-xs tracking-[0.14em] mb-2 uppercase" style={fontInter}>
                         {event.date}, {event.year}
                     </div>
-                    <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#8FA8C8] transition-colors line-clamp-2" style={fontYearbook}>
+                    <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#597AA2] transition-colors line-clamp-2" style={fontYearbook}>
                         {event.title}
                     </h3>
                 </div>
@@ -236,7 +241,7 @@ const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
 export function Events() {
     const eventsDescription =
         'See upcoming Vocal U performances, showcases, competitions, and past events from the University of Minnesota a cappella group.';
-    const [events, setEvents] = useState<Event[]>(() => [formatEvent(showcaseRow)]);
+    const [events, setEvents] = useState<Event[]>(() => localEventsCatalog.map(formatEvent));
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
     const [pastIndex, setPastIndex] = useState(0);
@@ -293,10 +298,7 @@ export function Events() {
                 if (error) throw error;
                 if (cancelled) return;
 
-                const formatted = [
-                    showcaseRow,
-                    ...(data || []).filter((row) => row.slug !== currentShowcase.slug),
-                ].map(formatEvent);
+                const formatted = mergeWithLocalEvents(data || []).map(formatEvent);
                 setEvents(formatted.sort((a, b) => (b.fullDate?.getTime() ?? 0) - (a.fullDate?.getTime() ?? 0)));
                 setLoadError(false);
             } catch (error) {
@@ -368,18 +370,13 @@ export function Events() {
                 </div>
             </motion.section>
             <div className="w-full space-y-12">
-                {loading ? (
-                    <div className="flex justify-center py-20">
-                        <div className="w-10 h-10 border-4 border-[#8FA8C8]/30 border-t-[#8FA8C8] rounded-full animate-spin" />
-                    </div>
-                ) : (
                     <> {upcomingEvents.length > 0 && (
                         <motion.section variants={childVariants}>
                             <div className="flex items-center gap-4 mb-8">
                                 <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
                                     Upcoming Events
                                 </h2>
-                                <div className="h-[1px] bg-[#8FA8C8]/20 flex-grow" />
+                                <div className="h-[1px] bg-[#8FA8C8]/25 flex-grow" />
                             </div>
                             <div className="grid grid-cols-1 gap-8">
                                 {upcomingEvents.map((event) => (
@@ -388,7 +385,11 @@ export function Events() {
                             </div>
                         </motion.section>
                     )}
-                        {pastEvents.length > 0 && <motion.section variants={childVariants}>
+                        {loading ? (
+                            <div className="flex justify-center py-10">
+                                <div className="w-8 h-8 border-4 border-[#8FA8C8]/30 border-t-[#8FA8C8] rounded-full animate-spin" />
+                            </div>
+                        ) : pastEvents.length > 0 && <motion.section variants={childVariants}>
                             <div className="flex items-center gap-4 mb-8">
                                 <h2 className="text-[#2B4C6F] text-2xl md:text-3xl font-yearbook whitespace-nowrap" style={fontYearbook}>
                                     Past Events
@@ -462,7 +463,6 @@ export function Events() {
                             <p className="text-center text-[#2B4C6F]/70" role="status">Other events are unavailable right now. Refresh to try again.</p>
                         )}
                     </>
-                )}
                 <ExploreMore currentPath="/events" className="mt-20" />
             </div>
         </PageTransition>
