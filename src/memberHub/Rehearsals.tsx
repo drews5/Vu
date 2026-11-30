@@ -1,12 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { CalendarPlus, Clock, Download, ExternalLink, MapPin, Music2, Plus, Repeat2 } from 'lucide-react';
+import { Clock, ExternalLink, MapPin, Music2, Plus, Repeat2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import showcase from '../data/currentShowcase.json';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
-import {
-  downloadRehearsalIcs, nextTargetRehearsal, parseRehearsalTargets,
-  rehearsalGoogleCalendarUrl, targetPracticeUrl,
-} from '../rehearsal/targets';
+import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
 import { RehearsalCalendar, rehearsalType } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
 
@@ -150,17 +147,6 @@ export function Rehearsals({
           )}
 
           {item.targets && <p className="vu-hub-targets">{item.targets}</p>}
-
-          {!edit && !source && (
-            <div className="vu-hub-actions vu-cal-export-row">
-              <a className="vu-cal-mini-link" href={rehearsalGoogleCalendarUrl(item)} target="_blank" rel="noreferrer">
-                <CalendarPlus size={13} aria-hidden="true" /> Google Calendar
-              </a>
-              <button type="button" className="vu-cal-mini-link" onClick={() => downloadRehearsalIcs(item)}>
-                <Download size={13} aria-hidden="true" /> .ics
-              </button>
-            </div>
-          )}
         </div>
 
         {edit && (

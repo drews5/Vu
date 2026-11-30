@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, LocateFixed, Minus, Plus } from 'lucide-react';
+import { Bookmark, ChevronDown, LocateFixed, Minus, Plus } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { staffAt, type Chart, type ScoreSystem } from './chart';
+import { sectionAt, staffAt, type Chart, type ScoreSystem } from './chart';
 import { fileUrl, readSetting, saveSetting, type MusicFile } from './catalog';
+import type { DynamicKind, MeasureDynamicMark } from './director';
 import { MeasurePill } from './MeasurePill';
 import type { PracticeBookmark } from './targets';
 
@@ -16,6 +17,8 @@ export type NoteSpot = {
   y: number;
 };
 
+const ZOOM_PRESETS = [75, 90, 100, 115, 130, 150, 175, 200];
+
 type PageProps = {
   pdf: PDFDocumentProxy;
   page: number;
@@ -26,16 +29,21 @@ type PageProps = {
   selectedMeasure?: number;
   loopMeasures: [number, number] | null;
   flaggedMeasures: Map<number, PracticeBookmark>;
+  mdMarksByMeasure: Map<number, MeasureDynamicMark>;
+  showMdMarks: boolean;
   noteSpots: NoteSpot[];
   part?: string;
+  pinNoteMode: boolean;
   onMeasureClick: (measure: number) => void;
-  onNoteDoubleClick: (page: number, x: number, y: number) => void;
+  onMeasureDoubleClick: (measure: number, pageNum: number, x: number, y: number) => void;
+  onPinNoteAt: (pageNum: number, x: number, y: number) => void;
   onSpotClick: (id: string) => void;
 };
 
 const ScorePage = memo(function ScorePage({
   pdf, page, viewport, register, systems, activeMeasure, selectedMeasure,
-  loopMeasures, flaggedMeasures, noteSpots, part, onMeasureClick, onNoteDoubleClick, onSpotClick,
+  loopMeasures, flaggedMeasures, mdMarksByMeasure, showMdMarks, noteSpots, part, pinNoteMode,
+  onMeasureClick, onMeasureDoubleClick, onPinNoteAt, onSpotClick,
 }: PageProps) {
   const [visible, setVisible] = useState(page === 1);
   const [aspect, setAspect] = useState(612 / 792);
@@ -116,19 +124,31 @@ const ScorePage = memo(function ScorePage({
     };
   }, [pdf, page, visible]);
 
-  function handleDoubleClick(event: React.MouseEvent<HTMLElement>) {
+  function getCoords(event: React.MouseEvent<HTMLElement>): [number, number] | null {
     const host = node.current;
-    if (!host) return;
+    if (!host) return null;
     const rect = host.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = Math.min(0.99, Math.max(0.01, (event.clientX - rect.left) / rect.width));
-    const y = Math.min(0.99, Math.max(0.01, (event.clientY - rect.top) / rect.height));
-    onNoteDoubleClick(page, x, y);
+    if (!rect.width || !rect.height) return null;
+    return [
+      Math.min(0.99, Math.max(0.01, (event.clientX - rect.left) / rect.width)),
+      Math.min(0.99, Math.max(0.01, (event.clientY - rect.top) / rect.height)),
+    ];
   }
 
   return (
     <figure className="vu-score-page" ref={bind} style={{ aspectRatio: aspect }}
-      onDoubleClick={handleDoubleClick} aria-label={'Score page ' + page}>
+      data-pin-mode={pinNoteMode || undefined}
+      onClick={event => {
+        if (!pinNoteMode) return;
+        const coords = getCoords(event);
+        if (coords) onPinNoteAt(page, coords[0], coords[1]);
+      }}
+      onDoubleClick={event => {
+        const coords = getCoords(event);
+        if (!coords) return;
+        onMeasureDoubleClick(0, page, coords[0], coords[1]);
+      }}
+      aria-label={'Score page ' + page}>
       {failed ? <p className="vu-score-message">Page {page} could not load.</p> :
         visible && <canvas ref={canvas} aria-label={'Sheet music, page ' + page} role="img" />}
 
@@ -140,30 +160,47 @@ const ScorePage = memo(function ScorePage({
             return (
               <g key={system.first}>
                 {band && (
-                  <rect className="vu-svg-staff"
-                    x={system.x[0] * 1000} y={band[0] * 1000}
-                    width={(system.x.at(-1)! - system.x[0]) * 1000}
-                    height={(band[1] - band[0]) * 1000}
-                    rx={4} />
+                  <>
+                    <rect className="vu-svg-staff"
+                      x={system.x[0] * 1000} y={band[0] * 1000}
+                      width={(system.x.at(-1)! - system.x[0]) * 1000}
+                      height={(band[1] - band[0]) * 1000}
+                      rx={3} />
+                    <rect className="vu-svg-staff-edge"
+                      x={Math.max(2, system.x[0] * 1000 - 5)} y={band[0] * 1000}
+                      width={3.5}
+                      height={(band[1] - band[0]) * 1000}
+                      rx={2} />
+                  </>
                 )}
                 {system.x.slice(0, -1).map((left, index) => {
                   const measure = system.first + index;
                   const active = measure === activeMeasure;
                   const selected = measure === selectedMeasure;
                   const inLoop = Boolean(loopMeasures && measure >= loopMeasures[0] && measure <= loopMeasures[1]);
+                  const x = left * 1000;
                   const w = (system.x[index + 1] - left) * 1000;
+                  const y = target[0] * 1000;
                   const h = (target[1] - target[0]) * 1000;
-                  const flagged = flaggedMeasures.has(measure);
+                  const mark = showMdMarks ? mdMarksByMeasure.get(measure) : undefined;
                   return (
                     <g key={measure}>
                       <rect className="vu-svg-bar"
                         data-active={active || undefined}
                         data-selected={selected || undefined}
                         data-loop={inLoop || undefined}
-                        x={left * 1000} y={target[0] * 1000} width={w} height={h} rx={3} />
-                      {flagged && (
-                        <circle className="vu-svg-flag-dot" cx={(left + (system.x[index + 1] - left) * 0.88) * 1000}
-                          cy={target[0] * 1000 + 8} r={6} />
+                        x={x} y={y} width={w} height={h} rx={2} />
+                      {active && (
+                        <line className="vu-svg-active-underline"
+                          x1={x + 1} x2={x + w - 1} y1={y + h} y2={y + h} />
+                      )}
+                      {mark?.kind === 'cresc' && (
+                        <polyline className="vu-svg-hairpin"
+                          points={`${x + Math.min(w * 0.78, 72)},${Math.max(4, y - 10)} ${x + 6},${Math.max(8, y - 6)} ${x + Math.min(w * 0.78, 72)},${Math.max(12, y - 2)}`} />
+                      )}
+                      {mark?.kind === 'decresc' && (
+                        <polyline className="vu-svg-hairpin"
+                          points={`${x + 6},${Math.max(4, y - 10)} ${x + Math.min(w * 0.78, 72)},${Math.max(8, y - 6)} ${x + 6},${Math.max(12, y - 2)}`} />
                       )}
                     </g>
                   );
@@ -182,27 +219,45 @@ const ScorePage = memo(function ScorePage({
             const measure = system.first + index;
             const active = measure === activeMeasure;
             const flag = flaggedMeasures.get(measure);
-            return <button key={measure} type="button" className="vu-score-bar"
-              tabIndex={active ? 0 : -1}
-              aria-label={'Measure ' + measure + (flag?.note ? ': ' + flag.note : flag ? ' (bookmarked)' : '')}
-              onClick={() => onMeasureClick(measure)}
-              style={{
-                top: target[0] * 100 + '%', height: (target[1] - target[0]) * 100 + '%',
-                left: left * 100 + '%', width: (system.x[index + 1] - left) * 100 + '%',
-              }}>
-              {flag && (
-                <span className="vu-bar-flag" title={flag.note || 'Bookmarked'}>
-                  <Bookmark size={11} fill="currentColor" />
-                </span>
-              )}
-            </button>;
+            const mdMark = showMdMarks ? mdMarksByMeasure.get(measure) : undefined;
+            return (
+              <button key={measure} type="button" className="vu-score-bar"
+                tabIndex={active ? 0 : -1}
+                aria-label={'Measure ' + measure + (flag?.note ? ': ' + flag.note : flag ? ' (bookmarked)' : '') + (mdMark ? ` · MD ${mdMark.label}` : '')}
+                onClick={event => {
+                  if (pinNoteMode) return;
+                  event.stopPropagation();
+                  onMeasureClick(measure);
+                }}
+                onDoubleClick={event => {
+                  if (pinNoteMode) return;
+                  event.stopPropagation();
+                  const coords = getCoords(event);
+                  if (coords) onMeasureDoubleClick(measure, page, coords[0], coords[1]);
+                }}
+                style={{
+                  top: target[0] * 100 + '%', height: (target[1] - target[0]) * 100 + '%',
+                  left: left * 100 + '%', width: (system.x[index + 1] - left) * 100 + '%',
+                }}>
+                {flag && (
+                  <span className="vu-bar-flag" title={flag.note || 'Bookmarked'}>
+                    <Bookmark size={11} fill="currentColor" />
+                  </span>
+                )}
+                {mdMark && mdMark.kind !== 'cresc' && mdMark.kind !== 'decresc' && (
+                  <span className="vu-bar-md-tag" title={mdMark.note || mdMark.label}>
+                    {mdMark.label}
+                  </span>
+                )}
+              </button>
+            );
           })}
         </div>;
       })}
 
       {visible && noteSpots.map(spot => (
         <button key={spot.id} type="button" className="vu-note-spot"
-          aria-label="Remove highlighted note" title="Double-click or tap to remove note highlight"
+          aria-label="Remove highlighted note" title="Tap to remove note highlight"
           onClick={event => { event.stopPropagation(); onSpotClick(spot.id); }}
           style={{ left: spot.x * 100 + '%', top: spot.y * 100 + '%' }} />
       ))}
@@ -218,9 +273,16 @@ type ScoreProps = {
   measure: number;
   loopMeasures: [number, number] | null;
   bookmarks: PracticeBookmark[];
-  seekMeasure: (measure: number) => void;
+  mdMarks: MeasureDynamicMark[];
+  showMdMarks: boolean;
+  isMoving: boolean;
+  directorMode: boolean;
+  seekPlayhead: (measure: number) => void;
   toggleMeasureBookmark: (measure: number, note?: string) => void;
   removeMeasureBookmark: (measure: number) => void;
+  onSetMdMark?: (measure: number, kind: DynamicKind, label: string, note?: string) => void;
+  onRemoveMdMark?: (measure: number) => void;
+  onNudgeMeasureTime?: (measure: number, deltaSeconds: number) => void;
   loopMeasure: (measure: number) => void;
   follow: boolean;
   changeFollow: (next: boolean) => void;
@@ -233,23 +295,35 @@ const estimate = (page: number, pages: number, duration: number) => duration * (
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export function Score({
-  songId, file, chart, part, measure, loopMeasures, bookmarks,
-  seekMeasure, toggleMeasureBookmark, removeMeasureBookmark, loopMeasure,
-  follow, changeFollow, currentTime, duration,
+  songId, file, chart, part, measure, loopMeasures, bookmarks, mdMarks, showMdMarks,
+  isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
+  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, loopMeasure, follow, changeFollow, currentTime, duration,
 }: ScoreProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [failure, setFailure] = useState(false);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
+  const [pageMenuOpen, setPageMenuOpen] = useState(false);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
+  const [editingMeasure, setEditingMeasure] = useState(false);
+  const [measureInput, setMeasureInput] = useState('');
   const [selectedMeasure, setSelectedMeasure] = useState<number>();
+  const [pinNoteMode, setPinNoteMode] = useState(false);
   const [noteSpots, setNoteSpots] = useState<NoteSpot[]>(() => readSetting('note-spots:' + songId, []));
 
   const nodes = useRef(new Map<number, HTMLElement>());
   const followTarget = useRef<number>();
   const scrollFrame = useRef<number>();
-  const seekMeasureRef = useRef(seekMeasure);
-  seekMeasureRef.current = seekMeasure;
+  const pageMenuRef = useRef<HTMLDivElement>(null);
+  const zoomMenuRef = useRef<HTMLDivElement>(null);
+  const seekPlayheadRef = useRef(seekPlayhead);
+  seekPlayheadRef.current = seekPlayhead;
+  const isMovingRef = useRef(isMoving);
+  isMovingRef.current = isMoving;
+  const selectedMeasureRef = useRef(selectedMeasure);
+  selectedMeasureRef.current = selectedMeasure;
+  const totalMeasures = chart ? chart.times.length - 1 : 0;
 
   const flaggedMeasures = useMemo(() => {
     const map = new Map<number, PracticeBookmark>();
@@ -258,6 +332,12 @@ export function Score({
     }
     return map;
   }, [bookmarks]);
+
+  const mdMarksByMeasure = useMemo(() => {
+    const map = new Map<number, MeasureDynamicMark>();
+    for (const mark of mdMarks) map.set(mark.measure, mark);
+    return map;
+  }, [mdMarks]);
 
   const systemsByPage = useMemo(() => {
     const groups = new Map<number, ScoreSystem[]>();
@@ -278,6 +358,29 @@ export function Score({
     return () => { alive = false; void task.destroy(); };
   }, [file.key]);
 
+  // Dismiss page/zoom popovers cleanly
+  useEffect(() => {
+    if (!pageMenuOpen && !zoomMenuOpen) return;
+    function onPointer(event: PointerEvent) {
+      if (!(event.target instanceof Node)) return;
+      if (pageMenuOpen && !pageMenuRef.current?.contains(event.target)) setPageMenuOpen(false);
+      if (zoomMenuOpen && !zoomMenuRef.current?.contains(event.target)) setZoomMenuOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setPageMenuOpen(false);
+        setZoomMenuOpen(false);
+        setPinNoteMode(false);
+      }
+    }
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [pageMenuOpen, zoomMenuOpen]);
+
   const count = pdf?.numPages ?? 0;
   const baseCue = (number: number) => {
     const start = systemsByPage.get(number)?.[0]?.first;
@@ -293,6 +396,31 @@ export function Score({
     if (element) nodes.current.set(number, element);
     else nodes.current.delete(number);
   }, []);
+
+  const scrollToPageElement = useCallback((targetPage: number) => {
+    if (!viewport) return;
+    const element = nodes.current.get(targetPage);
+    if (!element) return;
+    changeFollow(false);
+    const top = element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop - 6;
+    viewport.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    setPage(targetPage);
+    setPageMenuOpen(false);
+  }, [viewport, changeFollow]);
+
+  const scrollToMeasureVisual = useCallback((targetMeasure: number) => {
+    if (!viewport || !chart) return;
+    const sys = chart.systems.findLast(row => row.first <= targetMeasure);
+    if (!sys) return;
+    const element = nodes.current.get(sys.page);
+    if (!element) return;
+    const pageTop = element.getBoundingClientRect().top - viewport.getBoundingClientRect().top + viewport.scrollTop;
+    const band = staffAt(sys, part);
+    const anchor = band ? (band[0] + band[1]) / 2 : sys.y[0];
+    const targetTop = pageTop + anchor * element.offsetHeight - viewport.clientHeight * 0.35;
+    viewport.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    setPage(sys.page);
+  }, [viewport, chart, part]);
 
   const scrollToActive = useCallback((instant: boolean) => {
     if (!viewport || !count) return;
@@ -352,7 +480,6 @@ export function Score({
     return () => { cancelAnimationFrame(rafId); window.clearTimeout(done); observer?.disconnect(); };
   }, [pdf, count, viewport]);
 
-  // Re-center active measure cleanly when viewport dimensions change (e.g. mobile landscape rotation)
   useEffect(() => {
     if (!viewport || !count) return;
     let lastWidth = viewport.clientWidth;
@@ -430,12 +557,16 @@ export function Score({
     setPage(closest);
   }
 
+  // Single-click: select measure; seek ONLY if currently paused
   const handleMeasureClick = useCallback((number: number) => {
-    seekMeasureRef.current(number);
     setSelectedMeasure(number);
+    setPinNoteMode(false);
+    if (!isMovingRef.current) {
+      seekPlayheadRef.current(number);
+    }
   }, []);
 
-  const handleNoteDoubleClick = useCallback((pageNum: number, x: number, y: number) => {
+  const toggleNoteSpot = useCallback((pageNum: number, x: number, y: number) => {
     setNoteSpots(prev => {
       const existing = prev.find(s => s.page === pageNum && Math.hypot(s.x - x, s.y - y) < 0.025);
       const next = existing
@@ -446,6 +577,23 @@ export function Score({
     });
   }, [songId]);
 
+  const handlePinNoteAt = useCallback((pageNum: number, x: number, y: number) => {
+    toggleNoteSpot(pageNum, x, y);
+    setPinNoteMode(false);
+  }, [toggleNoteSpot]);
+
+  // Double-click: mid-play seeks track to that measure cleanly; paused on selected measure toggles single-note spotlight
+  const handleMeasureDoubleClick = useCallback((number: number, pageNum: number, x: number, y: number) => {
+    if (number > 0) {
+      if (isMovingRef.current || selectedMeasureRef.current !== number) {
+        seekPlayheadRef.current(number);
+        setSelectedMeasure(number);
+        return;
+      }
+    }
+    toggleNoteSpot(pageNum, x, y);
+  }, [toggleNoteSpot]);
+
   const removeSpot = useCallback((id: string) => {
     setNoteSpots(prev => {
       const next = prev.filter(s => s.id !== id);
@@ -454,30 +602,174 @@ export function Score({
     });
   }, [songId]);
 
+  const pageOptions = useMemo(() => {
+    return Array.from({ length: count }, (_, idx) => {
+      const num = idx + 1;
+      const firstMeasure = systemsByPage.get(num)?.[0]?.first;
+      const sec = firstMeasure && chart ? sectionAt(chart, firstMeasure)?.[1] : undefined;
+      return { page: num, section: sec };
+    });
+  }, [count, systemsByPage, chart]);
+
   const selectedFlag = selectedMeasure ? flaggedMeasures.get(selectedMeasure) : undefined;
+  const selectedMdMark = selectedMeasure ? mdMarksByMeasure.get(selectedMeasure) : undefined;
 
   return (
     <section className="vu-score" aria-label="Sheet music">
-      {count > 0 && <div className="vu-corner-page" aria-label="Current page">{page} / {count}</div>}
-      <div className="vu-corner-zoom" aria-label="Zoom">
-        <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
-          <Minus size={15} />
-        </button>
-        <button type="button" aria-label="Zoom in" onClick={() => setZoom(v => Math.min(200, v + 15))} disabled={zoom >= 200}>
-          <Plus size={15} />
-        </button>
+      {count > 0 && (
+        <div
+          className="vu-corner-page-wrap"
+          ref={pageMenuRef}
+          onMouseEnter={() => setPageMenuOpen(true)}
+          onMouseLeave={() => setPageMenuOpen(false)}
+        >
+          <button
+            type="button"
+            className="vu-corner-page"
+            aria-label="Select page"
+            aria-expanded={pageMenuOpen}
+            aria-haspopup="menu"
+            onClick={() => setPageMenuOpen(open => !open)}
+          >
+            <span>{page} / {count}</span>
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+          {pageMenuOpen && (
+            <div className="vu-corner-menu" role="menu" aria-label="Jump to page">
+              {pageOptions.map(opt => (
+                <button
+                  key={opt.page}
+                  type="button"
+                  role="menuitem"
+                  aria-current={opt.page === page ? 'page' : undefined}
+                  onClick={() => scrollToPageElement(opt.page)}
+                >
+                  <strong>Page {opt.page}</strong>
+                  {opt.section && <span>{opt.section}</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div
+        className="vu-corner-zoom-wrap"
+        ref={zoomMenuRef}
+        onMouseEnter={() => setZoomMenuOpen(true)}
+        onMouseLeave={() => setZoomMenuOpen(false)}
+      >
+        <div className="vu-corner-zoom" aria-label="Zoom">
+          <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
+            <Minus size={14} />
+          </button>
+          <button
+            type="button"
+            className="vu-zoom-percent-btn"
+            aria-label="Choose zoom percentage"
+            aria-expanded={zoomMenuOpen}
+            onClick={() => setZoomMenuOpen(open => !open)}
+          >
+            {zoom}%
+          </button>
+          <button type="button" aria-label="Zoom in" onClick={() => setZoom(v => Math.min(200, v + 15))} disabled={zoom >= 200}>
+            <Plus size={14} />
+          </button>
+        </div>
+        {zoomMenuOpen && (
+          <div className="vu-corner-menu is-right" role="menu" aria-label="Zoom presets">
+            {ZOOM_PRESETS.map(preset => (
+              <button
+                key={preset}
+                type="button"
+                role="menuitem"
+                aria-current={preset === zoom ? 'true' : undefined}
+                onClick={() => { setZoom(preset); setZoomMenuOpen(false); }}
+              >
+                {preset === 100 ? '100% (Fit)' : `${preset}%`}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {!follow && (
+      {totalMeasures > 0 && (
+        <div className="vu-corner-measure-wrap">
+          {!editingMeasure ? (
+            <button
+              type="button"
+              className="vu-corner-measure"
+              title="Click to jump or edit measure"
+              aria-label={`Measure ${measure} of ${totalMeasures}. Click to edit.`}
+              onClick={() => { setMeasureInput(String(measure)); setEditingMeasure(true); }}
+            >
+              <strong>m. {measure}</strong>
+              <span>/ {totalMeasures}</span>
+            </button>
+          ) : (
+            <form
+              className="vu-corner-measure-edit"
+              onSubmit={event => {
+                event.preventDefault();
+                const parsed = Number(measureInput);
+                if (Number.isInteger(parsed) && parsed >= 1 && parsed <= totalMeasures) {
+                  setSelectedMeasure(parsed);
+                  if (!isMoving) seekPlayhead(parsed);
+                  else {
+                    changeFollow(false);
+                    scrollToMeasureVisual(parsed);
+                  }
+                }
+                setEditingMeasure(false);
+              }}
+            >
+              <span>m.</span>
+              <input
+                type="number"
+                min={1}
+                max={totalMeasures}
+                autoFocus
+                aria-label="Measure number"
+                value={measureInput}
+                onChange={event => setMeasureInput(event.target.value)}
+              />
+              {directorMode && onNudgeMeasureTime && measure > 1 && (
+                <div className="vu-measure-nudge" title="Shift active measure cue timing">
+                  <button type="button" onClick={() => onNudgeMeasureTime(measure, -0.15)}>-0.15s</button>
+                  <button type="button" onClick={() => onNudgeMeasureTime(measure, 0.15)}>+0.15s</button>
+                </div>
+              )}
+              <button type="submit" className="vu-measure-go">Go</button>
+              <button type="button" className="vu-measure-cancel" aria-label="Close" onClick={() => setEditingMeasure(false)}>×</button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {!follow && selectedMeasure === undefined && (
         <button type="button" className="vu-resume-follow" onClick={() => { changeFollow(true); scrollToActive(false); }}>
           <LocateFixed size={14} /> Follow music
         </button>
       )}
 
       {selectedMeasure !== undefined && (
-        <MeasurePill key={selectedMeasure} measure={selectedMeasure} flag={selectedFlag}
-          onToggleBookmark={toggleMeasureBookmark} onRemoveBookmark={removeMeasureBookmark}
-          onLoop={loopMeasure} onClose={() => setSelectedMeasure(undefined)} />
+        <MeasurePill
+          key={selectedMeasure}
+          measure={selectedMeasure}
+          flag={selectedFlag}
+          mdMark={selectedMdMark}
+          isMoving={isMoving}
+          directorMode={directorMode}
+          pinningNote={pinNoteMode}
+          onStartPinNote={() => setPinNoteMode(p => !p)}
+          onJumpMeasure={m => { seekPlayhead(m); changeFollow(true); }}
+          onToggleBookmark={toggleMeasureBookmark}
+          onRemoveBookmark={removeMeasureBookmark}
+          onSetMdMark={onSetMdMark}
+          onRemoveMdMark={onRemoveMdMark}
+          onLoop={loopMeasure}
+          onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
+        />
       )}
 
       <div className="vu-score-viewport" ref={setViewport} onScroll={onScroll}
@@ -495,9 +787,13 @@ export function Score({
               selectedMeasure={selectedMeasure}
               loopMeasures={loopMeasures}
               flaggedMeasures={flaggedMeasures}
+              mdMarksByMeasure={mdMarksByMeasure}
+              showMdMarks={showMdMarks}
+              pinNoteMode={pinNoteMode}
               noteSpots={noteSpots.filter(s => s.page === pageNum)}
               onMeasureClick={handleMeasureClick}
-              onNoteDoubleClick={handleNoteDoubleClick}
+              onMeasureDoubleClick={handleMeasureDoubleClick}
+              onPinNoteAt={handlePinNoteAt}
               onSpotClick={removeSpot} />;
           })}
         </div>}

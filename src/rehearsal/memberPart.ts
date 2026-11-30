@@ -1,7 +1,7 @@
 import memberDetails from '../data/memberDetails.json';
 import memberGroups from '../data/memberGroups.json';
 
-type MemberDetail = { label?: string };
+type MemberDetail = { label?: string; officer?: string };
 const details = memberDetails as Record<string, MemberDetail>;
 
 const groupToPart: Record<string, string> = {
@@ -11,6 +11,16 @@ const groupToPart: Record<string, string> = {
   Tenors: 'Tenor',
   'Baritone/Basses': 'Bass',
 };
+
+export function officerTitleForMember(name?: string): string | undefined {
+  if (!name) return undefined;
+  return details[name]?.officer;
+}
+
+export function isMusicDirectorRole(name?: string): boolean {
+  const title = officerTitleForMember(name);
+  return Boolean(title && /music director/i.test(title));
+}
 
 export function defaultPartForMember(name?: string): string | undefined {
   if (!name) return undefined;

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowRight, Bookmark, CalendarDays, CalendarPlus, ChevronDown, Clock, Download,
+  ArrowRight, Bookmark, CalendarDays, ChevronDown, Clock,
   ExternalLink, FolderOpen, LayoutGrid, LockKeyhole, LogOut, MapPin, Mic2,
   Music2, Play, RefreshCw, Repeat2, ShieldCheck, Star, UserCheck, Vote,
 } from 'lucide-react';
@@ -9,11 +9,7 @@ import { Seo } from '../components/Seo';
 import showcase from '../data/currentShowcase.json';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
 import { defaultPartForMember } from '../rehearsal/memberPart';
-import {
-  downloadRehearsalIcs, nextTargetRehearsal, normalizeBookmarks,
-  parseRehearsalTargets, rehearsalGoogleCalendarUrl, targetPracticeUrl,
-} from '../rehearsal/targets';
-import { getGoogleCalendarUrl, parseEventDate } from '../utils/eventDate';
+import { nextTargetRehearsal, normalizeBookmarks, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
 import {
   HubError, endSession, httpsLink, passwordSignIn, readHub, readPracticeData,
   readRehearsals, readRoster, resetPassword, setMemberView, writeHub,
@@ -125,14 +121,6 @@ function SignIn({ submit, busy, forRehearsal }: {
 
 function GuestSchedulePreview() {
   const upcomingShow = Date.now() < Date.parse(showcase.endDate);
-  const showCalendarUrl = upcomingShow
-    ? getGoogleCalendarUrl({
-      title: showcase.title,
-      start: parseEventDate(showcase.date, showcase.display_time),
-      description: showcase.description,
-      location: `${showcase.location} ${showcase.address}`,
-    })
-    : '';
 
   return (
     <div className="vu-hub-guest-side">
@@ -151,7 +139,7 @@ function GuestSchedulePreview() {
             <span>7–9 PM · Ferguson 123</span>
           </div>
         </div>
-        <p className="vu-hub-note vu-hub-top-gap">Sign in to see measure targets, direct track links, dress rehearsals, and calendar exports.</p>
+        <p className="vu-hub-note vu-hub-top-gap">Sign in to see measure targets, direct track links, and dress rehearsals.</p>
       </section>
 
       <section className="vu-hub-event" aria-labelledby="vu-hub-event-heading">
@@ -169,11 +157,6 @@ function GuestSchedulePreview() {
           <Link className="vu-hub-secondary" to={upcomingShow ? showcase.path : '/events'}>
             {upcomingShow ? 'Show details' : 'View events'}
           </Link>
-          {upcomingShow && (
-            <a className="vu-hub-secondary" href={showCalendarUrl} target="_blank" rel="noreferrer">
-              <CalendarPlus size={15} aria-hidden="true" /> Add to calendar
-            </a>
-          )}
         </div>
       </section>
     </div>
@@ -219,15 +202,6 @@ function Overview({
     if (!nextRehearsal?.targets) return '';
     return nextRehearsal.targets.trim();
   }, [nextRehearsal?.targets]);
-
-  const showCalendarUrl = upcomingShow
-    ? getGoogleCalendarUrl({
-      title: showcase.title,
-      start: parseEventDate(showcase.date, showcase.display_time),
-      description: showcase.description,
-      location: `${showcase.location} ${showcase.address}`,
-    })
-    : '';
 
   if (!hub) {
     return (
@@ -319,15 +293,6 @@ function Overview({
               {remainingTargetLines && (
                 <p className="vu-hub-targets-preview">{remainingTargetLines}</p>
               )}
-
-              <div className="vu-hub-card-actions">
-                <a className="vu-hub-secondary" href={rehearsalGoogleCalendarUrl(nextRehearsal)} target="_blank" rel="noreferrer">
-                  <CalendarPlus size={15} aria-hidden="true" /> Google Calendar
-                </a>
-                <button type="button" className="vu-hub-secondary" onClick={() => downloadRehearsalIcs(nextRehearsal)}>
-                  <Download size={15} aria-hidden="true" /> Save .ics
-                </button>
-              </div>
             </div>
           ) : (
             <div className="vu-hub-rehearsal-fallback">
@@ -344,7 +309,7 @@ function Overview({
           <div className="vu-hub-card-head">
             <div>
               <span className="vu-hub-eyebrow">Rehearsal Room</span>
-              <h2 id="vu-practice-heading">Your music</h2>
+              <h2 id="vu-practice-heading">Practice music</h2>
             </div>
             <Link to="/rehearsal" className="vu-hub-inline-link">
               All songs <ArrowRight size={14} aria-hidden="true" />
@@ -396,11 +361,6 @@ function Overview({
             <Link className="vu-hub-secondary" to={upcomingShow ? showcase.path : '/events'}>
               {upcomingShow ? 'Show details' : 'View events'}
             </Link>
-            {upcomingShow && (
-              <a className="vu-hub-secondary" href={showCalendarUrl} target="_blank" rel="noreferrer">
-                <CalendarPlus size={15} aria-hidden="true" /> Add to calendar
-              </a>
-            )}
           </div>
         </section>
 

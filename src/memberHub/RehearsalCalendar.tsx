@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, MapPin, Sparkles } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { getGoogleCalendarUrl, parseEventDate } from '../utils/eventDate';
 import type { Rehearsal } from './api';
 
 const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -161,19 +160,6 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
                 </p>
                 <div className="vu-hub-actions vu-cal-detail-actions">
                   <Link className="vu-hub-button" to={showInMonth.path}>Show details</Link>
-                  <a
-                    className="vu-hub-secondary"
-                    href={getGoogleCalendarUrl({
-                      title: showInMonth.title,
-                      start: parseEventDate(showInMonth.date, showInMonth.display_time),
-                      description: showInMonth.description,
-                      location: `${showInMonth.location} ${showInMonth.address}`,
-                    })}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <CalendarPlus size={14} aria-hidden="true" /> Google Calendar
-                  </a>
                 </div>
               </div>
             )}

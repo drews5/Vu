@@ -37,10 +37,47 @@ const catalogCharts: Record<string, string> = {
 };
 
 
+export function formatChartSections(sections: [number, string][]): [number, string][] {
+  const counts = new Map<string, number>();
+  for (const [, rawName] of sections) {
+    const clean = rawName.trim();
+    if (!/\s+\d+$/.test(clean)) {
+      const key = clean.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  const seen = new Map<string, number>();
+  return sections.map(([start, rawName]) => {
+    const clean = rawName.trim();
+    const key = clean.toLowerCase();
+    if (!/\s+\d+$/.test(clean) && (counts.get(key) ?? 0) > 1) {
+      const next = (seen.get(key) ?? 0) + 1;
+      seen.set(key, next);
+      return [start, `${clean} ${next}`];
+    }
+    return [start, clean];
+  });
+}
+
+export function withCueOverrides(times: number[], overrides?: Record<number, number>): number[] {
+  if (!overrides || !Object.keys(overrides).length) return times;
+  const next = [...times];
+  for (const [key, val] of Object.entries(overrides)) {
+    const m = Number(key);
+    if (!Number.isInteger(m) || m < 2 || m >= next.length || typeof val !== 'number' || !Number.isFinite(val)) continue;
+    const min = next[m - 2] + 0.25;
+    const max = m < next.length - 1 ? next[m] - 0.25 : Infinity;
+    if (max > min) next[m - 1] = Math.min(max, Math.max(min, val));
+  }
+  return next;
+}
+
 export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number): Promise<Chart | undefined> {
   const name = song.id === 'all-for-us-alumni' ? 'all-for-us' : catalogCharts[song.id];
   const builtin = name ? await files['./data/' + name + '.json']?.() : undefined;
-  if (builtin && score?.name === builtin.default.file) return builtin.default;
+  if (builtin && score?.name === builtin.default.file) {
+    return { ...builtin.default, sections: formatChartSections(builtin.default.sections) };
+  }
   const source = song.files.find(file => file.kind === 'source');
   const audio = song.files.find(file => file.kind === 'audio' && file.label === 'Full mix') ??
     song.files.find(file => file.kind === 'audio' && file.tempo === 1 && !file.variant);
@@ -57,9 +94,12 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
       score?.name ?? source.name,
     ).catch(() => undefined);
   }
-  if (!score || (!audioDuration && !sourceChart)) return sourceChart;
+  if (!score || (!audioDuration && !sourceChart)) {
+    return sourceChart ? { ...sourceChart, sections: formatChartSections(sourceChart.sections) } : undefined;
+  }
   const { analyzePdf } = await import('./pdfChart');
-  return analyzePdf(score, audioDuration, sourceChart).catch(() => sourceChart);
+  const finalChart = await analyzePdf(score, audioDuration, sourceChart).catch(() => sourceChart);
+  return finalChart ? { ...finalChart, sections: formatChartSections(finalChart.sections) } : undefined;
 }
 
 export function measureAt(times: number[], seconds: number) {

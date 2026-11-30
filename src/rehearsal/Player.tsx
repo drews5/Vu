@@ -1,15 +1,22 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines, Bookmark, ChevronDown, Download, Expand, FileText,
-  Layers, Pause, Play, Repeat2, RotateCcw, RotateCw, Shrink, SlidersHorizontal, X,
+  AudioLines, Bookmark, ChevronDown, ChevronsDown, Download, Expand, FileText,
+  Layers, MessageSquareQuote, Pause, Play, Radio, Repeat2, RotateCcw, RotateCw,
+  Shrink, SlidersHorizontal, Volume2, X,
 } from 'lucide-react';
-import { chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, type Chart } from './chart';
+import { chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart } from './chart';
 import { PracticeGuide } from './PracticeGuide';
 import { buildSongLyrics } from './lyrics';
 import { playMetronomeClick } from './pitch';
+import {
+  normalizeMdSongData, readLocalMdData, saveLocalMdData,
+  type DynamicKind, type LiveCallout, type LiveMdPacket, type MdRecapEntry, type SongMdData,
+} from './director';
+import { DirectorPanel } from './DirectorPanel';
 import { fileUrl, formatTime, partNames, readSetting, saveSetting, sortTracks, type MusicFile, type Song } from './catalog';
 import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
+import { loadSupabase } from '../utils/loadSupabase';
 
 const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
@@ -20,13 +27,26 @@ const cap = (value: number, duration: number) => Math.min(Math.max(0, value), du
 
 type AudioFocusMode = 'part' | 'blend' | 'full';
 
+export type MemberDirectorInfo = {
+  id: string;
+  name: string;
+  roleTitle?: string;
+  directorCapable: boolean;
+  defaultDirectorOn: boolean;
+  token?: string;
+};
+
 export function Player({
-  song, preferredPart, hasChosenPart, rememberPart, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
+  song, preferredPart, hasChosenPart, rememberPart, memberInfo,
+  onSelectSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
 }: {
   song: Song;
   preferredPart: string;
   hasChosenPart: boolean;
   rememberPart: (part: string) => void;
+  memberInfo?: MemberDirectorInfo;
+  onSelectSong?: (songId: string) => void;
+  onPostRecapToSchedule?: (text: string) => Promise<boolean>;
   fullscreen: boolean;
   toggleFullscreen: () => void;
   initialTarget?: { nonce: number; startMeasure?: number; endMeasure?: number; autoLoop?: boolean };
@@ -68,6 +88,7 @@ export function Player({
   const [score, setScore] = useState(scores[0]);
   const [rate, setRate] = useState(() => readSettingAccount('speed', 1));
   const [playing, setPlaying] = useState(false);
+  const [autoScrolling, setAutoScrolling] = useState(false);
   const [loading, setLoading] = useState(false);
   const [time, setTime] = useState(() => Math.max(0, readSettingAccount('time:' + song.id, 0)));
   const [duration, setDuration] = useState(0);
@@ -81,12 +102,32 @@ export function Player({
     normalizeBookmarks(readSettingAccount('bookmarks:' + song.id, [])),
   );
 
-  // Collapsible popovers: part picker opens once for first-time visitors without a saved part, then collapses
+  // MD / Director state (synced cleanly per song)
+  const [directorMode, setDirectorMode] = useState(() =>
+    readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)),
+  );
+  const [directorOpen, setDirectorOpen] = useState(false);
+  const [mdNotesOpen, setMdNotesOpen] = useState(false);
+  const [showMdMarks, setShowMdMarks] = useState(() => readSetting('show-md-marks', true));
+  const [mdData, setMdData] = useState<SongMdData>(() => {
+    const local = readLocalMdData(song.id);
+    const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
+    return remote.updatedAt >= local.updatedAt ? remote : local;
+  });
+
+  // Live MD Broadcast / Member Sync state
+  const [broadcasting, setBroadcasting] = useState(false);
+  const [syncWithMd, setSyncWithMd] = useState(() => readSetting('sync-with-md', false));
+  const [liveLeader, setLiveLeader] = useState<{ name: string; role: string; songId?: string; measure?: number } | null>(null);
+  const [listenerCount, setListenerCount] = useState(0);
+  const [activeCallout, setActiveCallout] = useState<LiveCallout | null>(null);
+
+  // Collapsible popovers
   const [partOpen, setPartOpen] = useState(!hasChosenPart);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [extras, setExtras] = useState(false);
 
-  const [chart, setChart] = useState<Chart>();
+  const [rawChart, setRawChart] = useState<Chart>();
   const [view, setView] = useState<'sheet' | 'lyrics'>('sheet');
   const [preferPdfOverSvg, setPreferPdfOverSvg] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -104,6 +145,8 @@ export function Player({
   const partMenu = useRef<HTMLDivElement>(null);
   const filesMenu = useRef<HTMLDivElement>(null);
   const settingsMenu = useRef<HTMLDivElement>(null);
+  const directorMenu = useRef<HTMLDivElement>(null);
+  const mdNotesMenu = useRef<HTMLDivElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const mixAudio = useRef<HTMLAudioElement>(null);
   const resume = useRef(time);
@@ -111,6 +154,14 @@ export function Player({
   const resumePlaying = useRef(false);
   const currentTrack = useRef(track);
   const lastBeatKey = useRef('');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const realtimeChannel = useRef<any>(null);
+  const applyingRemoteSync = useRef(false);
+
+  const chart = useMemo(
+    () => (rawChart ? { ...rawChart, times: withCueOverrides(rawChart.times, mdData.cueOverrides) } : undefined),
+    [rawChart, mdData.cueOverrides],
+  );
 
   const trackTiming = useCallback((file: MusicFile) => chart?.tracks[file.name] ?? [file.tempo, 0], [chart]);
   const [trackTempo] = trackTiming(track);
@@ -124,8 +175,10 @@ export function Player({
   }, [track, trackTiming]);
 
   const scoreTime = toScore(time);
+  const isMoving = playing || autoScrolling;
   const totalMeasures = chart ? chart.times.length - 1 : 0;
   const measure = chart ? measureAt(chart.times, scoreTime + 0.008) : 1;
+  const currentBpm = chart ? tempoAt(chart, measure) : 120;
   const activeSectionEntry = chart && sectionAt(chart, measure);
   const section = activeSectionEntry?.[1];
 
@@ -149,15 +202,19 @@ export function Player({
   }, [chart, loop.a, loop.b]);
 
   useEffect(() => {
-    setChart(undefined);
+    setRawChart(undefined);
     setView('sheet');
     setPreferPdfOverSvg(false);
     setFollow(true);
-  }, [song.id, score?.key]);
+    setAutoScrolling(false);
+    const local = readLocalMdData(song.id);
+    const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
+    setMdData(remote.updatedAt >= local.updatedAt ? remote : local);
+  }, [song.id, score?.key, readSettingAccount]);
 
   useEffect(() => {
     let active = true;
-    loadChart(song, score, referenceDuration).then(value => { if (active) setChart(value); }).catch(() => {});
+    loadChart(song, score, referenceDuration).then(value => { if (active) setRawChart(value); }).catch(() => {});
     return () => { active = false; };
   }, [song, score, referenceDuration]);
 
@@ -181,24 +238,24 @@ export function Player({
       loopRef.current = { a, b, enabled: true };
       setLoop(loopRef.current);
       resume.current = a;
+      const target = cap(toTrack(a), duration || Infinity);
       if (audio.current && Number.isFinite(audio.current.duration)) {
-        const target = cap(toTrack(a), audio.current.duration);
-        audio.current.currentTime = target;
-        setTime(target);
-        lastPosition.current = a;
+        audio.current.currentTime = cap(target, audio.current.duration);
       }
+      setTime(target);
+      lastPosition.current = a;
     } else if (initialTarget.startMeasure && initialTarget.startMeasure >= 1 && initialTarget.startMeasure <= count) {
       const startTime = chart.times[start - 1];
       resume.current = startTime;
+      const target = cap(toTrack(startTime), duration || Infinity);
       if (audio.current && Number.isFinite(audio.current.duration)) {
-        const target = cap(toTrack(startTime), audio.current.duration);
-        audio.current.currentTime = target;
-        setTime(target);
-        lastPosition.current = startTime;
+        audio.current.currentTime = cap(target, audio.current.duration);
       }
+      setTime(target);
+      lastPosition.current = startTime;
     }
     onConsumedTarget?.();
-  }, [chart, initialTarget, onConsumedTarget, toTrack]);
+  }, [chart, initialTarget, onConsumedTarget, toTrack, duration]);
 
   useEffect(() => () => {
     window.clearInterval(timer.current);
@@ -207,18 +264,22 @@ export function Player({
 
   // Outside click / Esc closes popovers
   useEffect(() => {
-    if (!extras && !partOpen && !settingsOpen) return;
+    if (!extras && !partOpen && !settingsOpen && !directorOpen && !mdNotesOpen) return;
     function outside(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       if (extras && !filesMenu.current?.contains(event.target)) setExtras(false);
       if (partOpen && !partMenu.current?.contains(event.target)) setPartOpen(false);
       if (settingsOpen && !settingsMenu.current?.contains(event.target)) setSettingsOpen(false);
+      if (directorOpen && !directorMenu.current?.contains(event.target)) setDirectorOpen(false);
+      if (mdNotesOpen && !mdNotesMenu.current?.contains(event.target)) setMdNotesOpen(false);
     }
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setExtras(false);
         setPartOpen(false);
         setSettingsOpen(false);
+        setDirectorOpen(false);
+        setMdNotesOpen(false);
       }
     }
     document.addEventListener('pointerdown', outside);
@@ -227,7 +288,7 @@ export function Player({
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', onKey);
     };
-  }, [extras, partOpen, settingsOpen]);
+  }, [extras, partOpen, settingsOpen, directorOpen, mdNotesOpen]);
 
   useEffect(() => {
     if (audio.current) {
@@ -286,9 +347,12 @@ export function Player({
 
   function seek(value: number) {
     const player = audio.current;
-    if (!player || !Number.isFinite(player.duration)) return;
-    const next = cap(value, player.duration);
-    player.currentTime = next;
+    const maxLen = player && Number.isFinite(player.duration) ? player.duration : duration || Infinity;
+    const next = cap(value, maxLen);
+    if (player && Number.isFinite(player.duration)) {
+      player.currentTime = next;
+    }
+    resume.current = toScore(next);
     lastBeatKey.current = '';
     updateTime(next);
     if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1) {
@@ -298,6 +362,7 @@ export function Player({
 
   function play() {
     setError('');
+    setAutoScrolling(false);
     setFollow(true);
     if (metronomeOn) getSound();
     audio.current?.play().then(() => {
@@ -325,7 +390,7 @@ export function Player({
     setCountdown(undefined);
   }
 
-  function startCount(from: number) {
+  function startCount(from: number, mode: 'audio' | 'autoscroll' = 'audio') {
     const context = getSound();
     const countTempo = chart ? tempoAt(chart, measureAt(chart.times, from + 0.008)) : 120;
     const interval = 60000 / (countTempo * rate * trackTempo);
@@ -348,12 +413,33 @@ export function Player({
     timer.current = window.setInterval(() => {
       beats--;
       if (beats) setCountdown(beats);
-      else { stopCount(); play(); }
+      else {
+        stopCount();
+        if (mode === 'autoscroll') setAutoScrolling(true);
+        else play();
+      }
     }, interval);
+  }
+
+  function prepareCountInStart(rawFrom: number): number {
+    let from = rawFrom;
+    if (chart) {
+      const m = measureAt(chart.times, from + 0.008);
+      from = chart.times[m - 1] ?? 0;
+    }
+    if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
+      from = loop.a;
+    }
+    seek(toTrack(from));
+    return from;
   }
 
   function togglePlay() {
     if (countdown !== undefined) { stopCount(); return; }
+    if (autoScrolling) {
+      setAutoScrolling(false);
+      return;
+    }
     if (audio.current?.paused) {
       let from = scoreTime;
       if (audio.current.ended) { from = 0; seek(0); }
@@ -361,13 +447,145 @@ export function Player({
         from = loop.a;
         seek(toTrack(from));
       }
-      if (countIn) startCount(from);
-      else play();
+      if (countIn) {
+        const startAt = prepareCountInStart(from);
+        startCount(startAt, 'audio');
+      } else {
+        play();
+      }
     } else {
       audio.current?.pause();
       mixAudio.current?.pause();
     }
   }
+
+  function toggleAutoScroll() {
+    if (countdown !== undefined) { stopCount(); return; }
+    if (autoScrolling) {
+      setAutoScrolling(false);
+      return;
+    }
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setPlaying(false);
+    setFollow(true);
+    let from = scoreTime;
+    if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
+      from = loop.a;
+      seek(toTrack(from));
+    }
+    if (countIn) {
+      const startAt = prepareCountInStart(from);
+      startCount(startAt, 'autoscroll');
+    } else {
+      setAutoScrolling(true);
+    }
+  }
+
+  // Trigger beat-locked metronome tick cleanly from scoreTime
+  const fireBeatMetronome = useCallback((currentScoreTime: number) => {
+    if (!metronomeOn || !chart) return;
+    const m = measureAt(chart.times, currentScoreTime + 0.008);
+    const start = chart.times[m - 1] ?? 0;
+    const end = chart.times[m] ?? start + 2;
+    const len = Math.max(0.15, end - start);
+    const bpm = tempoAt(chart, m);
+    const beats = Math.max(1, Math.min(8, Math.round(len * bpm / 60)));
+    const beat = Math.min(beats - 1, Math.max(0, Math.floor(((currentScoreTime - start) / len) * beats)));
+    const beatKey = `${m}:${beat}`;
+    if (lastBeatKey.current !== beatKey) {
+      lastBeatKey.current = beatKey;
+      const context = getSound();
+      if (context) playMetronomeClick(context, beat === 0);
+    }
+  }, [metronomeOn, chart]);
+
+  // Tempo-accurate Auto-Scroll without playing track
+  useEffect(() => {
+    if (!autoScrolling) return;
+    setFollow(true);
+    let currentScore = lastPosition.current;
+    const totalScoreEnd = chart?.times.at(-1) ?? (duration > 0 ? toScore(duration) : 180);
+    let lastTs: number | undefined;
+    let frame = 0;
+
+    const step = (now: number) => {
+      const dt = lastTs === undefined ? 0 : Math.min(0.08, (now - lastTs) / 1000);
+      lastTs = now;
+      currentScore += dt * rate;
+      const { a, b, enabled } = loopRef.current;
+      if (enabled && a !== null && b !== null && currentScore >= b) {
+        currentScore = a;
+        lastBeatKey.current = '';
+      }
+      if (currentScore >= totalScoreEnd) {
+        currentScore = totalScoreEnd;
+        const endTrack = toTrack(currentScore);
+        setTime(endTrack);
+        lastPosition.current = currentScore;
+        setAutoScrolling(false);
+        return;
+      }
+      const nextTrack = toTrack(currentScore);
+      if (audio.current && Number.isFinite(audio.current.duration)) {
+        audio.current.currentTime = cap(nextTrack, audio.current.duration);
+      }
+      setTime(nextTrack);
+      lastPosition.current = currentScore;
+      fireBeatMetronome(currentScore);
+      frame = requestAnimationFrame(step);
+    };
+
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [autoScrolling, chart, duration, rate, toScore, toTrack, fireBeatMetronome]);
+
+  // Independent Metronome when paused (clicks regardless of whether track is playing or not!)
+  useEffect(() => {
+    if (!metronomeOn || playing || autoScrolling || countdown !== undefined) return;
+    const context = getSound();
+    const start = chart ? chart.times[measure - 1] ?? 0 : 0;
+    const end = chart ? chart.times[measure] ?? start + 2 : 2;
+    const len = Math.max(0.15, end - start);
+    const beatsPerBar = chart ? Math.max(1, Math.min(8, Math.round(len * currentBpm / 60))) : 4;
+    let beatIdx = 0;
+    if (context) playMetronomeClick(context, true);
+    const intervalMs = Math.max(200, Math.round(60000 / (currentBpm * rate)));
+    const timerId = window.setInterval(() => {
+      beatIdx = (beatIdx + 1) % beatsPerBar;
+      const ctx = getSound();
+      if (ctx) playMetronomeClick(ctx, beatIdx === 0);
+    }, intervalMs);
+    return () => window.clearInterval(timerId);
+  }, [metronomeOn, playing, autoScrolling, countdown, chart, measure, currentBpm, rate]);
+
+  // Audio playback RAF loop (blend sync, loop wrapping, and metronome click)
+  useEffect(() => {
+    if (!playing) return;
+    const needsRaf = loop.enabled || effectiveAudioMode === 'blend' || (metronomeOn && Boolean(chart));
+    if (!needsRaf) return;
+    let frame: number;
+    const watch = () => {
+      checkLoop();
+      const primary = audio.current;
+      if (primary && currentTrack.current.key === track.key) {
+        const currentScoreTime = toScore(primary.currentTime);
+        if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
+          const targetMix = cap(toTrack(currentScoreTime, fullMixTrack), mixAudio.current.duration);
+          if (Math.abs(mixAudio.current.currentTime - targetMix) > 0.065) {
+            mixAudio.current.currentTime = targetMix;
+          }
+          if (mixAudio.current.paused && !primary.paused && mixAudio.current.readyState >= 2) {
+            mixAudio.current.play().catch(() => {});
+          }
+        }
+        fireBeatMetronome(currentScoreTime);
+      }
+      frame = requestAnimationFrame(watch);
+    };
+    frame = requestAnimationFrame(watch);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack, fireBeatMetronome]);
 
   function switchAudioTrack(nextTrack: MusicFile, nextMode: AudioFocusMode, collapseMenu: boolean) {
     if (collapseMenu) setPartOpen(false);
@@ -436,49 +654,6 @@ export function Player({
     updateTime(player.currentTime);
   }
 
-  useEffect(() => {
-    if (!playing) return;
-    const needsRaf = loop.enabled || effectiveAudioMode === 'blend' || (metronomeOn && Boolean(chart));
-    if (!needsRaf) return;
-    let frame: number;
-    const watch = () => {
-      checkLoop();
-      const primary = audio.current;
-      if (primary && currentTrack.current.key === track.key) {
-        const currentScoreTime = toScore(primary.currentTime);
-
-        if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
-          const targetMix = cap(toTrack(currentScoreTime, fullMixTrack), mixAudio.current.duration);
-          if (Math.abs(mixAudio.current.currentTime - targetMix) > 0.065) {
-            mixAudio.current.currentTime = targetMix;
-          }
-          if (mixAudio.current.paused && !primary.paused && mixAudio.current.readyState >= 2) {
-            mixAudio.current.play().catch(() => {});
-          }
-        }
-
-        if (metronomeOn && chart) {
-          const m = measureAt(chart.times, currentScoreTime + 0.008);
-          const start = chart.times[m - 1] ?? 0;
-          const end = chart.times[m] ?? start + 2;
-          const len = Math.max(0.15, end - start);
-          const bpm = tempoAt(chart, m);
-          const beats = Math.max(1, Math.min(8, Math.round(len * bpm / 60)));
-          const beat = Math.min(beats - 1, Math.max(0, Math.floor(((currentScoreTime - start) / len) * beats)));
-          const beatKey = `${m}:${beat}`;
-          if (lastBeatKey.current !== beatKey) {
-            lastBeatKey.current = beatKey;
-            const context = getSound();
-            if (context) playMetronomeClick(context, beat === 0);
-          }
-        }
-      }
-      frame = requestAnimationFrame(watch);
-    };
-    frame = requestAnimationFrame(watch);
-    return () => cancelAnimationFrame(frame);
-  }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack]);
-
   function seekScore(seconds: number) {
     stopCount();
     if (loop.enabled && loop.a !== null && loop.b !== null && (seconds < loop.a || seconds >= loop.b)) {
@@ -507,6 +682,280 @@ export function Player({
     const safeEnd = Math.max(safeStart, Math.min(end, totalMeasures));
     practiceRange(...getLoopRange(chart, safeStart, safeEnd));
   }
+
+  // MD Data Persistence + Broadcast
+  const updateMdData = useCallback((updater: (prev: SongMdData) => SongMdData) => {
+    setMdData(prev => {
+      const next: SongMdData = {
+        ...updater(prev),
+        updatedBy: memberInfo?.name,
+        updatedAt: Date.now(),
+      };
+      saveLocalMdData(song.id, next);
+      if (directorMode) saveSettingAccount('sync:' + song.id, next);
+      if (broadcasting && realtimeChannel.current) {
+        void realtimeChannel.current.send({
+          type: 'broadcast',
+          event: 'md-song-data',
+          payload: { songId: song.id, data: next },
+        });
+      }
+      return next;
+    });
+  }, [song.id, memberInfo?.name, directorMode, saveSettingAccount, broadcasting]);
+
+  function handleSetMdMark(targetMeasure: number, kind: DynamicKind, label: string, note?: string) {
+    updateMdData(prev => ({
+      ...prev,
+      marks: [
+        ...prev.marks.filter(m => m.measure !== targetMeasure),
+        {
+          id: `${targetMeasure}-${Date.now()}`,
+          measure: targetMeasure,
+          kind,
+          label,
+          note: note?.trim() || undefined,
+          author: memberInfo?.name,
+          updatedAt: Date.now(),
+        },
+      ].sort((a, b) => a.measure - b.measure),
+    }));
+  }
+
+  function handleRemoveMdMark(targetMeasure: number) {
+    updateMdData(prev => ({
+      ...prev,
+      marks: prev.marks.filter(m => m.measure !== targetMeasure),
+    }));
+  }
+
+  function handleNudgeMeasureTime(targetMeasure: number, deltaSeconds: number) {
+    if (!chart || targetMeasure < 2 || targetMeasure > totalMeasures) return;
+    const currentVal = chart.times[targetMeasure - 1];
+    const minVal = chart.times[targetMeasure - 2] + 0.25;
+    const maxVal = targetMeasure < totalMeasures ? chart.times[targetMeasure] - 0.25 : currentVal + 5;
+    const nextVal = Math.round(Math.min(maxVal, Math.max(minVal, currentVal + deltaSeconds)) * 100) / 100;
+    updateMdData(prev => ({
+      ...prev,
+      cueOverrides: { ...prev.cueOverrides, [targetMeasure]: nextVal },
+    }));
+  }
+
+  function handleSaveSongNote(note: string) {
+    updateMdData(prev => ({ ...prev, songNote: note }));
+  }
+
+  function handleAddRecap(text: string) {
+    const entry: MdRecapEntry = {
+      id: `${Date.now()}`,
+      text,
+      author: memberInfo?.name ?? 'Director',
+      createdAt: new Date().toISOString(),
+    };
+    updateMdData(prev => ({ ...prev, recaps: [entry, ...prev.recaps].slice(0, 12) }));
+  }
+
+  function handleRemoveRecap(id: string) {
+    updateMdData(prev => ({ ...prev, recaps: prev.recaps.filter(r => r.id !== id) }));
+  }
+
+  function handleSendCallout(text: string, kind?: DynamicKind, stampToMeasure?: boolean) {
+    if (stampToMeasure && kind && kind !== 'note') {
+      const labelMap: Record<DynamicKind, string> = {
+        pp: 'pp', p: 'p', mp: 'mp', mf: 'mf', f: 'f', ff: 'ff',
+        cresc: '< cresc.', decresc: '> decresc.', fermata: 'hold',
+        breath: 'breath ,', cutoff: 'cutoff //', note: 'note',
+      };
+      handleSetMdMark(measure, kind, labelMap[kind], text);
+    } else if (stampToMeasure) {
+      handleSetMdMark(measure, 'note', text.slice(0, 22), text);
+    }
+    const callout: LiveCallout = {
+      id: `${Date.now()}`,
+      text,
+      measure,
+      kind,
+      author: memberInfo?.name ?? 'Director',
+      sentAt: Date.now(),
+    };
+    setActiveCallout(callout);
+    if (realtimeChannel.current) {
+      void realtimeChannel.current.send({
+        type: 'broadcast',
+        event: 'md-callout',
+        payload: callout,
+      });
+    }
+  }
+
+  // Clear callout banner cleanly after 6.5s
+  useEffect(() => {
+    if (!activeCallout) return;
+    const t = window.setTimeout(() => setActiveCallout(null), 6500);
+    return () => window.clearTimeout(t);
+  }, [activeCallout]);
+
+  // Supabase Realtime Live Choir Sync Channel
+  const broadcastPacket = useCallback((overrides?: Partial<LiveMdPacket>) => {
+    if (!broadcasting || !realtimeChannel.current || !memberInfo) return;
+    const packet: LiveMdPacket = {
+      songId: song.id,
+      songTitle: song.title,
+      measure,
+      scoreTime: lastPosition.current,
+      playing,
+      autoScrolling,
+      rate,
+      loop,
+      leaderName: memberInfo.name,
+      leaderRole: memberInfo.roleTitle || 'Music Director',
+      sentAt: Date.now(),
+      ...overrides,
+    };
+    void realtimeChannel.current.send({ type: 'broadcast', event: 'md-sync', payload: packet });
+  }, [broadcasting, memberInfo, song.id, song.title, measure, playing, autoScrolling, rate, loop]);
+
+  const refsForRealtime = useRef({
+    broadcasting,
+    syncWithMd,
+    songId: song.id,
+    mdData,
+    broadcastPacket,
+    onSelectSong,
+  });
+  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong };
+
+  useEffect(() => {
+    if (!memberInfo?.id) return;
+    let active = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let channelRef: any;
+    let clientRef: Awaited<ReturnType<typeof loadSupabase>> | undefined;
+
+    void loadSupabase().then(client => {
+      if (!active) return;
+      clientRef = client;
+      const channel = client.channel('vu-rehearsal-room', {
+        config: { broadcast: { self: false }, presence: { key: memberInfo.id } },
+      });
+      channelRef = channel;
+      realtimeChannel.current = channel;
+
+      const updatePresence = () => {
+        const state = channel.presenceState() as Record<string, Array<{ name?: string; role?: string; broadcasting?: boolean; songId?: string }>>;
+        let listeners = 0;
+        let leader: { name: string; role: string; songId?: string } | null = null;
+        for (const entries of Object.values(state)) {
+          for (const item of entries) {
+            if (item.broadcasting) {
+              leader = { name: item.name || 'Director', role: item.role || 'Music Director', songId: item.songId };
+            } else {
+              listeners++;
+            }
+          }
+        }
+        setListenerCount(listeners);
+        setLiveLeader(leader);
+      };
+
+      channel
+        .on('presence', { event: 'sync' }, updatePresence)
+        .on('broadcast', { event: 'md-request' }, () => {
+          const cur = refsForRealtime.current;
+          if (!cur.broadcasting) return;
+          cur.broadcastPacket();
+          void channel.send({ type: 'broadcast', event: 'md-song-data', payload: { songId: cur.songId, data: cur.mdData } });
+        })
+        .on('broadcast', { event: 'md-stop' }, () => {
+          setLiveLeader(null);
+        })
+        .on('broadcast', { event: 'md-callout' }, ({ payload }: { payload: LiveCallout }) => {
+          setActiveCallout(payload);
+        })
+        .on('broadcast', { event: 'md-song-data' }, ({ payload }: { payload: { songId: string; data: SongMdData } }) => {
+          const clean = normalizeMdSongData(payload.data);
+          saveLocalMdData(payload.songId, clean);
+          if (payload.songId === refsForRealtime.current.songId) {
+            setMdData(clean);
+          }
+        })
+        .on('broadcast', { event: 'md-sync' }, ({ payload }: { payload: LiveMdPacket }) => {
+          setLiveLeader({ name: payload.leaderName, role: payload.leaderRole, songId: payload.songId, measure: payload.measure });
+          if (!refsForRealtime.current.syncWithMd || refsForRealtime.current.broadcasting) return;
+          if (payload.songId !== refsForRealtime.current.songId) {
+            refsForRealtime.current.onSelectSong?.(payload.songId);
+            return;
+          }
+          applyingRemoteSync.current = true;
+          try {
+            if (payload.rate && payload.rate !== rate) setRate(payload.rate);
+            if (JSON.stringify(payload.loop) !== JSON.stringify(loopRef.current)) {
+              loopRef.current = payload.loop;
+              setLoop(payload.loop);
+            }
+            const lag = Math.max(0, Math.min(1.5, (Date.now() - payload.sentAt) / 1000));
+            const targetScore = payload.scoreTime + (payload.playing || payload.autoScrolling ? lag * payload.rate : 0);
+            if (Math.abs(lastPosition.current - targetScore) > 0.32) {
+              seek(toTrack(targetScore));
+            }
+            if (payload.autoScrolling && !autoScrolling) {
+              audio.current?.pause();
+              mixAudio.current?.pause();
+              setAutoScrolling(true);
+            } else if (!payload.autoScrolling && autoScrolling) {
+              setAutoScrolling(false);
+            }
+            if (payload.playing && audio.current?.paused) {
+              play();
+            } else if (!payload.playing && !audio.current?.paused) {
+              audio.current?.pause();
+              mixAudio.current?.pause();
+            }
+          } finally {
+            applyingRemoteSync.current = false;
+          }
+        })
+        .subscribe(async status => {
+          if (status === 'SUBSCRIBED') {
+            await channel.track({
+              name: memberInfo.name,
+              role: memberInfo.roleTitle || 'Member',
+              broadcasting: refsForRealtime.current.broadcasting,
+              songId: refsForRealtime.current.songId,
+            });
+            void channel.send({ type: 'broadcast', event: 'md-request', payload: { songId: refsForRealtime.current.songId } });
+          }
+        });
+    }).catch(() => {});
+
+    return () => {
+      active = false;
+      realtimeChannel.current = null;
+      if (channelRef && clientRef) void clientRef.removeChannel(channelRef);
+    };
+  }, [memberInfo?.id]);
+
+  // Update presence & push sync packet when director broadcasts state changes
+  useEffect(() => {
+    const channel = realtimeChannel.current;
+    if (!channel || !memberInfo?.id) return;
+    void channel.track({
+      name: memberInfo.name,
+      role: memberInfo.roleTitle || 'Music Director',
+      broadcasting,
+      songId: song.id,
+    }).catch(() => {});
+    if (broadcasting) {
+      broadcastPacket();
+    }
+  }, [broadcasting, song.id, measure, playing, autoScrolling, rate, loop, memberInfo, broadcastPacket]);
+
+  // Periodic heartbeat while MD is broadcasting playback / autoscroll
+  useEffect(() => {
+    if (!broadcasting) return;
+    const id = window.setInterval(() => broadcastPacket(), 1800);
+    return () => window.clearInterval(id);
+  }, [broadcasting, broadcastPacket]);
 
   function toggleMeasureBookmark(targetMeasure: number, note?: string) {
     if (!chart) return;
@@ -537,7 +986,7 @@ export function Player({
   }
 
   function addCurrentBookmark() {
-    if (!duration) return;
+    if (!duration && !chart) return;
     if (chart) {
       toggleMeasureBookmark(measure);
       return;
@@ -571,8 +1020,8 @@ export function Player({
       if (event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
           target?.closest('input, textarea, select, button, a, [contenteditable], .vu-score-viewport, dialog')) return;
       if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
-      else if (event.key === 'ArrowLeft') { event.preventDefault(); seek((audio.current?.currentTime ?? 0) - 5); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); seek((audio.current?.currentTime ?? 0) + 5); }
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); seek((audio.current?.currentTime ?? time) - 5); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); seek((audio.current?.currentTime ?? time) + 5); }
       else if (event.key === 'f' || event.key === 'F') { event.preventDefault(); toggleFullscreen(); }
     }
     window.addEventListener('keydown', keyboard);
@@ -590,6 +1039,7 @@ export function Player({
       : effectiveAudioMode === 'full'
         ? `${partTrack?.label} · Full mix`
         : partTrack?.label ?? 'Part';
+  const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
 
   return (
     <div className="vu-song">
@@ -598,7 +1048,27 @@ export function Player({
           <div className="vu-song-main-row">
             <div className="vu-song-title-group">
               <h1>{song.title}</h1>
-              <span className="vu-collection-badge">{song.collection}</span>
+              {song.collection && song.collection !== 'Fall 2026' && (
+                <span className="vu-collection-badge">{song.collection}</span>
+              )}
+              {liveLeader && !broadcasting && (
+                <button
+                  type="button"
+                  className={syncWithMd ? 'vu-sync-chip is-synced' : 'vu-sync-chip'}
+                  aria-pressed={syncWithMd}
+                  onClick={() => {
+                    const next = !syncWithMd;
+                    setSyncWithMd(next);
+                    saveSetting('sync-with-md', next);
+                    if (next && realtimeChannel.current) {
+                      void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
+                    }
+                  }}
+                >
+                  <Radio size={12} />
+                  <span>{syncWithMd ? `Synced · ${liveLeader.name.split(' ')[0]}` : `Sync w/ ${liveLeader.name.split(' ')[0]}`}</span>
+                </button>
+              )}
             </div>
 
             <div className="vu-song-actions">
@@ -610,8 +1080,8 @@ export function Player({
                   <ChevronDown size={14} />
                 </button>
                 {partOpen && (
-                  <div className="vu-popover vu-part-popover" role="dialog" aria-label="Choose your part">
-                    <p className="vu-popover-label">Your voice part</p>
+                  <div className="vu-popover vu-part-popover" role="dialog" aria-label="Choose voice part">
+                    <p className="vu-popover-label">Voice part</p>
                     <div className="vu-popover-parts">
                       {regular.map(file => (
                         <button key={file.key} type="button" className="vu-popover-part-btn"
@@ -623,8 +1093,8 @@ export function Player({
                     </div>
                     {canMixWithFull && (
                       <div className="vu-popover-section">
-                        <p className="vu-popover-label">What you hear</p>
-                        <div className="vu-mix-segmented" role="group" aria-label="Audio balance">
+                        <p className="vu-popover-label">Track</p>
+                        <div className="vu-mix-segmented" role="group" aria-label="Track balance">
                           <button type="button" aria-pressed={effectiveAudioMode === 'part'}
                             onClick={() => switchAudioTrack(partTrack, 'part', false)}>My part</button>
                           <button type="button" aria-pressed={effectiveAudioMode === 'blend'}
@@ -672,6 +1142,91 @@ export function Player({
                 </div>
               )}
 
+              {hasMdNotes && (
+                <div className="vu-files-menu" ref={mdNotesMenu}>
+                  <button type="button" className="vu-icon-btn" aria-label="MD Notes and Recaps" title="Music Director notes & recaps"
+                    aria-expanded={mdNotesOpen} onClick={() => setMdNotesOpen(o => !o)}>
+                    <MessageSquareQuote size={16} />
+                  </button>
+                  {mdNotesOpen && (
+                    <div className="vu-popover vu-mdnotes-read-popover" role="dialog" aria-label="Music Director notes">
+                      <p className="vu-popover-label">Music Director notes</p>
+                      {mdData.songNote && <p className="vu-md-read-note">{mdData.songNote}</p>}
+                      {mdData.recaps.length > 0 && (
+                        <div className="vu-md-read-recaps">
+                          {mdData.recaps.slice(0, 3).map(recap => (
+                            <div key={recap.id} className="vu-md-read-recap">
+                              <p>{recap.text}</p>
+                              <small>{recap.author} · {new Date(recap.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {mdData.marks.length > 0 && (
+                        <div className="vu-md-read-marks">
+                          {mdData.marks.map(m => (
+                            <button key={m.measure} type="button" onClick={() => { seekMeasure(m.measure); setMdNotesOpen(false); }}>
+                              <strong>m. {m.measure}</strong> {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {directorMode && (
+                <div className="vu-part-menu" ref={directorMenu}>
+                  <button
+                    type="button"
+                    className={broadcasting ? 'vu-director-trigger is-live' : 'vu-director-trigger'}
+                    aria-expanded={directorOpen}
+                    onClick={() => setDirectorOpen(o => !o)}
+                  >
+                    <Radio size={14} />
+                    <span>{broadcasting ? 'Live MD' : 'MD'}</span>
+                  </button>
+                  {directorOpen && (
+                    <DirectorPanel
+                      songTitle={song.title}
+                      measure={measure}
+                      chartTempo={currentBpm}
+                      leaderRole={memberInfo?.roleTitle || 'Music Director'}
+                      broadcasting={broadcasting}
+                      listenerCount={listenerCount}
+                      onToggleBroadcast={() => {
+                        const next = !broadcasting;
+                        setBroadcasting(next);
+                        if (!next && realtimeChannel.current) {
+                          void realtimeChannel.current.send({
+                            type: 'broadcast',
+                            event: 'md-stop',
+                            payload: { leaderName: memberInfo?.name ?? 'Director' },
+                          });
+                        } else if (next) {
+                          setSyncWithMd(false);
+                        }
+                      }}
+                      mdMarks={mdData.marks}
+                      songNote={mdData.songNote}
+                      recaps={mdData.recaps}
+                      hasScheduleAccess={Boolean(onPostRecapToSchedule)}
+                      onSendCallout={handleSendCallout}
+                      onStampMark={handleSetMdMark}
+                      onRemoveMark={handleRemoveMdMark}
+                      onSaveSongNote={handleSaveSongNote}
+                      onAddRecap={handleAddRecap}
+                      onRemoveRecap={handleRemoveRecap}
+                      onPostRecapToSchedule={onPostRecapToSchedule}
+                      onJumpMeasure={m => { seekMeasure(m); setFollow(true); }}
+                      onApplyTapSpeed={ratio => { setRate(ratio); saveSettingAccount('speed', ratio); }}
+                      onClose={() => setDirectorOpen(false)}
+                    />
+                  )}
+                </div>
+              )}
+
               <div className="vu-files-menu" ref={filesMenu}>
                 <button type="button" className="vu-icon-btn" aria-label="Download files" title="Download files"
                   aria-expanded={extras} onClick={() => setExtras(!extras)}>
@@ -704,9 +1259,24 @@ export function Player({
         </header>
       )}
 
+      {activeCallout && (
+        <div className="vu-live-callout" role="status">
+          <div className="vu-live-callout-copy">
+            <strong>{activeCallout.author}</strong>
+            <span>{activeCallout.text}{activeCallout.measure ? ` (m. ${activeCallout.measure})` : ''}</span>
+          </div>
+          {activeCallout.measure && (
+            <button type="button" onClick={() => { seekMeasure(activeCallout.measure!); setFollow(true); }}>
+              m. {activeCallout.measure}
+            </button>
+          )}
+          <button type="button" aria-label="Dismiss cue" onClick={() => setActiveCallout(null)}><X size={13} /></button>
+        </div>
+      )}
+
       <audio ref={audio} src={fileUrl(track.key)} preload="metadata"
         onLoadedMetadata={loaded} onTimeUpdate={tick}
-        onPlay={() => setPlaying(true)}
+        onPlay={() => { setPlaying(true); setAutoScrolling(false); }}
         onPause={() => { setPlaying(false); mixAudio.current?.pause(); }}
         onWaiting={() => { setLoading(true); mixAudio.current?.pause(); }}
         onCanPlay={() => setLoading(false)}
@@ -728,8 +1298,12 @@ export function Player({
         <Suspense fallback={<div className="vu-empty-score">Loading sheet music…</div>}>
           <PartScore songId={song.id} chart={chart} part={notationPart}
             measure={measure} loopMeasures={loopMeasures} bookmarks={bookmarks}
+            mdMarks={mdData.marks} showMdMarks={showMdMarks}
+            isMoving={isMoving} directorMode={directorMode}
             seek={seekScore} toggleMeasureBookmark={toggleMeasureBookmark}
             removeMeasureBookmark={removeMeasureBookmark}
+            onSetMdMark={handleSetMdMark} onRemoveMdMark={handleRemoveMdMark}
+            onNudgeMeasureTime={handleNudgeMeasureTime}
             loopMeasure={m => loopMeasureSpan(m, m)}
             follow={follow} changeFollow={setFollow} />
         </Suspense>
@@ -737,8 +1311,12 @@ export function Player({
         <Suspense fallback={<div className="vu-empty-score" role="status">Loading sheet music…</div>}>
           <Score key={score.key} songId={song.id} file={score} chart={chart} part={part}
             measure={measure} loopMeasures={loopMeasures} bookmarks={bookmarks}
-            seekMeasure={seekMeasure} toggleMeasureBookmark={toggleMeasureBookmark}
+            mdMarks={mdData.marks} showMdMarks={showMdMarks}
+            isMoving={isMoving} directorMode={directorMode}
+            seekPlayhead={seekMeasure} toggleMeasureBookmark={toggleMeasureBookmark}
             removeMeasureBookmark={removeMeasureBookmark}
+            onSetMdMark={handleSetMdMark} onRemoveMdMark={handleRemoveMdMark}
+            onNudgeMeasureTime={handleNudgeMeasureTime}
             loopMeasure={m => loopMeasureSpan(m, m)}
             follow={follow} changeFollow={setFollow}
             currentTime={scoreTime} duration={duration} />
@@ -787,7 +1365,7 @@ export function Player({
                 onClick={() => seek(toTrack(mark.time))} />;
             })}
             <input aria-label="Playback position" aria-valuetext={formatTime(time)} type="range" min="0" max={duration || 1} step="0.05"
-              disabled={!duration} value={Math.min(time, duration || 1)} onChange={event => seek(Number(event.target.value))}
+              disabled={!duration && !chart} value={Math.min(time, duration || 180)} onChange={event => seek(Number(event.target.value))}
               style={{ '--progress': timeline + '%' } as React.CSSProperties} />
           </div>
           <span>{formatTime(duration)}</span>
@@ -796,15 +1374,22 @@ export function Player({
         <div className="vu-transport-controls">
           <div className="vu-transport-left">
             {fullscreen && <span className="vu-fs-title">{song.title}{section ? ` · ${section}` : ''}</span>}
+            {!fullscreen && autoScrolling && (
+              <span className="vu-status-chip">Auto-scroll · {Math.round(currentBpm * rate)} BPM</span>
+            )}
+            {!fullscreen && !autoScrolling && metronomeOn && !playing && (
+              <span className="vu-status-chip"><Volume2 size={12} /> {Math.round(currentBpm * rate)} BPM</span>
+            )}
           </div>
 
           <div className="vu-play-group">
             <button type="button" className="vu-skip" aria-label="Back five seconds" title="Back 5 seconds" onClick={() => seek(time - 5)}>
               <RotateCcw /><span>5</span>
             </button>
-            <button type="button" className="vu-play" aria-label={countdown !== undefined ? 'Cancel count-in' : playing ? 'Pause' : 'Play'}
+            <button type="button" className="vu-play"
+              aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
               onClick={togglePlay}>
-              {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+              {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
             </button>
             <button type="button" className="vu-skip" aria-label="Forward five seconds" title="Forward 5 seconds" onClick={() => seek(time + 5)}>
               <RotateCw /><span>5</span>
@@ -812,7 +1397,15 @@ export function Player({
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
-            <button type="button" aria-label="Practice settings" title="Speed, looping, count-in, metronome & bookmarks"
+            <button type="button" className="vu-autoscroll-btn"
+              aria-label={autoScrolling ? 'Stop auto-scroll' : 'Auto-scroll without audio'}
+              title="Auto-scroll score in tempo without playing the track"
+              aria-pressed={autoScrolling}
+              onClick={toggleAutoScroll}>
+              <ChevronsDown size={17} />
+            </button>
+
+            <button type="button" aria-label="Practice settings" title="Speed, looping, count-in, metronome, sync & bookmarks"
               aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
               <SlidersHorizontal size={18} />
             </button>
@@ -846,16 +1439,50 @@ export function Player({
                     setCountIn(next);
                     saveSettingAccount('count-in', next);
                   }}>4-beat count-in</button>
-                  {chart && (
-                    <button type="button" aria-pressed={metronomeOn} onClick={() => {
-                      const next = !metronomeOn;
-                      if (next) getSound();
-                      lastBeatKey.current = '';
-                      setMetronomeOn(next);
-                      saveSetting('metronome', next);
-                    }}>Metronome click</button>
-                  )}
+                  <button type="button" aria-pressed={metronomeOn} onClick={() => {
+                    const next = !metronomeOn;
+                    if (next) getSound();
+                    lastBeatKey.current = '';
+                    setMetronomeOn(next);
+                    saveSetting('metronome', next);
+                  }}>Metronome click</button>
+                  <button type="button" aria-pressed={autoScrolling} onClick={() => {
+                    setSettingsOpen(false);
+                    toggleAutoScroll();
+                  }}>Auto-scroll (no track)</button>
                 </div>
+
+                {memberInfo && (
+                  <div className="vu-setting-block">
+                    <span>Music Director</span>
+                    <div className="vu-setting-toggles">
+                      {!broadcasting && (
+                        <button type="button" aria-pressed={syncWithMd} onClick={() => {
+                          const next = !syncWithMd;
+                          setSyncWithMd(next);
+                          saveSetting('sync-with-md', next);
+                          if (next && realtimeChannel.current) {
+                            void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
+                          }
+                        }}>
+                          <Radio size={12} /> {syncWithMd ? 'Synced with MD' : 'Sync with Music Director'}
+                        </button>
+                      )}
+                      <button type="button" aria-pressed={showMdMarks} onClick={() => {
+                        const next = !showMdMarks;
+                        setShowMdMarks(next);
+                        saveSetting('show-md-marks', next);
+                      }}>Show MD marks</button>
+                      {memberInfo.directorCapable && (
+                        <button type="button" aria-pressed={directorMode} onClick={() => {
+                          const next = !directorMode;
+                          setDirectorMode(next);
+                          saveSetting('director-mode', next);
+                        }}>Director tools</button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div className="vu-setting-block">
                   <span>Loop</span>
@@ -898,7 +1525,7 @@ export function Player({
                 <div className="vu-setting-block">
                   <div className="vu-setting-row-head">
                     <span>Bookmarks ({bookmarks.length})</span>
-                    <button type="button" disabled={!duration} onClick={addCurrentBookmark}>
+                    <button type="button" disabled={!duration && !chart} onClick={addCurrentBookmark}>
                       <Bookmark size={12} /> Flag here
                     </button>
                   </div>

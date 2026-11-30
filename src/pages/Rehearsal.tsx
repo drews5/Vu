@@ -3,11 +3,11 @@ import { CalendarDays, ChevronRight, CircleHelp, LibraryBig, LockKeyhole, Music2
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { alumniSong, fetchSongs, type Song } from '../rehearsal/catalog';
-import { HubError, readPracticeData, readRehearsals, readRoster, type Rehearsal as RehearsalEvent } from '../memberHub/api';
+import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type Rehearsal as RehearsalEvent } from '../memberHub/api';
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
-import { Player } from '../rehearsal/Player';
-import { defaultPartForMember } from '../rehearsal/memberPart';
+import { Player, type MemberDirectorInfo } from '../rehearsal/Player';
+import { defaultPartForMember, isMusicDirectorRole, officerTitleForMember } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
 import '../styles/rehearsal.css';
 
@@ -47,8 +47,10 @@ function SongList({
   const groups = Array.from(new Set(songs.map(song => song.collection))).sort((a, b) =>
     Number(b === 'Fall 2026') - Number(a === 'Fall 2026') || a.localeCompare(b));
   const normalized = search.trim().toLocaleLowerCase();
-  const matches = songs.filter(song => (!onlyStarred || starred(song.id)) && (song.title.toLocaleLowerCase().includes(normalized) ||
-    song.collection.toLocaleLowerCase().includes(normalized)));
+  const matches = songs.filter(song => (!onlyStarred || starred(song.id)) && (
+    song.title.toLocaleLowerCase().includes(normalized) ||
+    (song.collection !== 'Fall 2026' && song.collection.toLocaleLowerCase().includes(normalized))
+  ));
 
   return <aside className="vu-song-list" aria-label="Song library">
     <div className="vu-list-heading">
@@ -91,7 +93,7 @@ function SongList({
       {groups.map(collection => {
         const collectionSongs = matches.filter(song => song.collection === collection);
         return collectionSongs.length > 0 && <div className="vu-song-group" key={collection}>
-          <h3>{collection}</h3>
+          {collection !== 'Fall 2026' && <h3>{collection}</h3>}
           {collectionSongs.map(song => <div className="vu-song-entry" key={song.id}>
             <button type="button" aria-current={selected === song.id ? 'true' : undefined} onClick={() => openSong(song.id)}>
               <Music2 size={16} /><span>{song.title}</span><ChevronRight size={15} />
@@ -112,11 +114,12 @@ function SongList({
 }
 
 function Workspace({
-  alumni, token, memberDefaultPart, fullscreen, toggleFullscreen,
+  alumni, token, memberDefaultPart, memberInfo, fullscreen, toggleFullscreen,
 }: {
   alumni: boolean;
   token?: string;
   memberDefaultPart?: string;
+  memberInfo?: MemberDirectorInfo;
   fullscreen: boolean;
   toggleFullscreen: () => void;
 }) {
@@ -236,6 +239,30 @@ function Workspace({
     }
   }, [params, setParams]);
 
+  const postRecapToSchedule = useCallback(async (recapText: string) => {
+    if (!token || alumni) return false;
+    const targetRehearsal = upcoming ?? rehearsals[0];
+    if (!targetRehearsal) return false;
+    try {
+      const stamped = `MD Recap: ${recapText}`;
+      const existingTargets = targetRehearsal.targets.trim();
+      const updatedTargets = existingTargets
+        ? `${existingTargets}\n\n${stamped}`.slice(0, 3500)
+        : stamped.slice(0, 3500);
+      const updated = await readRehearsals(token, 'save', {
+        id: targetRehearsal.id,
+        day: targetRehearsal.day,
+        time: targetRehearsal.time,
+        room: targetRehearsal.room,
+        targets: updatedTargets,
+      });
+      setRehearsals(updated);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [token, alumni, upcoming, rehearsals]);
+
   function closeLibrary() {
     setMobileList(false);
     listButton.current?.focus();
@@ -289,6 +316,9 @@ function Workspace({
             setHasChosenPart(true);
             saveSetting('part', part);
           }}
+          memberInfo={memberInfo}
+          onSelectSong={openSong}
+          onPostRecapToSchedule={memberInfo?.directorCapable ? postRecapToSchedule : undefined}
           fullscreen={fullscreen} toggleFullscreen={toggleFullscreen}
           initialTarget={pendingTarget?.songId === song.id ? pendingTarget : undefined}
           onConsumedTarget={clearPendingTarget} />
@@ -316,14 +346,14 @@ function Workspace({
         <button type="button" className="vu-icon" aria-label="Close help" onClick={() => setHelp(false)}><X size={21} /></button>
       </header>
       <dl>
-        <dt>Choose your part</dt>
-        <dd>Tap the part pill at the top to switch parts or blend your part with the full mix. Your part stays highlighted on the sheet music automatically.</dd>
-        <dt>Bookmark &amp; highlight notes</dt>
-        <dd>Click any measure on the sheet music to jump there, add a bookmark, or leave yourself a note. Double-click any spot to highlight a single note.</dd>
-        <dt>Lyrics &amp; Sections</dt>
-        <dd>Tap a section name to jump right there, or switch to <strong>Lyrics</strong> to follow complete lines while listening.</dd>
-        <dt>Extra tools</dt>
-        <dd>Open the sliders button at the bottom right for playback speed, looping, count-in, metronome click, and your saved bookmarks. Press <kbd>Space</kbd> to play/pause or <kbd>F</kbd> for fullscreen.</dd>
+        <dt>Voice part &amp; Track</dt>
+        <dd>Tap the part pill at the top to switch voice parts or blend your part with the full mix. Your selected voice part stays lightly framed on the sheet music.</dd>
+        <dt>Click vs Double-click</dt>
+        <dd>Clicking a measure while paused jumps the track there and opens bookmark/note actions. Clicking a measure mid-play flags it without pausing or restarting playback — double-click a measure to jump the track mid-play, or double-click a note while paused (or tap <strong>Spot note</strong>) to highlight a single note.</dd>
+        <dt>Auto-scroll, Metronome &amp; Lead-in</dt>
+        <dd>Turn on <strong>Metronome click</strong> anytime (even while paused), or toggle <strong>Auto-scroll</strong> to follow measures in tempo without playing the track. A 4-beat count-in starts from the beginning of the current measure.</dd>
+        <dt>Director Sync &amp; Page / Zoom</dt>
+        <dd>Click or hover the top corners to jump pages or pick a zoom %, click <strong>m. #</strong> at the bottom right to edit/jump measures, and tap <strong>Sync with MD</strong> in Settings (or the live banner) to follow rehearsal live.</dd>
       </dl>
     </dialog>}
   </>;
@@ -335,6 +365,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const [loadingPractice, setLoadingPractice] = useState(Boolean(token) && !alumni);
   const [practice, setPractice] = useState<ReturnType<typeof createPracticeSettings> | null>(null);
   const [memberDefaultPart, setMemberDefaultPart] = useState<string>();
+  const [memberInfo, setMemberInfo] = useState<MemberDirectorInfo>();
   const [practiceError, setPracticeError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -348,11 +379,23 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     Promise.all([
       readPracticeData(token),
       readRoster().catch(() => []),
-    ]).then(([profile, roster]) => {
+      readHub(token).catch(() => null),
+    ]).then(([profile, roster, hub]) => {
       if (!active) return;
       saveMemberSession(token, profile.memberId);
       const member = roster.find(entry => entry.id === profile.memberId);
-      setMemberDefaultPart(defaultPartForMember(member?.name));
+      const memberName = hub?.member.name ?? member?.name ?? 'Member';
+      const defaultMd = isMusicDirectorRole(memberName);
+      const isOfficer = hub?.member.role === 'officer' || Boolean((member as { officer?: boolean } | undefined)?.officer);
+      setMemberDefaultPart(defaultPartForMember(memberName));
+      setMemberInfo({
+        id: profile.memberId,
+        name: memberName,
+        roleTitle: officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined),
+        directorCapable: defaultMd || isOfficer,
+        defaultDirectorOn: defaultMd,
+        token,
+      });
       setPractice(createPracticeSettings(token, profile));
     }).catch(problem => {
       if (!active) return;
@@ -415,7 +458,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U rehearsal tracks and sheet music.'} noindex />
     {alumni ? <Workspace alumni fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       : practice ? <PracticeSettings.Provider value={practice}>
-        <Workspace alumni={alumni} token={token} memberDefaultPart={memberDefaultPart}
+        <Workspace alumni={alumni} token={token} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
           fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       </PracticeSettings.Provider>
       : loadingPractice ? <p className="vu-upload-loading" role="status">Opening practice…</p>
