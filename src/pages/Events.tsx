@@ -143,30 +143,23 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                 />
                 {/* Image Section */}
                 <div className="relative w-full md:w-80 aspect-video md:aspect-auto md:h-auto overflow-hidden shrink-0 bg-[#27316B]">
-                    <img src={event.image} alt={event.title} className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-6">
-                        <span className="text-white text-sm font-black flex items-center gap-2">
-                            VIEW DETAILS
-                        </span>
-                    </div>
+                    <img src={event.image} alt={event.title} className={`w-full h-full object-cover ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
                     {isUpcoming && (
                         <div className="absolute top-4 left-4">
-                            <span className="bg-[#8FA8C8] text-white px-4 py-1.5 rounded-full text-[10px] tracking-[0.2em] border border-white/20 font-yearbook" style={fontYearbook}>
-                                Upcoming
-                            </span>
+                            <span className="vu-event-label">Upcoming</span>
                         </div>
                     )}
                 </div>
                 {/* Content Section */}
                 <div className="p-6 md:p-8 flex flex-col flex-grow justify-center relative bg-white">
                     <div className="flex justify-between items-end mb-1.5">
-                        <div className="flex items-center gap-2 text-[#486488] font-semibold text-xs tracking-widest uppercase" style={fontBody}>
+                        <div className="flex items-center gap-2 text-[#486488] font-medium text-sm" style={fontBody}>
                             <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
                             {event.date}, {event.year}
                         </div>
                         <button type="button" onClick={handleCopyInfo} className="group/copy relative z-20 -mr-2 shrink-0 cursor-pointer rounded-full p-2 transition-colors duration-200 hover:bg-[#8FA8C8]/15" aria-label={`Copy details for ${event.title}`}>
                             <span aria-live="polite" className={`absolute -top-8 right-0 bg-[#2B4C6F] text-white text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
-                                COPIED!
+                                {copied ? 'Copied' : ''}
                             </span>
                             <Copy className="w-3.5 h-3.5 text-[#486488] group-hover/copy:text-[#2B4C6F]" />
                         </button>
@@ -190,26 +183,22 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                         </p>
                         {isUpcoming && (
                             <div className="relative z-20 mt-2 flex flex-wrap gap-2">
-                                <motion.a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                    whileHover={{ y: -2 }}
-                                    whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
+                                <a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-lg hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-colors duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
                                     <Calendar className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Add to Calendar</span>
-                                </motion.a>
-                                <motion.a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
-                                    whileHover={{ x: 4 }}
-                                    whileTap={{ scale: 0.95 }}
-                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
+                                    <span className="text-sm font-medium" style={fontBody}>Add to calendar</span>
+                                </a>
+                                <a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+                                    className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-lg hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-colors duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
                                     <Navigation className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Navigate</span>
-                                </motion.a>
-                                <motion.button type="button" onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer">
+                                    <span className="text-sm font-medium" style={fontBody}>Directions</span>
+                                </a>
+                                <button type="button" onClick={handleShare} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-lg hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-colors duration-200 border border-[#8FA8C8]/45 cursor-pointer">
                                     <Share2 className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Share</span>
-                                </motion.button>
+                                    <span className="text-sm font-medium" style={fontBody}>Share</span>
+                                </button>
                             </div>
                         )}
                     </div>
@@ -220,21 +209,19 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
 const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
     const eventPath = getEventPath(event.slug);
     return (
-        <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} className="h-full">
-            <Link to={eventPath} className="flex flex-col bg-white border border-gray-100 rounded-2xl overflow-hidden hover:border-[#8FA8C8] transition-all duration-300 h-full group">
-                <div className="relative aspect-video overflow-hidden bg-[#27316B]">
-                    <img src={event.image} alt={event.title} className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
+        <Link to={eventPath} className="flex flex-col bg-white border border-gray-100 rounded-2xl overflow-hidden hover:border-[#8FA8C8] transition-colors duration-200 h-full group">
+            <div className="relative aspect-video overflow-hidden bg-[#27316B]">
+                <img src={event.image} alt={event.title} className={`w-full h-full object-cover ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
+            </div>
+            <div className="p-5 flex flex-col flex-grow">
+                <div className="mb-2 text-[#486488] font-medium text-sm" style={fontBody}>
+                    {event.date}, {event.year}
                 </div>
-                <div className="p-5 flex flex-col flex-grow">
-                    <div className="flex items-center gap-2 text-[#486488] font-bold text-xs tracking-[0.14em] mb-2 uppercase" style={fontBody}>
-                        {event.date}, {event.year}
-                    </div>
-                    <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#597AA2] transition-colors line-clamp-2" style={fontYearbook}>
-                        {event.title}
-                    </h3>
-                </div>
-            </Link>
-        </motion.div>
+                <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#597AA2] transition-colors line-clamp-2" style={fontYearbook}>
+                    {event.title}
+                </h3>
+            </div>
+        </Link>
     );
 });
 export function Events() {

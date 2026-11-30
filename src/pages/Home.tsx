@@ -53,7 +53,7 @@ function formatFeaturedEvent(row: FeaturedEventRow, now = new Date()): FeaturedE
   const upcoming = isListedEventUpcoming(row.slug, fullDate, now);
   return {
     slug: row.slug,
-    tag: upcoming ? row.tag || 'UPCOMING' : 'PAST',
+    tag: upcoming ? row.tag || 'Upcoming' : 'Past',
     date: getEventDatePresentation(row.slug, fullDate).full,
     title: getEventDisplayTitle(row.slug, row.title),
     location: row.location,
@@ -102,22 +102,19 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         <img
           src={event.image}
           alt={event.title}
-          className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`}
+          className={`w-full h-full object-cover ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`}
           style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }}
           loading="lazy"
         />
         <div className="absolute top-4 left-4">
-          <span
-            className={`${event.status === 'Previous' ? 'bg-gray-400' : 'bg-[#8FA8C8]'} text-white px-3 py-1 text-[10px] tracking-widest font-yearbook`}
-            style={{ borderRadius: '8px', ...fontYearbook }}
-          >
+          <span className="vu-event-label">
             {event.tag}
           </span>
         </div>
       </div>
       <div className="p-6 flex flex-col flex-grow">
         <div className="flex items-center mb-1">
-          <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold" style={fontBody}>
+          <div className="flex items-center gap-2 text-[#486488] text-sm font-medium" style={fontBody}>
             <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
             {event.date}
           </div>
@@ -142,7 +139,6 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         href={event.link}
         target="_blank"
         rel="noopener noreferrer"
-        whileHover={{ y: -4 }}
         whileTap={{ scale: 0.98 }}
         className="vu-card group bg-white overflow-hidden border border-gray-100 transition-[box-shadow,border-color] duration-300 hover:border-[#8FA8C8] flex flex-col cursor-pointer"
         style={{ borderRadius: '16px' }}
@@ -167,11 +163,11 @@ function EventCard({ event }: { event: FeaturedEvent }) {
       <button
         type="button"
         onClick={handleCopyInfo}
-        className="group/copy absolute right-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/95 shadow-sm transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+        className="group/copy absolute right-3 top-3 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/70 bg-white/95 shadow-sm transition-colors duration-200 hover:bg-[#EDF2F8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         aria-label={copied ? `${event.title} event details copied` : `Copy ${event.title} event details`}
       >
         <span aria-live="polite" className={`absolute -top-8 right-0 rounded bg-[#2B4C6F] px-2 py-1 text-[10px] font-bold text-white transition-opacity pointer-events-none whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
-          {copied ? 'COPIED!' : ''}
+          {copied ? 'Copied' : ''}
         </span>
         <Copy className="h-4 w-4 text-[#8FA8C8] transition-colors group-hover/copy:text-[#2B4C6F]" />
       </button>
@@ -482,51 +478,23 @@ export function Home() {
               style={{ bottom: isHeroContained ? (isMobile ? '18px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
             >
               {showcaseIsUpcoming && (
-                <motion.div
-                  whileHover={{ scale: 1.04, y: -2 }}
-                  whileTap={{ scale: 0.97 }}
-                  className="pointer-events-auto rounded-[16px]"
+                <Link
+                  to={currentShowcase.path}
+                  className="vu-home-hero-action vu-home-hero-action-primary pointer-events-auto"
                 >
-                  <Link
-                    to={currentShowcase.path}
-                    className="block overflow-hidden border border-white/85 bg-[#8FA8C8]/95 px-5 md:px-8 py-2.5 md:py-3.5 text-center text-white transition-all duration-300 hover:bg-[#2B4C6F] hover:border-white whitespace-nowrap"
-                    style={{
-                      ...fontYearbook,
-                      fontSize: 'clamp(13px, 3.6vw, 18px)',
-                      letterSpacing: '0.05em',
-                      borderRadius: '16px',
-                    }}
-                  >
-                    <span className="flex items-center justify-center gap-2">
-                      <Calendar className="h-4 w-4 md:h-5 md:w-5 shrink-0" aria-hidden="true" />
-                      WINTER SHOWCASE · DEC 5
-                    </span>
-                  </Link>
-                </motion.div>
+                  <Calendar size={18} aria-hidden="true" />
+                  Winter Showcase · Dec 5
+                </Link>
               )}
-              <motion.div
-                whileHover={{ scale: 1.04, y: -2 }}
-                whileTap={{ scale: 0.97 }}
-                className="pointer-events-auto rounded-[16px]"
+              <a
+                href="https://www.instagram.com/vocal_u/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="vu-home-hero-action pointer-events-auto"
               >
-                <a
-                  href="https://www.instagram.com/vocal_u/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group relative block overflow-hidden border border-white/80 bg-white/95 px-6 md:px-10 py-2.5 md:py-3.5 text-center text-[#2B4C6F] transition-all duration-300 hover:border-[#8FA8C8] hover:bg-[#8FA8C8] hover:text-white whitespace-nowrap"
-                  style={{
-                    ...fontYearbook,
-                    fontSize: 'clamp(13px, 3.6vw, 18px)',
-                    letterSpacing: '0.05em',
-                    borderRadius: '16px',
-                  }}
-                >
-                  <span className="relative flex items-center justify-center gap-2">
-                    <Instagram className="h-4 w-4 md:h-5 md:w-5 shrink-0" aria-hidden="true" />
-                    VISIT OUR INSTAGRAM
-                  </span>
-                </a>
-              </motion.div>
+                <Instagram size={18} aria-hidden="true" />
+                Instagram
+              </a>
             </div>
           </div>
 

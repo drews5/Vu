@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowUpRight, CalendarDays, ChevronDown, CircleUserRound, Clock,
-  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin,
+  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Music2,
   Pencil, Repeat2, ShieldCheck, UserCheck,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -71,11 +71,6 @@ function SignIn({ submit, busy, forRehearsal }: {
         <span className="vu-hub-icon-badge" aria-hidden="true"><LockKeyhole size={20} /></span>
         <div>
           <h2 id="vu-hub-signin-label">{forRehearsal ? 'Sign in to rehearse' : 'Member sign in'}</h2>
-          <p className="vu-hub-note">
-            {forRehearsal
-              ? 'Sign in to open practice tracks and scores.'
-              : 'Pick your name to sign in.'}
-          </p>
         </div>
       </div>
 
@@ -115,7 +110,7 @@ function SignIn({ submit, busy, forRehearsal }: {
 
       <div className="vu-hub-signin-foot">
         <Link className="vu-hub-secondary vu-hub-full" to="/alumni/all-for-us">
-          <Headphones size={15} aria-hidden="true" /> Try Alumni Sample (All For Us)
+          <Headphones size={15} aria-hidden="true" /> Try the rehearsal sample
         </Link>
       </div>
     </section>
@@ -278,7 +273,6 @@ function Overview({
     );
   }
 
-  const resumeHref = resumeSong ? `/rehearsal?song=${encodeURIComponent(resumeSong.id)}` : '/rehearsal';
   const quickLinks = mergeQuickLinks(hub.resources);
 
   return (
@@ -290,6 +284,11 @@ function Overview({
         </button>
       )}
 
+      <nav className="vu-hub-primary-actions" aria-label="Rehearsal shortcuts">
+        <Link to="/rehearsal"><Music2 size={18} aria-hidden="true" /> Rehearse</Link>
+        <Link to="/s?view=rehearsals"><CalendarDays size={18} aria-hidden="true" /> Schedule</Link>
+      </nav>
+
       <div className="vu-hub-dashboard-grid">
         <section className="vu-hub-card vu-hub-practice-card" aria-labelledby="vu-practice-heading">
           <div className="vu-hub-card-head">
@@ -298,52 +297,56 @@ function Overview({
             </div>
           </div>
 
-          <div className="vu-hub-featured-songs">
-            <Link to={resumeHref} className="vu-hub-resume-card">
-              <div className="vu-hub-resume-copy">
-                <span className="vu-hub-sublabel">{lastSongId ? 'Continue practicing' : 'Start practicing'}</span>
-                <strong>{resumeSong ? resumeSong.title : 'Open Rehearsal Room'}</strong>
-                <small>{activePart}</small>
-              </div>
-            </Link>
-
-            {recommendedSong && (
-              <div className="vu-hub-md-pick-wrap">
-                <Link to={`/rehearsal?song=${encodeURIComponent(recommendedSong.id)}`} className="vu-hub-md-pick-card">
-                  <div className="vu-hub-md-pick-copy">
-                    <span className="vu-hub-sublabel">Music director pick</span>
-                    <strong>{recommendedSong.title}</strong>
-                    <small>{recommendedSong.collection}</small>
+          {(resumeSong || recommendedSong) && (
+            <div className="vu-hub-featured-songs">
+              {resumeSong && (
+                <Link to={`/rehearsal?song=${encodeURIComponent(resumeSong.id)}`} className="vu-hub-resume-card">
+                  <div className="vu-hub-resume-copy">
+                    <span className="vu-hub-sublabel">{lastSongId ? 'Continue practicing' : 'Start practicing'}</span>
+                    <strong>{resumeSong.title}</strong>
+                    <small>{activePart}</small>
                   </div>
                 </Link>
-                {officer && songs.length > 1 && (
-                  <div className="vu-hub-md-pick-edit">
-                    {!pickingRecommended ? (
-                      <button type="button" className="vu-hub-text-link" onClick={() => setPickingRecommended(true)}>
-                        Change MD pick
-                      </button>
-                    ) : (
-                      <select
-                        aria-label="Choose music director pick"
-                        value={recommendedSong.id}
-                        disabled={busy}
-                        onChange={event => {
-                          const val = event.target.value;
-                          setPickingRecommended(false);
-                          void onSetMdRecommended(val);
-                        }}
-                        onBlur={() => setPickingRecommended(false)}
-                      >
-                        {songs.map(song => (
-                          <option key={song.id} value={song.id}>{song.title}</option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+              )}
+
+              {recommendedSong && (
+                <div className="vu-hub-md-pick-wrap">
+                  <Link to={`/rehearsal?song=${encodeURIComponent(recommendedSong.id)}`} className="vu-hub-md-pick-card">
+                    <div className="vu-hub-md-pick-copy">
+                      <span className="vu-hub-sublabel">Music director pick</span>
+                      <strong>{recommendedSong.title}</strong>
+                      <small>{recommendedSong.collection}</small>
+                    </div>
+                  </Link>
+                  {officer && songs.length > 1 && (
+                    <div className="vu-hub-md-pick-edit">
+                      {!pickingRecommended ? (
+                        <button type="button" className="vu-hub-text-link" onClick={() => setPickingRecommended(true)}>
+                          Change MD pick
+                        </button>
+                      ) : (
+                        <select
+                          aria-label="Choose music director pick"
+                          value={recommendedSong.id}
+                          disabled={busy}
+                          onChange={event => {
+                            const val = event.target.value;
+                            setPickingRecommended(false);
+                            void onSetMdRecommended(val);
+                          }}
+                          onBlur={() => setPickingRecommended(false)}
+                        >
+                          {songs.map(song => (
+                            <option key={song.id} value={song.id}>{song.title}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {songs.length > 0 && (
             <div className="vu-hub-quick-songs">
@@ -362,7 +365,7 @@ function Overview({
         <section className="vu-hub-card vu-hub-spotlight" aria-labelledby="vu-next-rehearsal-heading">
           <div className="vu-hub-card-head">
             <div>
-              <h2 id="vu-next-rehearsal-heading">Up next</h2>
+              <h2 id="vu-next-rehearsal-heading">Next rehearsal</h2>
             </div>
             <Link to="/s?view=rehearsals" className="vu-hub-inline-link">Full calendar</Link>
           </div>
@@ -387,7 +390,7 @@ function Overview({
 
               {nextTargets.length > 0 && (
                 <div className="vu-hub-target-group" aria-label="Rehearsal target songs">
-                  <span className="vu-hub-sublabel">Targets</span>
+                  <span className="vu-hub-sublabel">What to practice</span>
                   <div className="vu-hub-target-chips">
                     {nextTargets.map(target => (
                       <div className="vu-hub-target-chip" key={target.id}>

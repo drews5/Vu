@@ -51,12 +51,11 @@ const SocialIcon = memo(function SocialIcon({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      whileHover={{ y: -2 }}
       whileTap={{ scale: 0.94 }}
       className="group flex size-8 shrink-0 aspect-square items-center justify-center rounded-full bg-white/95 shadow-sm transition-colors duration-200 hover:bg-[#2B4C6F] lg:size-9"
       aria-label={label}
     >
-      <Icon className="size-3.5 text-[#8FA8C8] transition-colors duration-200 group-hover:text-white lg:size-4" />
+      <Icon className="size-3.5 text-[#2B4C6F] transition-colors duration-200 group-hover:text-white lg:size-4" />
     </motion.a>
   );
 });
@@ -159,7 +158,7 @@ export function Header() {
             <div className="flex w-full items-center justify-between gap-3 lg:grid lg:grid-cols-[10.5rem_minmax(0,1fr)_10.5rem] lg:gap-4">
               <div className="flex shrink-0 items-center justify-start">
                 <Link to="/" className="flex shrink-0 items-center" aria-label="Vocal U home">
-                  <motion.img whileHover={{ scale: 1.06, rotate: -2 }} transition={{ type: 'spring', stiffness: 360, damping: 18 }} src={logoImage} alt="Vocal U" className="h-10 w-auto lg:h-12" />
+                  <img src={logoImage} alt="Vocal U" className="h-10 w-auto lg:h-12" />
                 </Link>
               </div>
 

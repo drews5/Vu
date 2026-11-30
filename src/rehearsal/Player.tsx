@@ -50,13 +50,12 @@ export type MemberDirectorInfo = {
 };
 
 export function Player({
-  song, allSongs = [], preferredPart, hasChosenPart, rememberPart, memberInfo,
+  song, allSongs = [], preferredPart, rememberPart, memberInfo,
   onSelectSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
 }: {
   song: Song;
   allSongs?: Song[];
   preferredPart: string;
-  hasChosenPart: boolean;
   rememberPart: (part: string) => void;
   memberInfo?: MemberDirectorInfo;
   onSelectSong?: (songId: string) => void;
@@ -161,7 +160,7 @@ export function Player({
   const [activeCallout, setActiveCallout] = useState<LiveCallout | null>(null);
 
   // Popovers
-  const [partOpen, setPartOpen] = useState(!hasChosenPart);
+  const [partOpen, setPartOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [extras, setExtras] = useState(false);
   const [originalVideoId, setOriginalVideoId] = useState('');
@@ -1320,13 +1319,11 @@ export function Player({
   const originals = originalRecordings(song.title);
   const originalRecording = originals.find(recording => recording.videoId === originalVideoId);
   const partLabelDisplay = formatPartLabel(partTrack?.label);
-  const partPillText = !hasChosenPart && isFullLabel(partTrack?.label)
-    ? 'Choose part'
-    : effectiveAudioMode === 'blend'
-      ? `${partLabelDisplay} · Blend`
-      : effectiveAudioMode === 'full'
-        ? `${partLabelDisplay} · Full`
-        : partLabelDisplay;
+  const partButtonLabel = !partTrack ? 'Tracks'
+    : isFullLabel(partTrack.label) ? 'Full mix'
+    : effectiveAudioMode === 'blend' ? `${partLabelDisplay} · Blend`
+    : effectiveAudioMode === 'full' ? `${partLabelDisplay} · Full mix`
+    : partLabelDisplay;
   const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
   const displayedBpm = Math.round(currentBpm * rate * trackTempo);
 
@@ -1363,10 +1360,11 @@ export function Player({
             <div className="vu-song-actions">
               <div className="vu-part-menu" ref={partMenu}>
                 <button type="button" className="vu-part-trigger" aria-expanded={partOpen}
-                  data-prompt={!hasChosenPart || undefined}
+                  aria-label={`Choose voice part or recording (${partButtonLabel})`}
+                  aria-haspopup="dialog"
                   onClick={() => setPartOpen(!partOpen)}>
-                  <span>{partPillText}</span>
-                  <ChevronDown size={14} />
+                  <span>{partButtonLabel}</span>
+                  <ChevronDown size={14} aria-hidden="true" />
                 </button>
                 {partOpen && (
                   <div className="vu-popover vu-part-popover" role="dialog" aria-label="Choose voice part">
@@ -1437,7 +1435,7 @@ export function Player({
 
               {hasLyrics && (
                 <div className="vu-view-tabs" role="group" aria-label="View mode">
-                  <button type="button" aria-pressed={view === 'sheet'} onClick={() => setView('sheet')}>Sheet</button>
+                  <button type="button" aria-pressed={view === 'sheet'} onClick={() => setView('sheet')}>Score</button>
                   <button type="button" aria-pressed={view === 'lyrics'} onClick={() => setView('lyrics')}>Lyrics</button>
                 </div>
               )}

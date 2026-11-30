@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, ChevronRight, Headphones, LockKeyhole, Music2,
+  CalendarDays, Headphones, LockKeyhole,
   PanelLeftClose, PanelLeftOpen, Plus, Repeat2, Search, Star,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -90,7 +90,7 @@ function SongList({
       </section>
     )}
 
-    <label className="vu-song-search"><Search size={16} /><input aria-label="Find a song" placeholder="Find a song" value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <label className="vu-song-search"><Search size={16} aria-hidden="true" /><input aria-label="Search songs" placeholder="Search songs" value={search} onChange={event => setSearch(event.target.value)} /></label>
     <button type="button" className="vu-outline vu-star-filter" aria-pressed={onlyStarred} onClick={() => setOnlyStarred(!onlyStarred)}>
       <Star size={14} fill={onlyStarred ? 'currentColor' : 'none'} /> Starred songs
     </button>
@@ -102,7 +102,7 @@ function SongList({
           {collection !== 'Fall 2026' && <h3>{collection}</h3>}
           {collectionSongs.map(song => <div className="vu-song-entry" key={song.id}>
             <button type="button" aria-current={selected === song.id ? 'true' : undefined} onClick={() => openSong(song.id)}>
-              <Music2 size={16} /><span>{song.title}</span><ChevronRight size={15} />
+              <span>{song.title}</span>
             </button>
             <button className="vu-star-song" type="button" aria-pressed={starred(song.id)}
               aria-label={`Star ${song.title}`} onClick={() => toggleStar(song.id)}>
@@ -143,7 +143,6 @@ function Workspace({
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => readSetting('sidebar-open', true));
   const savedPart = formatPartLabel(readSetting('part', '') || memberDefaultPart || 'Full');
   const [preferredPart, setPreferredPart] = useState(() => savedPart);
-  const [hasChosenPart, setHasChosenPart] = useState(() => Boolean(readSetting('part', '') || memberDefaultPart));
   const [pendingTarget, setPendingTarget] = useState<{
     songId: string;
     nonce: number;
@@ -367,11 +366,9 @@ function Workspace({
           song={song}
           allSongs={songs}
           preferredPart={preferredPart}
-          hasChosenPart={hasChosenPart}
           rememberPart={part => {
             const clean = formatPartLabel(part);
             setPreferredPart(clean);
-            setHasChosenPart(true);
             saveSetting('part', clean);
           }}
           memberInfo={memberInfo}

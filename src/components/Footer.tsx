@@ -1,5 +1,4 @@
 import { memo, useState } from 'react';
-import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Instagram, Facebook, Youtube } from 'lucide-react';
 import footerLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
@@ -79,9 +78,9 @@ export const Footer = memo(function Footer() {
               </div>
               <div className="flex flex-wrap gap-2.5">
                 {socialIcons.map((s) => (
-                  <motion.a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" whileHover={{ y: -2, scale: 1.1 }} whileTap={{ scale: 0.9 }} className="flex size-10 shrink-0 aspect-square items-center justify-center rounded-full bg-white/15 transition-all duration-200 hover:bg-[#8FA8C8]/30 hover:text-white cursor-pointer md:size-11" aria-label={s.label}>
+                  <a key={s.label} href={s.href} target="_blank" rel="noopener noreferrer" className="flex size-10 shrink-0 aspect-square items-center justify-center rounded-full bg-white/15 transition-colors duration-200 hover:bg-[#8FA8C8]/30 hover:text-white cursor-pointer md:size-11" aria-label={s.label}>
                     <s.Icon className="size-4 md:size-[18px]" />
-                  </motion.a>
+                  </a>
                 ))}
               </div>
             </div>
