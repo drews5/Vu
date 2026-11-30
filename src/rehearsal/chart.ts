@@ -1,4 +1,5 @@
 import { fileUrl, inferLabel, isFullLabel, type MusicFile, type Song } from './catalog';
+import { rehearsalScoreLayout, rehearsalScoreSuffix } from './rehearsalScoreLayout';
 
 export type StaffBand = [top: number, bottom: number];
 export type ScoreSystem = {
@@ -86,14 +87,15 @@ export function withCueOverrides(times: number[], overrides?: Record<number, num
 
 export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number): Promise<Chart | undefined> {
   const normalizedTitle = song.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const source = song.files.find(file => file.kind === 'source');
+  const generatedScore = Boolean(source && score?.name.endsWith(rehearsalScoreSuffix));
   const name = song.id === 'all-for-us-alumni'
     ? 'all-for-us'
-    : catalogCharts[song.id] ?? titleCharts[normalizedTitle];
+    : catalogCharts[song.id] ?? (generatedScore ? undefined : titleCharts[normalizedTitle]);
   const builtin = name ? await files['./data/' + name + '.json']?.() : undefined;
   if (builtin && (!score || score.name === builtin.default.file || score.label !== 'Alternate score')) {
     return { ...builtin.default, sections: formatChartSections(builtin.default.sections) };
   }
-  const source = song.files.find(file => file.kind === 'source');
   const audio = song.files.find(file => file.kind === 'audio' && isFullLabel(file.label)) ??
     song.files.find(file => file.kind === 'audio' && file.tempo === 1 && !file.variant);
   let sourceChart: Chart | undefined;
@@ -105,9 +107,16 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
         if (!response.ok) throw new Error('Score source could not load');
         return response.arrayBuffer();
       }),
-      audio && fileUrl(audio.key),
+      !generatedScore && audio ? fileUrl(audio.key) : undefined,
       score?.name ?? source.name,
     ).catch(() => undefined);
+    if (generatedScore && sourceChart && score) {
+      return {
+        ...sourceChart,
+        systems: rehearsalScoreLayout(sourceChart).systems,
+        sections: formatChartSections(sourceChart.sections),
+      };
+    }
   }
   if (!score || (!audioDuration && !sourceChart)) {
     return sourceChart ? { ...sourceChart, sections: formatChartSections(sourceChart.sections) } : undefined;
