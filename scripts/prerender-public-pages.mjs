@@ -184,13 +184,20 @@ const pages = [
 ];
 
 const navigation = pages.filter((page) => !page.noindex && page.path !== showcase.path).map(({ path, heading }) => link(path, heading)).join(' · ');
+const fallbackStyles = `<style>
+  [data-vu-prerender] { display: none; color: #fff; }
+  .vu-prerender-visible [data-vu-prerender] { display: block; color: #2B4C6F; }
+</style>
+<noscript><style>[data-vu-prerender] { display: block; color: #2B4C6F; }</style></noscript>`;
 
 for (const page of pages) {
   const canonical = new URL(page.path, siteUrl).toString();
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
-  const fallback = `<div id="root"><div style="max-width:960px;margin:0 auto;padding:2rem;font:18px/1.6 system-ui,sans-serif;color:#2B4C6F"><header><nav aria-label="Site pages">${navigation}</nav></header><main><h1>${escapeHtml(page.heading)}</h1>${page.content}</main><footer><p>Vocal U A Cappella · University of Minnesota · ${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p></footer></div></div>`;
+  const fallback = `<div id="root"><div data-vu-prerender style="max-width:960px;margin:0 auto;padding:2rem;font:18px/1.6 system-ui,sans-serif"><header><nav aria-label="Site pages">${navigation}</nav></header><main><h1>${escapeHtml(page.heading)}</h1>${page.content}</main><footer><p>Vocal U A Cappella · University of Minnesota · ${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p></footer></div></div>`;
   let html = baseHtml
+    .replace('</head>', `${fallbackStyles}\n</head>`)
+    .replace('<script type="module"', `<script type="module" onerror="document.documentElement.classList.add('vu-prerender-visible')"`)
     .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)
     .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${description}" />`)
     .replace(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${title}" />`)

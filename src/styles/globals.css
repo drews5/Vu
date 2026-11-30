@@ -199,19 +199,19 @@ body {
 
 .vu-equalizer {
     display: flex;
-    height: 42px;
+    height: 18px;
     align-items: flex-end;
-    gap: 5px;
+    gap: 3px;
 }
 
 .vu-equalizer span {
-    width: 6px;
-    height: 40px;
+    width: 4px;
+    height: 18px;
     border-radius: 999px;
-    background: linear-gradient(180deg, #A3B8D3, #2B4C6F);
-    transform: scaleY(.3);
+    background: #9BAFC8;
+    transform: scaleY(.5);
     transform-origin: bottom;
-    animation: vu-equalizer-bounce .85s ease-in-out infinite alternate;
+    animation: vu-equalizer-bounce 1.4s ease-in-out infinite alternate;
 }
 
 .vu-equalizer span:nth-child(2) { animation-delay: -.52s; }
@@ -220,7 +220,11 @@ body {
 .vu-equalizer span:nth-child(5) { animation-delay: -.35s; }
 
 @keyframes vu-equalizer-bounce {
-    to { transform: scaleY(1); }
+    to { transform: scaleY(.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vu-equalizer span { animation: none; }
 }
 
 .vu-page-hero {

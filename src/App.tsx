@@ -27,16 +27,27 @@ const Auditions = lazy(() => import('./pages/Auditions').then(m => ({ default: m
 const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.NotFound })));
 
 function PageLoader() {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setVisible(true), 1100);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3" role="status" aria-label="Loading page">
-      <div className="vu-equalizer" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
-      <span className="font-yearbook text-sm tracking-[0.2em] text-[#2B4C6F]/60">WARMING UP</span>
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-2" role="status">
+      {visible && (
+        <>
+          <div className="vu-equalizer" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+          <span className="text-xs font-medium tracking-wide text-[#526983]">Warming up</span>
+        </>
+      )}
     </div>
   );
 }
