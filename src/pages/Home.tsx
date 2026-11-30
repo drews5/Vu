@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import fullLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
-import heroBackground from '../assets/hero-desktop.webp';
+import heroBackground from '../assets/group_photos/Vocal U A Cappella 1.jpg';
 import heroBackgroundMobile from '../assets/hero-mobile.webp';
 import weAreVocalUPhoto from '../assets/we-are-vocal-u.webp';
 
