@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowUpRight, CalendarDays, ChevronDown, Clock,
-  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Mic2,
+  ArrowUpRight, CalendarDays, ChevronDown, CircleUserRound, Clock,
+  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin,
   Pencil, Repeat2, ShieldCheck, UserCheck,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
@@ -31,12 +31,6 @@ const formsPath = '/s?view=forms';
 const dateChipMonthFmt = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });
 const dateChipDayFmt = new Intl.DateTimeFormat('en-US', { day: 'numeric', timeZone: 'UTC' });
 const dateFullFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-function memberInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return 'VU';
-  return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
 
 function summarizeRehearsalLine(item: Rehearsal): string {
   const clean = item.targets.replace(/\s+/g, ' ').trim();
@@ -284,28 +278,17 @@ function Overview({
     );
   }
 
-  const firstName = hub.member.name.trim().split(/\s+/)[0] || hub.member.name;
   const resumeHref = resumeSong ? `/rehearsal?song=${encodeURIComponent(resumeSong.id)}` : '/rehearsal';
   const quickLinks = mergeQuickLinks(hub.resources);
 
   return (
     <div className="vu-hub-dashboard">
-      <section className="vu-hub-welcome" aria-labelledby="vu-hub-greeting">
-        <div className="vu-hub-welcome-copy">
-          <h1 id="vu-hub-greeting">Welcome back, {firstName}</h1>
-          <div className="vu-hub-welcome-meta">
-            <span className="vu-hub-part-tag"><Mic2 size={13} aria-hidden="true" /> {activePart}</span>
-            {memberView && (
-              <button type="button" className="vu-hub-preview-chip" disabled={busy} onClick={toggleMemberView}>
-                Member preview on · Exit
-              </button>
-            )}
-          </div>
-        </div>
-        <Link to={resumeHref} className="vu-hub-button vu-hub-welcome-cta">
-          {resumeSong ? `Practice ${resumeSong.title}` : 'Open Rehearsal Room'}
-        </Link>
-      </section>
+      <h1 className="sr-only">Member Hub</h1>
+      {memberView && (
+        <button type="button" className="vu-hub-preview-chip" disabled={busy} onClick={toggleMemberView}>
+          Member preview on · Exit
+        </button>
+      )}
 
       <div className="vu-hub-dashboard-grid">
         <section className="vu-hub-card vu-hub-practice-card" aria-labelledby="vu-practice-heading">
@@ -364,14 +347,14 @@ function Overview({
 
           {songs.length > 0 && (
             <div className="vu-hub-quick-songs">
-              <span className="vu-hub-sublabel">All songs</span>
-              <div className="vu-hub-song-pills">
+              <span id="vu-hub-all-songs-label" className="vu-hub-sublabel">All songs</span>
+              <nav className="vu-hub-song-pills" aria-labelledby="vu-hub-all-songs-label">
                 {songs.map(song => (
                   <Link key={song.id} to={`/rehearsal?song=${encodeURIComponent(song.id)}`} className="vu-hub-song-pill">
                     <span>{song.title}</span>
                   </Link>
                 ))}
-              </div>
+              </nav>
             </div>
           )}
         </section>
@@ -803,7 +786,6 @@ export function MemberHub() {
   const detectedPart = hub
     ? (rawSavedPart === 'Full mix' ? 'Full' : rawSavedPart) || defaultPartForMember(hub.member.name) || ''
     : '';
-  const firstName = hub ? (hub.member.name.trim().split(/\s+/)[0] || hub.member.name) : '';
 
   return (
     <div className="vu-hub" data-signed-in={Boolean(hub)}>
@@ -837,13 +819,12 @@ export function MemberHub() {
                 <button
                   type="button"
                   className="vu-account-pill"
+                  aria-label="Account menu"
                   aria-expanded={accountOpen}
                   aria-haspopup="menu"
                   onClick={() => setAccountOpen(open => !open)}
                 >
-                  <span className="vu-account-avatar" aria-hidden="true">{memberInitials(hub.member.name)}</span>
-                  <span className="vu-account-name">{firstName}</span>
-                  {detectedPart && <span className="vu-account-part">{detectedPart}</span>}
+                  <CircleUserRound size={21} aria-hidden="true" />
                   <ChevronDown size={14} aria-hidden="true" />
                 </button>
                 {accountOpen && (

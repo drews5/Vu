@@ -159,15 +159,12 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 3px 10px 3px 4px;
+  min-height: 40px;
+  padding: 4px 10px;
   border: 1px solid var(--hub-line);
   border-radius: 999px;
   background: white;
   color: var(--hub-ink);
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 650;
   cursor: pointer;
 }
 
@@ -175,28 +172,6 @@
 .vu-account-pill[aria-expanded=true] {
   background: var(--hub-powder);
   border-color: var(--hub-blue);
-}
-
-.vu-account-avatar {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--hub-navy);
-  color: white;
-  font-size: 0.7rem;
-  font-weight: 750;
-  letter-spacing: 0.03em;
-}
-
-.vu-account-part {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--hub-powder);
-  color: var(--hub-navy);
-  font-size: 0.72rem;
-  font-weight: 700;
 }
 
 .vu-account-popover {
@@ -356,47 +331,14 @@
   gap: 12px;
 }
 
-/* Dashboard Hero & Cards */
+/* Dashboard Cards */
 .vu-hub-dashboard {
   display: grid;
   gap: 20px;
 }
 
-.vu-hub-welcome {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px 20px;
-  padding: 4px 0 2px;
-}
-
-.vu-hub-welcome-copy {
-  display: grid;
-  gap: 7px;
-}
-
-.vu-hub-welcome-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.vu-hub-part-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 11px;
-  border-radius: 999px;
-  background: var(--hub-powder);
-  border: 1px solid #c3d5ea;
-  color: var(--hub-navy);
-  font-size: 0.78rem;
-  font-weight: 700;
-}
-
 .vu-hub-preview-chip {
+  justify-self: start;
   padding: 4px 11px;
   border-radius: 999px;
   border: 1px solid #f0c286;
@@ -806,37 +748,42 @@
 
 .vu-hub-quick-songs {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
 }
 
 .vu-hub-song-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-columns: fit-content(100%);
+  justify-items: start;
+  gap: 6px;
+  padding: 4px;
+  margin-inline: -4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .vu-hub-song-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   min-height: 36px;
-  padding: 6px 12px;
+  padding: 4px 8px;
   border: 1px solid var(--hub-line);
   border-radius: 999px;
   background: var(--hub-desk);
   color: var(--hub-ink);
   font-size: 0.81rem;
   font-weight: 620;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
   text-decoration: none;
 }
 
 .vu-hub-song-pill:hover {
   background: var(--hub-powder);
   border-color: var(--hub-blue);
-}
-
-.vu-hub-song-pill svg {
-  color: var(--hub-amber);
 }
 
 /* Next Event Card */
@@ -1126,13 +1073,6 @@
 
 .vu-hub-full {
   width: 100%;
-}
-
-.vu-hub-welcome-cta {
-  min-height: 46px;
-  padding: 10px 18px;
-  border-radius: 12px;
-  font-size: 0.9rem;
 }
 
 .vu-hub-icon-btn {
@@ -1683,6 +1623,8 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
 }
 
 @media (max-width: 859px) {
+  .vu-hub-song-pills { grid-template-rows: repeat(3, auto); }
+
   .vu-hub[data-signed-in=true] {
     padding-bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   }
@@ -1733,11 +1675,9 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
 @media (max-width: 610px) {
   .vu-hub-top-inner { width: calc(100% - 20px); }
   .vu-hub-brand span { display: none; }
-  .vu-account-part { display: none; }
   .vu-hub-body { padding-top: 16px; }
   .vu-hub-regular-chips,
   .vu-hub-fields { grid-template-columns: 1fr; }
-  .vu-hub-welcome-cta { width: 100%; }
   .vu-live-piles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vu-calendar-day {
     min-height: 46px;
