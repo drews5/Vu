@@ -4,10 +4,9 @@ import { Award } from 'lucide-react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import aboutGroupPhoto from '../assets/about-group.webp';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const repertoire = [
     { title: 'Back to Black', artist: 'Amy Winehouse' },
     { title: 'Black Horse and the Cherry Tree', artist: 'KT Tunstall' },
@@ -35,11 +34,11 @@ const SongCard = memo(function SongCard({
             <h3 className="text-[#2B4C6F] mb-1.5 group-hover:text-[#597AA2] transition-colors font-yearbook" style={{ ...fontYearbook, fontSize: '20px' }}>
                 {song.title}
             </h3>
-            <p className="text-[#486488] font-medium" style={{ ...fontInter, fontSize: '15px' }}>
+            <p className="text-[#486488] font-medium" style={{ ...fontBody, fontSize: '15px' }}>
                 {song.artist}
             </p>
             {song.note && (
-                <p className="text-[#2B4C6F]/70 text-sm italic mt-1" style={fontInter}>
+                <p className="text-[#2B4C6F]/70 text-sm italic mt-1" style={fontBody}>
                     {song.note}
                 </p>
             )}
@@ -85,7 +84,7 @@ export function About() {
                     <h1 className="relative z-[3] text-white font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
                         About Us
                     </h1>
-                    <p className="relative z-[3] mt-2 text-sm md:text-base text-white/90" style={fontInter}>
+                    <p className="relative z-[3] mt-2 text-sm md:text-base text-white/90" style={fontBody}>
                         University of Minnesota gender-inclusive a cappella since 2011.
                     </p>
                 </div>
@@ -98,7 +97,7 @@ export function About() {
                         <h2 className="text-[#2B4C6F] mb-4 md:mb-6 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(32px, 6vw, 48px)' }}>
                             Our Mission
                         </h2>
-                        <div className="space-y-4 text-[#2B4C6F] leading-relaxed" style={{ ...fontInter, fontSize: '17px', lineHeight: '1.7' }}>
+                        <div className="space-y-4 text-[#2B4C6F] leading-relaxed" style={{ ...fontBody, fontSize: '17px', lineHeight: '1.7' }}>
                             <p>
                                 Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.
                             </p>
@@ -118,7 +117,7 @@ export function About() {
                         </div>
                         <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#8FA8C8]/30 bg-[#EDF2F8]/75 p-4 text-[#2B4C6F]">
                             <Award className="mt-0.5 h-5 w-5 shrink-0 text-[#2B4C6F]" aria-hidden="true" />
-                            <p className="text-sm leading-relaxed" style={fontInter}>
+                            <p className="text-sm leading-relaxed" style={fontBody}>
                                 <strong className="font-semibold">2026 Tony Diggs Excellence Award Winner:</strong> Honored by the University of Minnesota for Excellence in Event Planning.
                             </p>
                         </div>
@@ -141,7 +140,7 @@ export function About() {
                 <h2 className="text-[#2B4C6F] mb-3 md:mb-4 px-2 md:px-0 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(32px, 6vw, 48px)' }}>
                     Our Repertoire
                 </h2>
-                <p className="text-[#2B4C6F] mb-6 px-2 md:px-0 max-w-3xl" style={{ ...fontInter, fontSize: '17px', lineHeight: '1.7' }}>
+                <p className="text-[#2B4C6F] mb-6 px-2 md:px-0 max-w-3xl" style={{ ...fontBody, fontSize: '17px', lineHeight: '1.7' }}>
                     Each semester, Vocal U chooses half of our existing songs to carry over and selects new arrangements by a group vote.
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3" style={{ gap: '20px' }}>

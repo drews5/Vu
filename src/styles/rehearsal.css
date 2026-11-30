@@ -16,7 +16,7 @@
   min-height: 460px;
   margin-inline: -12px;
   isolation: isolate;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-body);
 }
 .vu-rehearsal[data-fullscreen=true] {
   position: fixed;
@@ -33,7 +33,7 @@
 }
 .vu-rehearsal button, .vu-rehearsal a, .vu-rehearsal select { -webkit-tap-highlight-color: transparent; }
 .vu-rehearsal button { cursor: pointer; }
-.vu-rehearsal :is(button, h3, input, select) { font-family: 'Inter', sans-serif; }
+.vu-rehearsal :is(button, h3, input, select) { font-family: var(--font-body); }
 .vu-rehearsal button:disabled { opacity: 0.42; cursor: default; }
 .vu-rehearsal :is(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid #2b6cb0; outline-offset: 2px; }
 .vu-rehearsal svg { flex-shrink: 0; }
@@ -1656,7 +1656,7 @@
 /* Usage Stats inside Director Panel */
 .vu-usage-panel.is-compact { display: grid; gap: 10px; }
 .vu-usage-panel .vu-hub-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.vu-usage-panel h2 { font-family: 'Inter', sans-serif; font-size: 0.85rem; font-weight: 700; color: var(--navy); }
+.vu-usage-panel h2 { font-family: var(--font-body); font-size: 0.85rem; font-weight: 700; color: var(--navy); }
 .vu-usage-tabs { display: inline-flex; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: var(--desk); gap: 2px; }
 .vu-usage-tabs button {
   min-height: 26px; padding: 2px 8px; border-radius: 6px; font-size: 0.72rem; font-weight: 650; color: var(--subtle);

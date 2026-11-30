@@ -3,10 +3,9 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { Instagram, Facebook, Youtube } from 'lucide-react';
 import footerLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const TikTokIcon = memo(function TikTokIcon({ className }: { className?: string }) {
   return (
     <svg className={className} fill="currentColor" viewBox="0 0 24 24">
@@ -49,7 +48,7 @@ export const Footer = memo(function Footer() {
             <h3 className="mb-2 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(15px, 2vw, 18px)' }}>
               RESOURCES
             </h3>
-            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 gap-y-2 md:space-y-2 w-full" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 gap-y-2 md:space-y-2 w-full" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
               {resourceLinks.map((link) => (
                 <li key={link.label}>
                   {link.external ? (
@@ -71,7 +70,7 @@ export const Footer = memo(function Footer() {
             </h3>
             <div className="flex flex-col items-start gap-3 md:gap-0 w-full">
               <div className="mb-1 md:mb-4 relative max-w-full">
-                <button onClick={handleCopy} className="text-white/85 hover:text-white transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontInter, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+                <button onClick={handleCopy} className="text-white/85 hover:text-white transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
                   vocalu@umn.edu
                   <span className={`absolute -top-8 left-0 bg-white text-[#2B4C6F] text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold ${copied ? 'opacity-100' : 'opacity-0'}`}>
                     COPIED!
@@ -89,7 +88,7 @@ export const Footer = memo(function Footer() {
           </div>
         </div>
         <div className="pt-4 md:pt-8 border-t border-white/15">
-          <p className="text-white/75 text-xs md:text-sm text-center" style={fontInter}>
+          <p className="text-white/75 text-xs md:text-sm text-center" style={fontBody}>
             &copy; {new Date().getFullYear()} Vocal U A Cappella. This group is a Registered Student Organization and is independent of the University of Minnesota.
           </p>
         </div>

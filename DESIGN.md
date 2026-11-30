@@ -8,7 +8,7 @@ The site should feel like a real student music group: polished enough for bookin
 - Navy: `#2E4C6D`
 - White: `#FFFFFF`
 - Yearbook Solid for page and section headings
-- Inter for body copy, navigation, forms, and controls
+- DM Sans for body copy, navigation, forms, and controls
 
 Use title or sentence case. Yearbook Solid should stay at its regular weight.
 

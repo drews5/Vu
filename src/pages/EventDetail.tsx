@@ -14,13 +14,12 @@ import {
     isEventScheduleConfirmed,
 } from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
 import { getGoogleCalendarUrl, isEventUpcoming, isListedEventUpcoming } from '../utils/eventDate';
 import { getSafeExternalUrl } from '../utils/safeUrl';
 import currentShowcase from '../data/currentShowcase.json';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 interface EventData {
     slug: string;
     title: string;
@@ -299,7 +298,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                     {/* Back Button */}
                     <div className="p-6 md:p-8 pb-0">
                         <div className="inline-block hover:-translate-x-1 transition-transform duration-200">
-                            <Link to="/events" className="inline-flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-sm font-medium tracking-wider cursor-pointer" style={fontInter}>
+                            <Link to="/events" className="inline-flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-sm font-medium tracking-wider cursor-pointer" style={fontBody}>
                                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                                 Back to Events
                             </Link>
@@ -310,7 +309,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                             {/* Header Info */}
                             <motion.div variants={childVariants}>
                                 <div className="flex justify-start mb-2 relative">
-                                    <button type="button" onClick={handleCopyInfo} className="flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-xs font-semibold tracking-widest cursor-pointer group/copy relative" style={fontInter}>
+                                    <button type="button" onClick={handleCopyInfo} className="flex items-center gap-2 text-[#486488] hover:text-[#2B4C6F] transition-colors duration-200 text-xs font-semibold tracking-widest cursor-pointer group/copy relative" style={fontBody}>
                                         <Copy className="w-4 h-4" /> Copy Event Info
                                         <span className={`ml-2 bg-[#2B4C6F] text-white text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold whitespace-nowrap ${copied ? 'opacity-100' : 'opacity-0'}`}>
                                             COPIED!
@@ -320,12 +319,12 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                 <h1 className="text-[#2B4C6F] mb-4 leading-tight" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 72px)' }}>
                                     {event.title}
                                 </h1>
-                                <div className="flex flex-wrap gap-6 text-[#2B4C6F]/75" style={fontInter}>
+                                <div className="flex flex-wrap gap-6 text-[#2B4C6F]/75" style={fontBody}>
                                     <div className="flex items-center gap-2"><Calendar className="w-5 h-5 text-[#486488]" /><span>{event.date}</span></div>
                                     <div className="flex items-center gap-2"><Clock className="w-5 h-5 text-[#486488]" /><span>{event.time}{showcase ? ' CT' : ''}</span></div>
                                 </div>
                                 {showcase && (
-                                    <p className="mt-4 text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>
+                                    <p className="mt-4 text-[#2B4C6F] leading-relaxed text-lg" style={fontBody}>
                                         {event.description}
                                     </p>
                                 )}
@@ -345,7 +344,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                         </motion.div>
                                     )}
                                     {!showcase && <motion.div variants={childVariants} className="prose prose-lg max-w-none">
-                                        <p className="whitespace-pre-wrap text-[#2B4C6F] leading-relaxed text-lg" style={fontInter}>{event.description}</p>
+                                        <p className="whitespace-pre-wrap text-[#2B4C6F] leading-relaxed text-lg" style={fontBody}>{event.description}</p>
                                     </motion.div>}
                                 </div>
                                 {/* Right Column: Actions and Location */}
@@ -358,16 +357,16 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                             </a>
                                         )}
                                         {isUpcoming && hasConfirmedSchedule && (
-                                            <a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontInter}>
+                                            <a href={getCalendarUrl()} target="_blank" rel="noopener noreferrer" className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontBody}>
                                                 <Calendar className="w-5 h-5 text-[#8FA8C8]" /> Add to Calendar
                                             </a>
                                         )}
                                         {isUpcoming && (
-                                            <a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:translate-x-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontInter}>
+                                            <a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:translate-x-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontBody}>
                                                 <Navigation className="w-5 h-5 text-[#8FA8C8]" /> Navigate to Venue
                                             </a>
                                         )}
-                                        <button onClick={handleShare} className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontInter}>
+                                        <button onClick={handleShare} className="w-full bg-white text-[#2B4C6F] border border-gray-200 py-4 rounded-2xl flex items-center justify-center gap-3 hover:border-[#8FA8C8] hover:-translate-y-0.5 active:scale-[0.97] transition-all duration-200 cursor-pointer" style={fontBody}>
                                             <Share2 className="w-5 h-5 text-[#8FA8C8]" /> Share Event
                                         </button>
                                     </div>
@@ -376,9 +375,9 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                         <div className="flex items-start gap-3">
                                             <MapPin className="w-6 h-6 text-[#486488] shrink-0 mt-1" />
                                             <div>
-                                                <h4 className="font-bold text-[#2B4C6F]" style={fontInter}>Location</h4>
-                                                <p className="text-[#2B4C6F]/85 text-sm leading-relaxed" style={fontInter}>{event.location}</p>
-                                                <p className="text-[#486488] text-xs leading-relaxed mt-1" style={fontInter}>{event.address}</p>
+                                                <h4 className="font-bold text-[#2B4C6F]" style={fontBody}>Location</h4>
+                                                <p className="text-[#2B4C6F]/85 text-sm leading-relaxed" style={fontBody}>{event.location}</p>
+                                                <p className="text-[#486488] text-xs leading-relaxed mt-1" style={fontBody}>{event.address}</p>
                                             </div>
                                         </div>
                                     </div>

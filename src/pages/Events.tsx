@@ -16,11 +16,10 @@ import {
   mergeWithLocalEvents,
 } from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
 import { getGoogleCalendarUrl, isListedEventUpcoming } from '../utils/eventDate';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 
 function getPastVisibleCardCount(width: number) {
     if (width >= 1024) return 3;
@@ -161,7 +160,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                 {/* Content Section */}
                 <div className="p-6 md:p-8 flex flex-col flex-grow justify-center relative bg-white">
                     <div className="flex justify-between items-end mb-1.5">
-                        <div className="flex items-center gap-2 text-[#486488] font-semibold text-xs tracking-widest uppercase" style={fontInter}>
+                        <div className="flex items-center gap-2 text-[#486488] font-semibold text-xs tracking-widest uppercase" style={fontBody}>
                             <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
                             {event.date}, {event.year}
                         </div>
@@ -175,7 +174,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                     <h3 className="text-[#2B4C6F] text-2xl md:text-3xl leading-tight mb-2 group-hover:text-[#597AA2] transition-colors font-yearbook" style={fontYearbook}>
                         {event.title}
                     </h3>
-                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/75 text-sm mb-4" style={fontInter}>
+                    <div className="flex flex-wrap gap-y-2 gap-x-6 text-[#2B4C6F]/75 text-sm mb-4" style={fontBody}>
                         <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-[#486488]" />
                             {event.time}
@@ -186,7 +185,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                         </div>
                     </div>
                     <div className="flex flex-col gap-4">
-                        <p className="text-[#2B4C6F]/80 text-sm md:text-[15px] line-clamp-2 md:line-clamp-3 leading-relaxed max-w-2xl" style={fontInter}>
+                        <p className="text-[#2B4C6F]/80 text-sm md:text-[15px] line-clamp-2 md:line-clamp-3 leading-relaxed max-w-2xl" style={fontBody}>
                             {event.description}
                         </p>
                         {isUpcoming && (
@@ -197,7 +196,7 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                                     className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
                                     <Calendar className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Add to Calendar</span>
+                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Add to Calendar</span>
                                 </motion.a>
                                 <motion.a href={getNavigationUrl()} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
                                     whileHover={{ x: 4 }}
@@ -205,11 +204,11 @@ const UnifiedEventCard = memo(function UnifiedEventCard({ event }: { event: Even
                                     className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer"
                                 >
                                     <Navigation className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Navigate</span>
+                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Navigate</span>
                                 </motion.a>
                                 <motion.button type="button" onClick={handleShare} whileHover={{ y: -2 }} whileTap={{ scale: 0.95 }} className="flex-1 md:flex-none flex items-center justify-center gap-2 bg-white text-[#2B4C6F] px-4 py-2.5 rounded-full hover:bg-[#EDF2F8] hover:border-[#2B4C6F]/40 transition-all duration-200 border border-[#8FA8C8]/45 cursor-pointer">
                                     <Share2 className="w-3.5 h-3.5 text-[#486488]" />
-                                    <span className="text-xs font-medium tracking-wide" style={fontInter}>Share</span>
+                                    <span className="text-xs font-medium tracking-wide" style={fontBody}>Share</span>
                                 </motion.button>
                             </div>
                         )}
@@ -227,7 +226,7 @@ const PastEventCard = memo(function PastEventCard({ event }: { event: Event }) {
                     <img src={event.image} alt={event.title} className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} loading="lazy" />
                 </div>
                 <div className="p-5 flex flex-col flex-grow">
-                    <div className="flex items-center gap-2 text-[#486488] font-bold text-xs tracking-[0.14em] mb-2 uppercase" style={fontInter}>
+                    <div className="flex items-center gap-2 text-[#486488] font-bold text-xs tracking-[0.14em] mb-2 uppercase" style={fontBody}>
                         {event.date}, {event.year}
                     </div>
                     <h3 className="text-[#2B4C6F] text-lg font-yearbook leading-tight group-hover:text-[#597AA2] transition-colors line-clamp-2" style={fontYearbook}>
@@ -363,7 +362,7 @@ export function Events() {
                         <h1 className="text-white mb-2 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
                             Events
                         </h1>
-                        <p className="text-white/90 tracking-wide text-xs md:text-base" style={fontInter}>
+                        <p className="text-white/90 tracking-wide text-xs md:text-base" style={fontBody}>
                             Join us for live performances, competitions, and more.
                         </p>
                     </div>

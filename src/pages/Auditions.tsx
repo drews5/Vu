@@ -4,10 +4,9 @@ import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { newbiesPhoto } from '../data/seasonPhotos';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 
 export function Auditions() {
   const auditionsDescription =
@@ -54,7 +53,7 @@ export function Auditions() {
           >
             Auditions
           </h1>
-          <p className="relative z-[3] mt-2 max-w-2xl text-sm text-white/90 md:text-base" style={fontInter}>
+          <p className="relative z-[3] mt-2 max-w-2xl text-sm text-white/90 md:text-base" style={fontBody}>
             Fall 2026 auditions have wrapped up &mdash; next auditions open in August 2027!
           </p>
         </div>
@@ -67,7 +66,7 @@ export function Auditions() {
         style={{ borderRadius: '16px' }}
       >
         <div className="space-y-6 md:col-span-7">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#EDF2F8] px-3.5 py-1.5 text-xs font-semibold tracking-wider text-[#2B4C6F] uppercase" style={fontInter}>
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#EDF2F8] px-3.5 py-1.5 text-xs font-semibold tracking-wider text-[#2B4C6F] uppercase" style={fontBody}>
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             Fall 2026 Recap
           </div>
@@ -76,27 +75,27 @@ export function Auditions() {
             Welcome to our 9 Fall 2026 Newbies!
           </h2>
 
-          <p className="text-[#2B4C6F] leading-relaxed" style={{ ...fontInter, fontSize: '17px', lineHeight: 1.7 }}>
+          <p className="text-[#2B4C6F] leading-relaxed" style={{ ...fontBody, fontSize: '17px', lineHeight: 1.7 }}>
             Thank you to everyone who came out and sang with us this fall! We welcomed nine incredible new voices
             into the Vocal U family for the 2026&ndash;27 season.
           </p>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-2xl border border-[#8FA8C8]/25 bg-[#F8FAFC] p-5">
-              <div className="mb-2 flex items-center gap-2 text-[#2B4C6F] font-semibold" style={fontInter}>
+              <div className="mb-2 flex items-center gap-2 text-[#2B4C6F] font-semibold" style={fontBody}>
                 <Calendar className="h-4 w-4 text-[#486488]" aria-hidden="true" />
                 When is next?
               </div>
-              <p className="text-sm leading-relaxed text-[#486488]" style={fontInter}>
+              <p className="text-sm leading-relaxed text-[#486488]" style={fontBody}>
                 Auditions for Fall 2027 open in August right around Welcome Week at UMN.
               </p>
             </div>
             <div className="rounded-2xl border border-[#8FA8C8]/25 bg-[#F8FAFC] p-5">
-              <div className="mb-2 flex items-center gap-2 text-[#2B4C6F] font-semibold" style={fontInter}>
+              <div className="mb-2 flex items-center gap-2 text-[#2B4C6F] font-semibold" style={fontBody}>
                 <Music className="h-4 w-4 text-[#486488]" aria-hidden="true" />
                 What to expect
               </div>
-              <p className="text-sm leading-relaxed text-[#486488]" style={fontInter}>
+              <p className="text-sm leading-relaxed text-[#486488]" style={fontBody}>
                 Prepare about 60 seconds of a contemporary song (verse and chorus), plus a quick warm-up range check.
               </p>
             </div>

@@ -3,9 +3,8 @@ import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { Home, Search, Music } from 'lucide-react';
 import { Seo } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 
 export function NotFound() {
     const missingPath = typeof window !== 'undefined' ? window.location.pathname : '/404';
@@ -80,7 +79,7 @@ export function NotFound() {
                         OFF-KEY!
                     </h2>
                     <p
-                        style={fontInter}
+                        style={fontBody}
                         className="text-gray-600 text-lg md:text-xl max-w-md mx-auto leading-relaxed"
                     >
                         Looks like this page lost its pitch. We couldn't find the arrangement you were looking for.
@@ -94,7 +93,7 @@ export function NotFound() {
                     <Link
                         to="/"
                         className="w-full sm:w-auto bg-[#2B4C6F] text-white px-8 py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-[#1a3249] transition-all hover:-translate-y-1 active:scale-95 group"
-                        style={fontInter}
+                        style={fontBody}
                     >
                         <Home className="w-5 h-5" />
                         Back to Home
@@ -103,7 +102,7 @@ export function NotFound() {
                     <Link
                         to="/events"
                         className="w-full sm:w-auto bg-white text-[#2B4C6F] px-8 py-4 rounded-2xl font-bold border-2 border-gray-100 flex items-center justify-center gap-2 hover:border-[#8FA8C8] hover:text-[#8FA8C8] transition-all hover:-translate-y-1 active:scale-95 group"
-                        style={fontInter}
+                        style={fontBody}
                     >
                         <Search className="w-5 h-5" />
                         Find Events
@@ -117,7 +116,7 @@ export function NotFound() {
                     <Link
                         to="/"
                         className="text-[#8FA8C8] font-bold tracking-widest text-sm flex items-center justify-center gap-2 hover:text-[#2B4C6F] transition-colors"
-                        style={fontInter}
+                        style={fontBody}
                     >
                         GET BACK IN TUNE
                     </Link>

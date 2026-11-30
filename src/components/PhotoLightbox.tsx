@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 
 export interface LightboxPhoto {
   src: string;
@@ -115,13 +115,13 @@ export function PhotoLightbox({
                   {currentPhoto.title}
                 </h3>
                 {currentPhoto.subtitle && (
-                  <p className="text-sm text-[#486488]" style={{ fontFamily: 'Inter, sans-serif' }}>
+                  <p className="text-sm text-[#486488]" style={fontBody}>
                     {currentPhoto.subtitle}
                   </p>
                 )}
               </div>
               {hasMultiple && (
-                <span className="text-xs font-semibold text-[#486488]" style={{ fontFamily: 'Inter, sans-serif' }}>
+                <span className="text-xs font-semibold text-[#486488]" style={fontBody}>
                   {activeIndex + 1} / {photos.length}
                 </span>
               )}

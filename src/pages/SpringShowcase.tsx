@@ -6,13 +6,12 @@ import showcasePhoto from '../assets/spring-showcase.jpg';
 import { PageTransition } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { loadSupabase } from '../utils/loadSupabase';
 import { springShowcasePath, springShowcaseSlug, springShowcaseTitle } from '../utils/eventRoutes';
 import { copyText } from '../utils/clipboard';
 import { getGoogleCalendarUrl, isEventUpcoming, parseEventDate } from '../utils/eventDate';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const inviteDescription =
   'Our annual Spring Showcase is back! Join us for an evening of a cappella. Friends, family, students, and the community are welcome.';
 const showcaseDescription = 'Our annual Spring Showcase is back! Join us for an evening of a cappella.';
@@ -108,7 +107,7 @@ function ActionButton({
       whileHover={{ y: -2 }}
       whileTap={{ scale: 0.98 }}
       className={`${baseClasses} ${styleClasses}`}
-      style={{ borderRadius: '12px', ...fontInter }}
+      style={{ borderRadius: '12px', ...fontBody }}
     >
       {icon}
       <span>{title}</span>
@@ -276,7 +275,7 @@ export function SpringShowcase() {
           <Link
             to="/events"
             className="inline-flex items-center gap-2 text-[#486488] font-medium transition-colors hover:text-[#2B4C6F]"
-            style={fontInter}
+            style={fontBody}
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Events
@@ -308,7 +307,7 @@ export function SpringShowcase() {
             <div className="absolute top-4 sm:top-6 left-4 sm:left-6 md:top-8 md:left-8">
               <span
                 className="bg-white/95 text-[#2B4C6F] px-4 py-2 text-[12px] font-yearbook border border-white"
-                style={{ borderRadius: '12px', ...fontInter, fontWeight: 700 }}
+                style={{ borderRadius: '12px', ...fontBody, fontWeight: 700 }}
               >
                 {isEventUpcoming(event.fullDate) ? "YOU'RE INVITED!" : 'SPRING 2026 ARCHIVE'}
               </span>
@@ -388,10 +387,10 @@ export function SpringShowcase() {
 
             {/* Description */}
             <div className="mt-8 md:mt-10 max-w-2xl border-t border-[#DDE7F0] pt-8 md:pt-10">
-              <p className="text-[#2B4C6F]/80 leading-relaxed text-[16px] sm:text-[17px] md:text-[18px]" style={fontInter}>
+              <p className="text-[#2B4C6F]/80 leading-relaxed text-[16px] sm:text-[17px] md:text-[18px]" style={fontBody}>
                 {event.description}
               </p>
-              <p className="font-bold text-[#2B4C6F] text-[16px] sm:text-[17px] md:text-[18px] mt-4" style={fontInter}>
+              <p className="font-bold text-[#2B4C6F] text-[16px] sm:text-[17px] md:text-[18px] mt-4" style={fontBody}>
                 {welcomeLine}
               </p>
             </div>

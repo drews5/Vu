@@ -7,12 +7,11 @@ import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { PhotoLightbox, type LightboxPhoto } from '../components/PhotoLightbox';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { fetchJson } from '../utils/network';
 import { getSafeExternalUrl } from '../utils/safeUrl';
 import { seasonPhotos } from '../data/seasonPhotos';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const YOUTUBE_API_KEY = 'AIzaSyDN6gIEwSBWQkwZ0LqcmzwQjwBJy3Pgq7Y';
 const YOUTUBE_PLAYLIST_ID = 'UUnTUlN8WPYoqaAgnR58dXBA';
 const INSTA_FEED_URL = 'https://feeds.behold.so/rWuujcErcs5hcWQ5MPPw';
@@ -93,10 +92,10 @@ const InstagramCard = memo(function InstagramCard({ post }: { post: InstaPost })
             </div>
             {post.caption && (
                 <div className="p-5 border-t border-gray-50 bg-white flex flex-col flex-1 justify-between">
-                    <p className="text-[#2B4C6F]/85 text-[13px] md:text-[14px] line-clamp-4 leading-relaxed" style={fontInter}>
+                    <p className="text-[#2B4C6F]/85 text-[13px] md:text-[14px] line-clamp-4 leading-relaxed" style={fontBody}>
                         {post.caption}
                     </p>
-                    <div className="mt-3 text-[#486488] text-xs font-semibold tracking-wide flex items-center gap-1.5" style={fontInter}>
+                    <div className="mt-3 text-[#486488] text-xs font-semibold tracking-wide flex items-center gap-1.5" style={fontBody}>
                         <Instagram className="w-3.5 h-3.5 text-[#8FA8C8]" />
                         <span>View on Instagram</span>
                     </div>
@@ -193,7 +192,7 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
             </div>
             <div className={`p-5 flex-grow flex flex-col justify-between transition-colors ${isHighlighted ? 'bg-[#EDF2F8]/40' : ''}`}>
                 <div>
-                    <div className="flex items-center gap-2 text-[#486488] mb-2 tracking-wider font-semibold text-xs" style={fontInter}>
+                    <div className="flex items-center gap-2 text-[#486488] mb-2 tracking-wider font-semibold text-xs" style={fontBody}>
                         <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
                         {dateStr}
                     </div>
@@ -202,7 +201,7 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
                     </h3>
                 </div>
                 {isHighlighted && (
-                    <p className="mt-3 text-[#2B4C6F]/75 text-sm leading-relaxed" style={fontInter}>
+                    <p className="mt-3 text-[#2B4C6F]/75 text-sm leading-relaxed" style={fontBody}>
                         Our complete competition set from the 2026 ICCA Quarterfinals.
                     </p>
                 )}
@@ -318,7 +317,7 @@ export function Media() {
                     <h1 className="text-white font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
                         Media
                     </h1>
-                    <p className="text-white/95 mt-2 max-w-2xl mx-auto text-sm md:text-base" style={fontInter}>
+                    <p className="text-white/95 mt-2 max-w-2xl mx-auto text-sm md:text-base" style={fontBody}>
                         Catch our latest performances, photoshoot highlights, and social updates.
                     </p>
                 </div>
@@ -345,7 +344,7 @@ export function Media() {
                                 <div key={i} className="aspect-video bg-gray-100 animate-pulse" style={{ borderRadius: '16px' }} />
                             ))
                         ) : youtubeError ? (
-                            <p className="col-span-full text-[#486488] text-center py-8" style={fontInter}>Unable to load additional videos.</p>
+                            <p className="col-span-full text-[#486488] text-center py-8" style={fontBody}>Unable to load additional videos.</p>
                         ) : (
                             videos.map((video) => (
                                 <VideoCard key={video.id || video.snippet.resourceId.videoId} item={video} onOpen={setActiveVideo} />
@@ -372,7 +371,7 @@ export function Media() {
                                 <div key={i} className="aspect-[4/5] bg-gray-100 animate-pulse" style={{ borderRadius: '16px' }} />
                             ))
                         ) : instagramError ? (
-                            <p className="col-span-full text-[#486488] text-center py-8" style={fontInter}>Unable to load Instagram feed.</p>
+                            <p className="col-span-full text-[#486488] text-center py-8" style={fontBody}>Unable to load Instagram feed.</p>
                         ) : (
                             instaPosts.map((post) => (
                                 <InstagramCard key={post.id} post={post} />
@@ -386,7 +385,7 @@ export function Media() {
             <motion.section variants={childVariants} className="mb-14 rounded-[20px] border border-[#8FA8C8]/25 bg-white p-6 md:p-10">
                 <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold uppercase tracking-widest mb-1" style={fontInter}>
+                        <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold uppercase tracking-widest mb-1" style={fontBody}>
                             <Camera className="w-4 h-4 text-[#8FA8C8]" />
                             2026–27 Season Gallery
                         </div>
@@ -397,7 +396,7 @@ export function Media() {
                     <Link
                         to="/members"
                         className="inline-flex items-center gap-2 text-sm font-semibold text-[#2B4C6F] underline underline-offset-4 hover:text-[#597AA2]"
-                        style={fontInter}
+                        style={fontBody}
                     >
                         View all portraits &amp; sections
                     </Link>
@@ -435,7 +434,7 @@ export function Media() {
                 <h2 className="text-[#2B4C6F] text-3xl md:text-4xl mb-4 font-yearbook" style={fontYearbook}>
                     Want more Media?
                 </h2>
-                <p className="text-[#2B4C6F]/75 max-w-xl mx-auto mb-8" style={fontInter}>
+                <p className="text-[#2B4C6F]/75 max-w-xl mx-auto mb-8" style={fontBody}>
                     If you're looking for additional media or want to reach out about something else, we'd love to hear from you.
                 </p>
                 <motion.div whileHover={{ x: 6 }} whileTap={{ scale: 0.95 }} className="inline-block">

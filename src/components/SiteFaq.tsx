@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import siteContent from '../data/siteContent.json';
 import memberGroups from '../data/memberGroups.json';
 
@@ -17,7 +17,7 @@ export function SiteFaq() {
               {question}
               <Plus aria-hidden="true" className="size-5 shrink-0 transition-transform duration-200 group-open:rotate-45" />
             </summary>
-            <div className="px-5 pb-6" style={{ fontFamily: 'Inter, sans-serif', fontSize: '16px', lineHeight: 1.7 }}>
+            <div className="px-5 pb-6" style={{ ...fontBody, fontSize: '16px', lineHeight: 1.7 }}>
               <p>{answer}</p>
               {includeMembers && (
                 <dl className="mt-4 space-y-3">

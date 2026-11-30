@@ -19,13 +19,12 @@ import {
   mergeWithLocalEvents,
 } from '../utils/eventRoutes';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
 import { isListedEventUpcoming } from '../utils/eventDate';
 import { SiteFaq } from '../components/SiteFaq';
 import currentShowcase from '../data/currentShowcase.json';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const LazyContactForm = lazy(() => import('../components/ContactForm').then((m) => ({ default: m.ContactForm })));
 
 interface FeaturedEvent {
@@ -118,7 +117,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
       </div>
       <div className="p-6 flex flex-col flex-grow">
         <div className="flex items-center mb-1">
-          <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold" style={fontInter}>
+          <div className="flex items-center gap-2 text-[#486488] text-xs font-semibold" style={fontBody}>
             <Calendar className="w-3.5 h-3.5 text-[#8FA8C8]" />
             {event.date}
           </div>
@@ -129,7 +128,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         >
           {event.title}
         </h3>
-        <div className="mt-auto flex items-center gap-2 text-[#2B4C6F]/75 text-sm" style={fontInter}>
+        <div className="mt-auto flex items-center gap-2 text-[#2B4C6F]/75 text-sm" style={fontBody}>
           <MapPin className="w-3.5 h-3.5 shrink-0 text-[#486488]" />
           <span className="truncate">{event.location}</span>
         </div>
@@ -586,7 +585,7 @@ export function Home() {
 
           <div
             className="space-y-4 text-[#2B4C6F] leading-relaxed mb-6"
-            style={{ ...fontInter, fontSize: '17px', fontWeight: '400', lineHeight: '1.7' }}
+            style={{ ...fontBody, fontSize: '17px', fontWeight: '400', lineHeight: '1.7' }}
           >
             <p>
               Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in
@@ -651,7 +650,7 @@ export function Home() {
             >
               Events
             </h2>
-            <p className="text-white/90 font-normal tracking-wide text-sm md:text-base" style={fontInter}>
+            <p className="text-white/90 font-normal tracking-wide text-sm md:text-base" style={fontBody}>
               Join us for live performances, competitions, and more.
             </p>
           </div>

@@ -6,13 +6,12 @@ import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { PhotoLightbox, type LightboxPhoto } from '../components/PhotoLightbox';
 import { Seo, toAbsoluteUrl, type SeoSchema } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import memberGroups from '../data/memberGroups.json';
 import savedMemberDetails from '../data/memberDetails.json';
 import { seasonPhotos, type SeasonPhotoCategory } from '../data/seasonPhotos';
 import heroGroupPhoto from '../assets/about-group.webp';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const memberDetails: Record<string, { major: string; year: string; officer?: string; label?: string }> = savedMemberDetails;
 
 const portraitModules = import.meta.glob<string>('../assets/members/*.webp', {
@@ -131,7 +130,7 @@ export function Members() {
             >
               Our Members
             </h1>
-            <p className="mx-auto mt-2 max-w-2xl text-sm text-white/90 md:text-base" style={fontInter}>
+            <p className="mx-auto mt-2 max-w-2xl text-sm text-white/90 md:text-base" style={fontBody}>
               Meet the 16 voices of Vocal U for our 2026–27 season.
             </p>
           </div>
@@ -193,7 +192,7 @@ export function Members() {
                     </h3>
 
                     {details && (
-                      <div className="mt-auto space-y-1 pt-1 leading-snug" style={fontInter}>
+                      <div className="mt-auto space-y-1 pt-1 leading-snug" style={fontBody}>
                         {roleLabel ? (
                           <span className="inline-block rounded-full bg-[#EDF2F8] px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#2B4C6F]">
                             {roleLabel}
@@ -230,7 +229,7 @@ export function Members() {
             >
               Sections, Classes &amp; Leadership
             </h2>
-            <p className="mt-1.5 text-sm md:text-base text-[#486488]" style={fontInter}>
+            <p className="mt-1.5 text-sm md:text-base text-[#486488]" style={fontBody}>
               Highlights from our November 2026 Stone Arch Bridge &amp; Mill City photoshoot.
             </p>
           </div>
@@ -249,7 +248,7 @@ export function Members() {
                       ? 'bg-[#2B4C6F] text-white shadow-sm'
                       : 'border border-[#8FA8C8]/45 bg-white text-[#2B4C6F] hover:border-[#2B4C6F]'
                   }`}
-                  style={fontInter}
+                  style={fontBody}
                 >
                   {tab.label}
                 </button>
@@ -285,7 +284,7 @@ export function Members() {
                 <h3 className="text-lg text-[#2B4C6F] font-yearbook" style={fontYearbook}>
                   {photo.title}
                 </h3>
-                <p className="mt-0.5 text-sm text-[#486488]" style={fontInter}>
+                <p className="mt-0.5 text-sm text-[#486488]" style={fontBody}>
                   {photo.subtitle}
                 </p>
               </div>

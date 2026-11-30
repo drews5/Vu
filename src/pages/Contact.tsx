@@ -5,11 +5,10 @@ import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
-import { fontYearbook } from '../styles/fonts';
+import { fontBody, fontYearbook } from '../styles/fonts';
 import { contactEmail, submitContactMessage } from '../utils/contact';
 import siteContent from '../data/siteContent.json';
 
-const fontInter = { fontFamily: 'Inter, sans-serif' };
 const TikTokIcon = ({ className }: { className?: string }) => {
     return (
         <svg className={className} fill="currentColor" viewBox="0 0 24 24">
@@ -49,7 +48,7 @@ export function Contact() {
     }, []);
     const inputClass =
         'w-full px-4 py-3 border-2 border-[#A3B8D3] focus:border-[#8FA8C8] focus:outline-none transition-colors';
-    const inputStyle = { borderRadius: '12px', ...fontInter, fontSize: '16px' };
+    const inputStyle = { borderRadius: '12px', ...fontBody, fontSize: '16px' };
     return (
         <PageTransition className="pb-8 md:pb-16">
             <Seo
@@ -85,7 +84,7 @@ export function Contact() {
                         <h1 className="text-white mb-2 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
                             Contact Us
                         </h1>
-                        <p className="text-white text-sm md:text-base" style={fontInter}>
+                        <p className="text-white text-sm md:text-base" style={fontBody}>
                             We'd love to hear from you!
                         </p>
                     </div>
@@ -100,25 +99,25 @@ export function Contact() {
                     <form id="contact-form" onSubmit={handleSubmit} aria-busy={status === 'sending'} className="scroll-mt-32 space-y-6">
                         <fieldset disabled={status === 'sending'} className="m-0 min-w-0 space-y-6 border-0 p-0 disabled:opacity-65">
                           <div>
-                              <label htmlFor="contact-name" className="block text-[#2B4C6F] mb-2" style={{ ...fontInter, fontSize: '16px' }}>
+                              <label htmlFor="contact-name" className="block text-[#2B4C6F] mb-2" style={{ ...fontBody, fontSize: '16px' }}>
                                   Name
                               </label>
                               <input type="text" id="contact-name" name="name" value={formData.name} onChange={handleChange} required maxLength={100} autoComplete="name" className={inputClass} style={inputStyle} />
                           </div>
                           <div>
-                              <label htmlFor="contact-email" className="block text-[#2B4C6F] mb-2" style={{ ...fontInter, fontSize: '16px' }}>
+                              <label htmlFor="contact-email" className="block text-[#2B4C6F] mb-2" style={{ ...fontBody, fontSize: '16px' }}>
                                   Email
                               </label>
                               <input type="email" id="contact-email" name="email" value={formData.email} onChange={handleChange} required maxLength={254} autoComplete="email" className={inputClass} style={inputStyle} />
                           </div>
                           <div>
-                              <label htmlFor="contact-subject" className="block text-[#2B4C6F] mb-2" style={{ ...fontInter, fontSize: '16px' }}>
+                              <label htmlFor="contact-subject" className="block text-[#2B4C6F] mb-2" style={{ ...fontBody, fontSize: '16px' }}>
                                   Subject
                               </label>
                               <input type="text" id="contact-subject" name="subject" value={formData.subject} onChange={handleChange} required maxLength={150} className={inputClass} style={inputStyle} />
                           </div>
                           <div>
-                              <label htmlFor="contact-message" className="block text-[#2B4C6F] mb-2" style={{ ...fontInter, fontSize: '16px' }}>
+                              <label htmlFor="contact-message" className="block text-[#2B4C6F] mb-2" style={{ ...fontBody, fontSize: '16px' }}>
                                   Message
                               </label>
                               <textarea id="contact-message" name="message" value={formData.message} onChange={handleChange} required maxLength={5000} rows={5} className={`${inputClass} resize-none`} style={inputStyle} />
@@ -127,12 +126,12 @@ export function Contact() {
                               {status === 'sending' ? 'Sending...' : 'Send Message'}
                           </motion.button>
                           {status === 'success' && (
-                              <p role="status" className="text-green-600 text-center" style={fontInter}>
+                              <p role="status" className="text-green-600 text-center" style={fontBody}>
                                   Thank you! Your message has been sent.
                               </p>
                           )}
                           {status === 'error' && (
-                              <p role="alert" className="text-red-600 text-center" style={fontInter}>
+                              <p role="alert" className="text-red-600 text-center" style={fontBody}>
                                   We couldn't send your message. Your details are still here. Please try again.
                               </p>
                           )}
@@ -151,10 +150,10 @@ export function Contact() {
                                     <Mail className="w-6 h-6 text-white" />
                                 </div>
                                 <div>
-                                    <h3 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '17px', fontWeight: '600' }}>
+                                    <h3 className="text-[#2B4C6F] mb-1" style={{ ...fontBody, fontSize: '17px', fontWeight: '600' }}>
                                         Email
                                     </h3>
-                                    <a href={`mailto:${contactEmail}`} className="text-[#2B4C6F]/80 underline underline-offset-4 hover:text-[#2B4C6F]" style={{ ...fontInter, fontSize: '16px' }}>
+                                    <a href={`mailto:${contactEmail}`} className="text-[#2B4C6F]/80 underline underline-offset-4 hover:text-[#2B4C6F]" style={{ ...fontBody, fontSize: '16px' }}>
                                         {contactEmail}
                                     </a>
                                 </div>
@@ -164,10 +163,10 @@ export function Contact() {
                                     <MessageCircle className="w-6 h-6 text-white" />
                                 </div>
                                 <div>
-                                    <h3 className="text-[#2B4C6F] mb-1" style={{ ...fontInter, fontSize: '17px', fontWeight: '600' }}>
+                                    <h3 className="text-[#2B4C6F] mb-1" style={{ ...fontBody, fontSize: '17px', fontWeight: '600' }}>
                                         Instagram DMs
                                     </h3>
-                                    <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#486488] font-medium hover:text-[#2B4C6F] transition-all duration-300 inline-block underline underline-offset-4" style={{ ...fontInter, fontSize: '16px' }}>
+                                    <a href="https://www.instagram.com/vocal_u" target="_blank" rel="noopener noreferrer" className="text-[#486488] font-medium hover:text-[#2B4C6F] transition-all duration-300 inline-block underline underline-offset-4" style={{ ...fontBody, fontSize: '16px' }}>
                                         @vocal_u
                                     </a>
                                 </div>
@@ -195,7 +194,7 @@ export function Contact() {
                         <h2 className="mb-4 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(28px, 5vw, 36px)' }}>
                             Interested in joining?
                         </h2>
-                        <p className="mb-6 leading-relaxed" style={{ ...fontInter, fontSize: '16px', lineHeight: '1.7' }}>
+                        <p className="mb-6 leading-relaxed" style={{ ...fontBody, fontSize: '16px', lineHeight: '1.7' }}>
                             We hold auditions at the beginning of each semester. Follow us on social media to stay
                             updated on audition dates and other opportunities to get involved!
                         </p>
@@ -210,8 +209,8 @@ export function Contact() {
             <motion.section id="booking" variants={childVariants} aria-labelledby="booking-heading" className="vu-page-hero mt-6 scroll-mt-32 bg-[#2B4C6F] px-6 py-8 text-white md:p-10">
                 <div className="relative z-10 max-w-3xl">
                     <h2 id="booking-heading" style={{ ...fontYearbook, fontSize: 'clamp(28px, 5vw, 40px)' }}>{siteContent.booking.heading}</h2>
-                    <p className="mt-4 leading-relaxed" style={{ ...fontInter, fontSize: '17px' }}>{siteContent.booking.description}</p>
-                    <p className="mt-3 leading-relaxed" style={{ ...fontInter, fontSize: '16px' }}>{siteContent.booking.details}</p>
+                    <p className="mt-4 leading-relaxed" style={{ ...fontBody, fontSize: '17px' }}>{siteContent.booking.description}</p>
+                    <p className="mt-3 leading-relaxed" style={{ ...fontBody, fontSize: '16px' }}>{siteContent.booking.details}</p>
                     <a href="#contact-form" className="mt-6 inline-block rounded-xl bg-white px-6 py-3 text-[#2B4C6F] transition-colors hover:bg-[#EDF2F8] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white" style={{ ...fontYearbook, fontSize: '18px' }}>
                         Send a booking request
                     </a>
