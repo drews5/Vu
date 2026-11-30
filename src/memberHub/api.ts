@@ -40,14 +40,37 @@ export async function writeHub(code: string, [action, payload]: Action) {
 
 export function httpsLink(value: string | null) {
   if (!value) return undefined;
+  const trimmed = value.trim();
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined;
+    const url = new URL(candidate);
+    return url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.') ? url.href : undefined;
   } catch { return undefined; }
+}
+
+export function linkPreview(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const host = url.hostname.replace(/^www\./i, '');
+    const path = url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, '');
+    const shortPath = path.length > 34 ? `${path.slice(0, 31)}…` : path;
+    return `${host}${shortPath}`;
+  } catch {
+    return rawUrl;
+  }
 }
 
 export type RosterEntry = { id: string; name: string; claimed: boolean; requiresSetup: boolean };
 export type Rehearsal = { id: string; day: string; time: string; room: string; targets: string };
+
+const WEDNESDAY_MOVE_DAY = '2026-11-30';
+function normalizeRehearsalRoom(item: Rehearsal): Rehearsal {
+  if (item.day >= WEDNESDAY_MOVE_DAY && item.room === 'Ferguson 123') {
+    const weekday = new Date(item.day + 'T00:00:00Z').getUTCDay();
+    if (weekday === 3) return { ...item, room: 'Ferguson 105' };
+  }
+  return item;
+}
 
 export async function readRoster(): Promise<RosterEntry[]> {
   const client = await loadSupabase();
@@ -82,7 +105,7 @@ export async function readRehearsals(token: string, action = 'list', fields: Par
   const client = await loadSupabase();
   const { data, error } = await client.rpc('vu_hub_rehearsals', { p_token: token, p_action: action, p_data: fields });
   if (error) throw new HubError(error.code, error.message);
-  return data;
+  return (data as Rehearsal[]).map(normalizeRehearsalRoom);
 }
 
 export type PracticeData = { memberId: string; settings: Record<string, unknown> };
@@ -101,9 +124,64 @@ export async function setMemberView(token: string, enabled: boolean) {
 }
 
 export type FormBanner = { id: string; label: string; url: string; open: boolean };
-export async function readFormBanners(token: string, fields?: Partial<FormBanner>): Promise<FormBanner[]> {
+export async function readFormBanners(
+  token: string,
+  fields?: Partial<FormBanner>,
+  action: 'list' | 'save' | 'remove' = fields ? 'save' : 'list',
+): Promise<FormBanner[]> {
   const client = await loadSupabase();
-  const { data, error } = await client.rpc('vu_hub_forms', { p_token: token, p_action: fields ? 'save' : 'list', p_data: fields ?? {} });
+  const { data, error } = await client.rpc('vu_hub_forms', { p_token: token, p_action: action, p_data: fields ?? {} });
+  if (error) throw new HubError(error.code, error.message);
+  return data;
+}
+
+export type RecommendedSongInfo = {
+  songId: string;
+  songTitle?: string;
+  note?: string;
+  updatedBy?: string;
+};
+
+export async function readHubMdSong(
+  token: string,
+  action: 'get' | 'recommend' | 'saveSong' = 'get',
+  songId?: string,
+  data?: Record<string, unknown>,
+): Promise<{ recommendedSong: RecommendedSongInfo | null; mdData: unknown }> {
+  const client = await loadSupabase();
+  const { data: result, error } = await client.rpc('vu_hub_md_song', {
+    p_token: token,
+    p_action: action,
+    p_song: songId ?? null,
+    p_data: data ?? {},
+  });
+  if (error) throw new HubError(error.code, error.message);
+  return result;
+}
+
+export type ProblemMeasureStat = {
+  measure: number;
+  flags: number;
+  circles: number;
+  total: number;
+};
+
+export type ProblemSpotCoord = {
+  page: number;
+  x: number;
+  y: number;
+  measure?: number | null;
+};
+
+export type ProblemAreasResult = {
+  measures: ProblemMeasureStat[];
+  spots: ProblemSpotCoord[];
+  memberCount: number;
+};
+
+export async function readProblemAreas(token: string, songId: string): Promise<ProblemAreasResult> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_problem_areas', { p_token: token, p_song: songId });
   if (error) throw new HubError(error.code, error.message);
   return data;
 }

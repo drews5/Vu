@@ -84,7 +84,7 @@ function demoVoting(): LiveSource {
 
 function DemoRehearsals() {
   const records = useRef<Rehearsal[]>([
-    { id: 'demo-date', day: centralDate(), time: '7–9 PM', room: 'Ferguson 123', targets: 'Warm-up\nRun measures 18–32\nRecord the full set' },
+    { id: 'demo-date', day: centralDate(), time: '7–9 PM', room: 'Ferguson 105', targets: 'Warm-up\nRun measures 18–32\nRecord the full set' },
   ]);
   const source = useCallback<RehearsalSource>(async (action = 'list', fields = {}) => {
     if (action === 'save' && fields.day) {

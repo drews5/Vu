@@ -1,5 +1,35 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { httpsLink, type HubState, type Person, type Resource, type RunAction } from './api';
+import { httpsLink, linkPreview, type HubState, type Person, type Resource, type RunAction } from './api';
+
+export const DEFAULT_QUICK_LINKS: Omit<Resource, 'id'>[] = [
+  { label: 'Main site', detail: '', url: 'https://www.vocalu.org' },
+  { label: 'Vocal U Drive', detail: '', url: 'https://drive.google.com/drive/folders/1whktwFavjbr8B3g6mcBTUxl_olFeNT3x' },
+  { label: 'GopherLink', detail: '', url: 'https://gopherlink.umn.edu/organization/vocalu' },
+  {
+    label: 'Anonymous feedback form',
+    detail: '',
+    url: 'https://docs.google.com/forms/d/e/1FAIpQLSdAybxoPSKkR7z3fq6JLU3IhciXOwM54ozL5Bg8lh2EwhE2Ww/viewform?usp=sharing&ouid=118017240614601886398',
+  },
+];
+
+export type QuickLinkEntry = Resource & { isDefault?: boolean };
+
+function normalizeResourceUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    return `${u.hostname.replace(/^www\./i, '').toLowerCase()}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  } catch {
+    return raw.trim().toLowerCase();
+  }
+}
+
+export function mergeQuickLinks(resources: Resource[]): QuickLinkEntry[] {
+  const seen = new Set(resources.map(r => normalizeResourceUrl(r.url)));
+  const missingDefaults: QuickLinkEntry[] = DEFAULT_QUICK_LINKS
+    .filter(def => !seen.has(normalizeResourceUrl(def.url)))
+    .map((def, index) => ({ ...def, id: `default-${index}`, isDefault: true }));
+  return [...missingDefaults, ...resources];
+}
 
 function OfficerSection({ title, children }: { title: string; children: ReactNode }) {
   return <section className="vu-hub-card">
@@ -8,7 +38,12 @@ function OfficerSection({ title, children }: { title: string; children: ReactNod
   </section>;
 }
 
-function ResourceForm({ resource, run, busy, close }: { resource?: Resource; run: RunAction; busy: boolean; close: () => void }) {
+export function ResourceForm({ resource, run, busy, close }: {
+  resource?: QuickLinkEntry;
+  run: RunAction;
+  busy: boolean;
+  close: () => void;
+}) {
   const [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -17,17 +52,20 @@ function ResourceForm({ resource, run, busy, close }: { resource?: Resource; run
     if (!url) { setError('Enter a valid HTTPS link.'); return; }
     setError('');
     try {
-      await run(resource ? 'editResource' : 'addResource', {
-        id: resource?.id, label: String(fields.get('label')), detail: String(fields.get('detail')), url,
+      const action = resource && !resource.isDefault ? 'editResource' : 'addResource';
+      await run(action, {
+        id: resource && !resource.isDefault ? resource.id : undefined,
+        label: String(fields.get('label')).trim(),
+        detail: '',
+        url,
       });
       close();
     } catch { /* The hub displays the request error. */ }
   }
 
   return <form className="vu-hub-form" onSubmit={submit}>
-    <label>Link label<input name="label" required maxLength={80} defaultValue={resource?.label} /></label>
-    <label>URL<input name="url" type="url" inputMode="url" pattern="https://.+" required maxLength={1000} defaultValue={resource?.url} /></label>
-    <label>Description <span>(optional)</span><input name="detail" maxLength={160} defaultValue={resource?.detail} /></label>
+    <label>Link name<input name="label" required maxLength={80} defaultValue={resource?.label} /></label>
+    <label>URL<input name="url" type="text" inputMode="url" required maxLength={1000} placeholder="https://…" defaultValue={resource?.url} /></label>
     {error && <p role="alert" className="vu-hub-error">{error}</p>}
     <div className="vu-hub-actions">
       <button className="vu-hub-button" disabled={busy}>{resource ? 'Save link' : 'Add link'}</button>
@@ -45,13 +83,13 @@ function ConfirmAction({ label, message, busy, confirm }: { label: string; messa
   </span> : <button className="vu-hub-secondary" disabled={busy} onClick={() => setAsking(true)}>{label}</button>;
 }
 
-
 export function Officers({ hub, run, busy, resetMember }: {
   hub: HubState; run: RunAction; busy: boolean; resetMember: (id: string) => Promise<boolean>;
 }) {
-  const [editResource, setEditResource] = useState<Resource | 'new' | null>(null);
+  const [editResource, setEditResource] = useState<QuickLinkEntry | 'new' | null>(null);
   const [editMember, setEditMember] = useState<Person | null>(null);
   const [accessStatus, setAccessStatus] = useState('');
+  const quickLinks = mergeQuickLinks(hub.resources);
 
   async function saveMember(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,17 +107,18 @@ export function Officers({ hub, run, busy, resetMember }: {
   }
 
   return <div className="vu-hub-officers">
-    <OfficerSection title="Resource links">
-      {hub.resources.length === 0 && <p className="vu-hub-note">Add the Drive folder, group chat, or any link members need.</p>}
+    <OfficerSection title="Quick links">
       <ul className="vu-hub-list">
-        {hub.resources.map(resource => <li key={resource.id} className="vu-hub-review-row">
-          <span><strong>{resource.label}</strong>{resource.detail && <small>{resource.detail}</small>}</span>
+        {quickLinks.map(resource => <li key={resource.id} className="vu-hub-review-row">
+          <span><strong>{resource.label}</strong><small>{linkPreview(resource.url)}</small></span>
           <div className="vu-hub-actions">
             <button className="vu-hub-secondary" disabled={busy} onClick={() => setEditResource(resource)} aria-label={`Edit ${resource.label}`}>Edit</button>
-            <ConfirmAction label="Remove" message={`Remove ${resource.label} from the hub?`} busy={busy}
-              confirm={() => void run('removeResource', { id: resource.id }).then(() => {
-                if (editResource !== 'new' && editResource?.id === resource.id) setEditResource(null);
-              }).catch(() => {})} />
+            {!resource.isDefault && (
+              <ConfirmAction label="Remove" message={`Remove ${resource.label} from the hub?`} busy={busy}
+                confirm={() => void run('removeResource', { id: resource.id }).then(() => {
+                  if (editResource !== 'new' && editResource?.id === resource.id) setEditResource(null);
+                }).catch(() => {})} />
+            )}
           </div>
         </li>)}
       </ul>
@@ -87,7 +126,6 @@ export function Officers({ hub, run, busy, resetMember }: {
         resource={editResource === 'new' ? undefined : editResource} run={run} busy={busy} close={() => setEditResource(null)} />
         : <button className="vu-hub-secondary" onClick={() => setEditResource('new')} disabled={busy}>Add link</button>}
     </OfficerSection>
-
 
     {hub.member.canManageRoster && <OfficerSection title="Roster">
       <form className="vu-hub-form" key={editMember?.id ?? 'new'} onSubmit={saveMember}>

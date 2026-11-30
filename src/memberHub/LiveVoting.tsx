@@ -230,8 +230,13 @@ function RehearsalVote({ state, hostMode, run, busy, remaining, demo }: {
   </section>;
 }
 
-export function LiveVoting({ token, officer, source: demoSource, demo = false }: {
-  token?: string; officer: boolean; source?: LiveSource; demo?: boolean;
+export function LiveVoting({ token, officer, source: demoSource, demo = false, hideEmptyForMember = false, onPhaseChange }: {
+  token?: string;
+  officer: boolean;
+  source?: LiveSource;
+  demo?: boolean;
+  hideEmptyForMember?: boolean;
+  onPhaseChange?: (phase: string | null) => void;
 }) {
   const source = useMemo(() => demoSource ?? liveSource(token ?? ''), [demoSource, token]);
   const [state, setState] = useState<LiveState | null>(null);
@@ -254,6 +259,7 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false }:
         if (cancelled || current !== requestId.current) return;
         if (next.serverNow) offset.current = Date.parse(next.serverNow) - Date.now();
         setState(next);
+        onPhaseChange?.(next.session?.phase ?? null);
       } catch (problem) {
         if (!cancelled && current === requestId.current) setError(problem instanceof Error ? problem.message : 'Couldn’t load voting.');
       } finally { polling.current = false; }
@@ -277,6 +283,7 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false }:
       const next = await source.act(...command);
       if (next.serverNow) offset.current = Date.parse(next.serverNow) - Date.now();
       setState(next);
+      onPhaseChange?.(next.session?.phase ?? null);
       if (!demo && (command[0] === 'create' || command[0] === 'start' || command[0] === 'finish')) {
         window.dispatchEvent(new Event('vu:forms-changed'));
       }
@@ -296,12 +303,14 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false }:
   const session = state?.session;
   const deadline = state?.item?.closesAt;
   const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - clock - offset.current) / 1000)) : null;
+  const showEmpty = !session || session.phase === 'finished';
+  if (hideEmptyForMember && !officer && state && showEmpty) return null;
   return <div className="vu-hub-officers">
     {error && <p className="vu-hub-banner" role="alert">{error}</p>}
-    {!state && !error && <p role="status">Loading song voting…</p>}
-    {state && (!session || session.phase === 'finished') && <section className="vu-hub-card">
-      <h2>Song voting</h2>
-      <p>{session ? `${session.title} has ended.` : 'No song vote is scheduled.'}</p>
+    {!state && !error && <p role="status">Loading…</p>}
+    {state && showEmpty && <section className="vu-hub-card">
+      <h2>Song vote</h2>
+      <p>{session ? `${session.title} has ended.` : 'No song vote is active.'}</p>
       {officer && <form className="vu-hub-form vu-live-top" onSubmit={create}>
         <label>Session name<input required maxLength={100} name="title" placeholder="Spring song selection" /></label>
         <div className="vu-hub-fields">

@@ -1,4 +1,4 @@
-import { fileUrl, inferLabel, type MusicFile, type Song } from './catalog';
+import { fileUrl, inferLabel, isFullLabel, type MusicFile, type Song } from './catalog';
 
 export type StaffBand = [top: number, bottom: number];
 export type ScoreSystem = {
@@ -33,9 +33,21 @@ const catalogCharts: Record<string, string> = {
   'a694f85b-b286-54e8-831a-2e3e1928ac42': 'dive',
   'd7f3ba6f-9a13-5161-9c2d-6b3461a3c4f8': 'underneath-the-tree',
   'dbd358ea-a9cd-5d10-926b-2406f44a7bce': 'situations',
-  'f875776b-0f0a-5bdd-9170-1cf7a0cc029b': 'all-for-us'
+  'f875776b-0f0a-5bdd-9170-1cf7a0cc029b': 'all-for-us',
 };
 
+const titleCharts: Record<string, string> = {
+  'all for us': 'all-for-us',
+  'back to black': 'back-to-black',
+  body: 'body',
+  crazy: 'crazy',
+  dive: 'dive',
+  'ego death': 'ego-death',
+  hypotheticals: 'hypotheticals',
+  'shut up and teeth': 'shut-up-and-teeth',
+  situations: 'situations',
+  'underneath the tree': 'underneath-the-tree',
+};
 
 export function formatChartSections(sections: [number, string][]): [number, string][] {
   const counts = new Map<string, number>();
@@ -73,13 +85,16 @@ export function withCueOverrides(times: number[], overrides?: Record<number, num
 }
 
 export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number): Promise<Chart | undefined> {
-  const name = song.id === 'all-for-us-alumni' ? 'all-for-us' : catalogCharts[song.id];
+  const normalizedTitle = song.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const name = song.id === 'all-for-us-alumni'
+    ? 'all-for-us'
+    : catalogCharts[song.id] ?? titleCharts[normalizedTitle];
   const builtin = name ? await files['./data/' + name + '.json']?.() : undefined;
-  if (builtin && score?.name === builtin.default.file) {
+  if (builtin && (!score || score.name === builtin.default.file || score.label !== 'Alternate score')) {
     return { ...builtin.default, sections: formatChartSections(builtin.default.sections) };
   }
   const source = song.files.find(file => file.kind === 'source');
-  const audio = song.files.find(file => file.kind === 'audio' && file.label === 'Full mix') ??
+  const audio = song.files.find(file => file.kind === 'audio' && isFullLabel(file.label)) ??
     song.files.find(file => file.kind === 'audio' && file.tempo === 1 && !file.variant);
   let sourceChart: Chart | undefined;
   if (source && score?.label !== 'Alternate score') {
@@ -128,6 +143,12 @@ export function chartPart(label: string, parts: string[]) {
 
 export function staffAt(system: ScoreSystem, part?: string) {
   return part ? system.staffs[part] : undefined;
+}
+
+export function soloStaffBands(system: ScoreSystem, excludePart?: string): StaffBand[] {
+  return Object.entries(system.staffs)
+    .filter(([name]) => name !== excludePart && /\b(solo|lead)\b/i.test(name))
+    .map(([, band]) => band);
 }
 
 export function getLoopRange(chart: Chart, start: number, end = start): [number, number] {

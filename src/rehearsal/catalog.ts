@@ -18,12 +18,21 @@ export type Song = {
 const rehearsalCode = 'vu26';
 const api = 'https://vocal-u-rehearsal-media.drew5.chatgpt.site';
 
+export function isFullLabel(label?: string): boolean {
+  return label === 'Full' || label === 'Full mix';
+}
+
+export function formatPartLabel(label?: string): string {
+  if (!label || isFullLabel(label)) return 'Full';
+  return label;
+}
+
 export const alumniSong: Song = {
   id: 'all-for-us-alumni',
   title: 'All For Us',
   collection: 'Alumni',
   files: [
-    ['Full mix', 'All For Us FINAL.mp3'],
+    ['Full', 'All For Us FINAL.mp3'],
     ['Soprano', 'Soprano Part (All For Us).mp3'],
     ['Mezzo', 'Mezzo Part (All For Us).mp3'],
     ['Alto', 'Alto Part (All For Us).mp3'],
@@ -42,7 +51,7 @@ export const alumniSong: Song = {
   })),
 };
 
-export const partNames = ['Full mix', 'Soprano', 'Mezzo', 'Alto', 'Tenor', 'Baritone', 'Bass', 'Vocal percussion'];
+export const partNames = ['Full', 'Full mix', 'Soprano', 'Mezzo', 'Alto', 'Tenor', 'Baritone', 'Bass', 'Vocal percussion'];
 const parts = /\b(soprano|sop|mezzo|mez|alto|tenor|ten|baritone|bari|bass|vocal percussion|vp|beatbox|percussion)\b/i;
 
 export function inferLabel(name: string) {
@@ -56,7 +65,7 @@ export function inferLabel(name: string) {
     'vocal percussion': 'Vocal percussion', vp: 'Vocal percussion', beatbox: 'Vocal percussion', percussion: 'Vocal percussion',
   };
   if (match) return labels[match];
-  if (/\b(all|full|mix|ensemble)\b/i.test(stem)) return 'Full mix';
+  if (/\b(all|full|mix|ensemble)\b/i.test(stem)) return 'Full';
   return stem.trim();
 }
 

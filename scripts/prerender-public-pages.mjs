@@ -32,9 +32,9 @@ const pages = [
     noindex: true,
     image: null,
     title: 'Member Hub | Vocal U',
-    description: 'Practice tracks, song voting, and member links for Vocal U.',
+    description: 'Practice tracks, rehearsal schedule, forms, and member links for Vocal U.',
     heading: 'Member Hub',
-    content: '<p>Enable JavaScript to sign in and vote.</p><p><a href="/rehearsal">Rehearsal room</a></p>',
+    content: '<p>Enable JavaScript to open the Member Hub.</p><p><a href="/rehearsal">Rehearsal room</a></p>',
   },
   {
     path: '/merch',

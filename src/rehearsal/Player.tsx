@@ -1,22 +1,31 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines, Bookmark, ChevronDown, ChevronsDown, Download, Expand, FileText,
-  Layers, MessageSquareQuote, Pause, Play, Radio, Repeat2, RotateCcw, RotateCw,
-  Shrink, SlidersHorizontal, Volume2, X,
+  AudioLines, Bookmark, ChevronDown, Download, Expand, FileText,
+  Layers, MessageSquareQuote, Pause, Play, Radio, Repeat2, RotateCcw,
+  RotateCw, ScrollText, Shrink, SlidersHorizontal, Volume2, X,
 } from 'lucide-react';
-import { chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart } from './chart';
-import { PracticeGuide } from './PracticeGuide';
-import { buildSongLyrics } from './lyrics';
-import { playMetronomeClick } from './pitch';
 import {
-  normalizeMdSongData, readLocalMdData, saveLocalMdData,
-  type DynamicKind, type LiveCallout, type LiveMdPacket, type MdRecapEntry, type SongMdData,
+  readHubMdSong, readProblemAreas, type ProblemMeasureStat, type ProblemSpotCoord,
+} from '../memberHub/api';
+import { loadSupabase } from '../utils/loadSupabase';
+import { createAudioBoostPipeline, type AudioBoostPipeline } from './audioBoost';
+import {
+  fileUrl, formatPartLabel, formatTime, isFullLabel, partNames,
+  readSetting, saveSetting, sortTracks, type MusicFile, type Song,
+} from './catalog';
+import {
+  chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart,
+} from './chart';
+import {
+  normalizeMdSongData, normalizeNoteSpots, readLocalMdData, saveLocalMdData,
+  type DynamicKind, type LiveCallout, type LiveMdPacket, type MdRecapEntry, type NoteSpot, type SongMdData,
 } from './director';
 import { DirectorPanel } from './DirectorPanel';
-import { fileUrl, formatTime, partNames, readSetting, saveSetting, sortTracks, type MusicFile, type Song } from './catalog';
+import { buildSongLyrics } from './lyrics';
+import { playMetronomeClick } from './pitch';
+import { PracticeGuide } from './PracticeGuide';
 import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
-import { loadSupabase } from '../utils/loadSupabase';
 
 const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
@@ -53,6 +62,7 @@ export function Player({
   onConsumedTarget?: () => void;
 }) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
+  const isDirectorCapable = Boolean(memberInfo?.directorCapable);
 
   const regular = useMemo(
     () => song.files.filter(file => file.kind === 'audio' && !file.variant && file.tempo === 1).sort(sortTracks),
@@ -67,12 +77,17 @@ export function Player({
     [song.files],
   );
   const scores = useMemo(() => song.files.filter(file => file.kind === 'score'), [song.files]);
-  const fullMixTrack = useMemo(() => regular.find(file => file.label === 'Full mix'), [regular]);
+  const fullMixTrack = useMemo(() => regular.find(file => isFullLabel(file.label)), [regular]);
 
-  const initialTrack = regular.find(file => file.label === preferredPart) ?? regular[0] ?? slowed[0] ?? guides[0];
+  const initialTrack = regular.find(file => formatPartLabel(file.label) === formatPartLabel(preferredPart))
+    ?? regular[0] ?? slowed[0] ?? guides[0];
   const [partTrack, setPartTrack] = useState(initialTrack);
   const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => readSetting('audio-mode', 'part'));
   const [blendLevel, setBlendLevel] = useState<number>(() => readSetting('blend-level', 0.38));
+  const [volumeBoost, setVolumeBoost] = useState<number>(() =>
+    Math.min(500, Math.max(0, readSettingAccount('volume-boost', 100))),
+  );
+  const [corsDisabled, setCorsDisabled] = useState(false);
 
   const canMixWithFull = Boolean(
     fullMixTrack &&
@@ -101,11 +116,17 @@ export function Player({
   const [bookmarks, setBookmarks] = useState<PracticeBookmark[]>(() =>
     normalizeBookmarks(readSettingAccount('bookmarks:' + song.id, [])),
   );
+  const [localSpots, setLocalSpots] = useState<NoteSpot[]>(() => {
+    const accountSpots = normalizeNoteSpots(readSettingAccount('offset:' + song.id, null));
+    if (accountSpots.length > 0) return accountSpots;
+    return normalizeNoteSpots(readSetting('note-spots:' + song.id, []));
+  });
 
-  // MD / Director state (synced cleanly per song)
+  // MD / Director state (only active when directorCapable)
   const [directorMode, setDirectorMode] = useState(() =>
-    readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)),
+    isDirectorCapable && readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)),
   );
+  const activeDirectorMode = isDirectorCapable && directorMode;
   const [directorOpen, setDirectorOpen] = useState(false);
   const [mdNotesOpen, setMdNotesOpen] = useState(false);
   const [showMdMarks, setShowMdMarks] = useState(() => readSetting('show-md-marks', true));
@@ -114,6 +135,16 @@ export function Player({
     const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
     return remote.updatedAt >= local.updatedAt ? remote : local;
   });
+  const [isRecommended, setIsRecommended] = useState(false);
+
+  // Problem Heatmap state (MD/officer only)
+  const [heatmapOn, setHeatmapOn] = useState(false);
+  const [remoteHeatmap, setRemoteHeatmap] = useState<{
+    measures: ProblemMeasureStat[];
+    spots: ProblemSpotCoord[];
+    memberCount: number;
+  } | null>(null);
+  const [livePeerReports, setLivePeerReports] = useState<Record<string, { measures: number[]; spots: ProblemSpotCoord[] }>>({});
 
   // Live MD Broadcast / Member Sync state
   const [broadcasting, setBroadcasting] = useState(false);
@@ -122,12 +153,13 @@ export function Player({
   const [listenerCount, setListenerCount] = useState(0);
   const [activeCallout, setActiveCallout] = useState<LiveCallout | null>(null);
 
-  // Collapsible popovers
+  // Popovers
   const [partOpen, setPartOpen] = useState(!hasChosenPart);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [extras, setExtras] = useState(false);
 
   const [rawChart, setRawChart] = useState<Chart>();
+  const [chartStatus, setChartStatus] = useState<'loading' | 'ready' | 'none'>('loading');
   const [view, setView] = useState<'sheet' | 'lyrics'>('sheet');
   const [preferPdfOverSvg, setPreferPdfOverSvg] = useState(false);
   const [follow, setFollow] = useState(true);
@@ -140,6 +172,7 @@ export function Player({
   const timer = useRef<number>();
   const clicks = useRef<OscillatorNode[]>([]);
   const sound = useRef<AudioContext>();
+  const boostPipeline = useRef<AudioBoostPipeline | null>(null);
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const partMenu = useRef<HTMLDivElement>(null);
@@ -179,11 +212,19 @@ export function Player({
   const totalMeasures = chart ? chart.times.length - 1 : 0;
   const measure = chart ? measureAt(chart.times, scoreTime + 0.008) : 1;
   const currentBpm = chart ? tempoAt(chart, measure) : 120;
+  const currentBeatsPerBar = useMemo(() => {
+    if (!chart) return 4;
+    const start = chart.times[measure - 1] ?? 0;
+    const end = chart.times[measure] ?? start + 2;
+    const len = Math.max(0.15, end - start);
+    return Math.max(1, Math.min(8, Math.round(len * currentBpm / 60)));
+  }, [chart, measure, currentBpm]);
+
   const activeSectionEntry = chart && sectionAt(chart, measure);
   const section = activeSectionEntry?.[1];
 
-  const activePartLabel = partTrack?.label && partTrack.label !== 'Full mix' ? partTrack.label : preferredPart;
-  const part = chart && activePartLabel && activePartLabel !== 'Full mix'
+  const activePartLabel = partTrack?.label && !isFullLabel(partTrack.label) ? partTrack.label : preferredPart;
+  const part = chart && activePartLabel && !isFullLabel(activePartLabel)
     ? chartPart(activePartLabel, chart.parts)
     : undefined;
   const hasParts = Boolean(chart && Object.values(chart.notes).some(notes => notes.length));
@@ -201,22 +242,102 @@ export function Player({
     return [start, end];
   }, [chart, loop.a, loop.b]);
 
+  // Reset per-song state & load shared MD data from backend
   useEffect(() => {
     setRawChart(undefined);
+    setChartStatus('loading');
     setView('sheet');
     setPreferPdfOverSvg(false);
     setFollow(true);
     setAutoScrolling(false);
+    setHeatmapOn(false);
+    setRemoteHeatmap(null);
     const local = readLocalMdData(song.id);
     const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
     setMdData(remote.updatedAt >= local.updatedAt ? remote : local);
-  }, [song.id, score?.key, readSettingAccount]);
+    if (memberInfo?.token) {
+      readHubMdSong(memberInfo.token, 'get', song.id).then(res => {
+        setIsRecommended(res.recommendedSong?.songId === song.id);
+        if (res.mdData) {
+          const parsed = normalizeMdSongData(res.mdData);
+          setMdData(curr => (parsed.updatedAt >= curr.updatedAt ? parsed : curr));
+        }
+      }).catch(() => {});
+    }
+  }, [song.id, score?.key, readSettingAccount, memberInfo?.token]);
 
   useEffect(() => {
     let active = true;
-    loadChart(song, score, referenceDuration).then(value => { if (active) setRawChart(value); }).catch(() => {});
+    setChartStatus('loading');
+    loadChart(song, score, referenceDuration).then(value => {
+      if (!active) return;
+      setRawChart(value);
+      setChartStatus(value ? 'ready' : 'none');
+    }).catch(() => {
+      if (active) setChartStatus('none');
+    });
     return () => { active = false; };
   }, [song, score, referenceDuration]);
+
+  // Sync directorMode if memberInfo capability changes (e.g., memberView toggle)
+  useEffect(() => {
+    if (!isDirectorCapable) {
+      setDirectorMode(false);
+      setDirectorOpen(false);
+      setBroadcasting(false);
+      setHeatmapOn(false);
+    } else if (memberInfo?.defaultDirectorOn) {
+      setDirectorMode(readSetting('director-mode', true));
+    }
+  }, [isDirectorCapable, memberInfo?.defaultDirectorOn]);
+
+  // Load problem heatmap across choir members when toggled on
+  useEffect(() => {
+    if (!activeDirectorMode || !heatmapOn || !memberInfo?.token) return;
+    let active = true;
+    const loadHeat = () => {
+      readProblemAreas(memberInfo.token!, song.id)
+        .then(res => { if (active) setRemoteHeatmap(res); })
+        .catch(() => {});
+    };
+    loadHeat();
+    const timerId = window.setInterval(loadHeat, 15000);
+    return () => { active = false; window.clearInterval(timerId); };
+  }, [activeDirectorMode, heatmapOn, memberInfo?.token, song.id]);
+
+  // Combined problem measures: backend group aggregate (if available) OR local + live peer reports
+  const problemData = useMemo(() => {
+    if (remoteHeatmap) {
+      return remoteHeatmap;
+    }
+    const counts = new Map<number, { flags: number; circles: number }>();
+    const bump = (m: number | undefined, kind: 'flag' | 'circle') => {
+      if (!m || m < 1) return;
+      const cur = counts.get(m) ?? { flags: 0, circles: 0 };
+      if (kind === 'flag') cur.flags += 1;
+      else cur.circles += 1;
+      counts.set(m, cur);
+    };
+    for (const b of bookmarks) bump(b.measure, 'flag');
+    for (const s of localSpots) bump(s.measure, 'circle');
+    const spots: ProblemSpotCoord[] = localSpots.map(s => ({ page: s.page, x: s.x, y: s.y, measure: s.measure }));
+
+    let contributors = bookmarks.length > 0 || localSpots.length > 0 ? 1 : 0;
+    for (const peer of Object.values(livePeerReports)) {
+      if (peer.measures.length > 0 || peer.spots.length > 0) contributors++;
+      for (const m of peer.measures) bump(m, 'flag');
+      for (const s of peer.spots) {
+        bump(s.measure ?? undefined, 'circle');
+        spots.push(s);
+      }
+    }
+
+    const measures: ProblemMeasureStat[] = [...counts.entries()]
+      .map(([m, c]) => ({ measure: m, flags: c.flags, circles: c.circles, total: c.flags + c.circles }))
+      .sort((a, b) => b.total - a.total || a.measure - b.measure);
+
+    return { measures, spots, memberCount: contributors };
+  }, [remoteHeatmap, bookmarks, localSpots, livePeerReports]);
 
   // Apply initial rehearsal target once chart loads
   const appliedTargetRef = useRef(false);
@@ -260,6 +381,7 @@ export function Player({
   useEffect(() => () => {
     window.clearInterval(timer.current);
     if (sound.current?.state !== 'closed') void sound.current?.close().catch(() => {});
+    boostPipeline.current?.dispose();
   }, []);
 
   // Outside click / Esc closes popovers
@@ -290,6 +412,7 @@ export function Player({
     };
   }, [extras, partOpen, settingsOpen, directorOpen, mdNotesOpen]);
 
+  // Apply playback rate & volume boost levels
   useEffect(() => {
     if (audio.current) {
       audio.current.playbackRate = rate;
@@ -299,9 +422,14 @@ export function Player({
       const [mixTempo] = trackTiming(fullMixTrack);
       mixAudio.current.playbackRate = Math.min(2, Math.max(0.25, rate * (trackTempo / mixTempo)));
       mixAudio.current.preservesPitch = true;
-      mixAudio.current.volume = blendLevel;
     }
-  }, [rate, track, trackTempo, fullMixTrack, blendLevel, trackTiming]);
+    if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
+    if (!corsDisabled && audio.current && volumeBoost > 100) {
+      boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+    } else {
+      boostPipeline.current.updateLevels(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+    }
+  }, [rate, track, trackTempo, fullMixTrack, blendLevel, trackTiming, volumeBoost, effectiveAudioMode, corsDisabled]);
 
   useEffect(() => {
     const persist = () => saveSettingAccount('time:' + song.id, lastPosition.current);
@@ -321,7 +449,6 @@ export function Player({
       second.pause();
       return;
     }
-    second.volume = blendLevel;
     if (!primary || primary.readyState < 1) return;
     const targetMix = toTrack(toScore(primary.currentTime), fullMixTrack);
     if (second.readyState >= 1 && Number.isFinite(second.duration)) {
@@ -365,6 +492,11 @@ export function Player({
     setAutoScrolling(false);
     setFollow(true);
     if (metronomeOn) getSound();
+    if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
+    if (!corsDisabled && audio.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
+      boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+    }
+    boostPipeline.current.resumeContext();
     audio.current?.play().then(() => {
       if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack) {
         const primary = audio.current;
@@ -482,7 +614,7 @@ export function Player({
     }
   }
 
-  // Trigger beat-locked metronome tick cleanly from scoreTime
+  // Trigger beat-locked metronome click cleanly from scoreTime
   const fireBeatMetronome = useCallback((currentScoreTime: number) => {
     if (!metronomeOn || !chart) return;
     const m = measureAt(chart.times, currentScoreTime + 0.008);
@@ -540,24 +672,21 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [autoScrolling, chart, duration, rate, toScore, toTrack, fireBeatMetronome]);
 
-  // Independent Metronome when paused (clicks regardless of whether track is playing or not!)
+  // Independent Metronome when paused (waits for chart tempo to resolve when switching songs!)
   useEffect(() => {
-    if (!metronomeOn || playing || autoScrolling || countdown !== undefined) return;
+    if (!metronomeOn || playing || autoScrolling || countdown !== undefined || chartStatus === 'loading') return;
     const context = getSound();
-    const start = chart ? chart.times[measure - 1] ?? 0 : 0;
-    const end = chart ? chart.times[measure] ?? start + 2 : 2;
-    const len = Math.max(0.15, end - start);
-    const beatsPerBar = chart ? Math.max(1, Math.min(8, Math.round(len * currentBpm / 60))) : 4;
     let beatIdx = 0;
     if (context) playMetronomeClick(context, true);
-    const intervalMs = Math.max(200, Math.round(60000 / (currentBpm * rate)));
+    const effectiveBpm = currentBpm * rate * trackTempo;
+    const intervalMs = Math.max(180, Math.round(60000 / Math.max(20, effectiveBpm)));
     const timerId = window.setInterval(() => {
-      beatIdx = (beatIdx + 1) % beatsPerBar;
+      beatIdx = (beatIdx + 1) % currentBeatsPerBar;
       const ctx = getSound();
       if (ctx) playMetronomeClick(ctx, beatIdx === 0);
     }, intervalMs);
     return () => window.clearInterval(timerId);
-  }, [metronomeOn, playing, autoScrolling, countdown, chart, measure, currentBpm, rate]);
+  }, [metronomeOn, playing, autoScrolling, countdown, chartStatus, currentBpm, currentBeatsPerBar, rate, trackTempo]);
 
   // Audio playback RAF loop (blend sync, loop wrapping, and metronome click)
   useEffect(() => {
@@ -590,8 +719,8 @@ export function Player({
   function switchAudioTrack(nextTrack: MusicFile, nextMode: AudioFocusMode, collapseMenu: boolean) {
     if (collapseMenu) setPartOpen(false);
     if (nextTrack.key === track.key && nextMode === effectiveAudioMode) {
-      if (nextTrack.label !== 'Full mix' && partNames.includes(nextTrack.label)) rememberPart(nextTrack.label);
-      else if (nextTrack.label === 'Full mix') rememberPart('Full mix');
+      if (!isFullLabel(nextTrack.label) && partNames.includes(nextTrack.label)) rememberPart(nextTrack.label);
+      else if (isFullLabel(nextTrack.label)) rememberPart('Full');
       return;
     }
     stopCount();
@@ -613,8 +742,8 @@ export function Player({
     setPartTrack(nextTrack);
     setAudioMode(nextMode);
     saveSetting('audio-mode', nextMode);
-    if (nextTrack.label === 'Full mix' || partNames.includes(nextTrack.label)) {
-      rememberPart(nextTrack.label);
+    if (isFullLabel(nextTrack.label) || partNames.includes(nextTrack.label)) {
+      rememberPart(formatPartLabel(nextTrack.label));
     }
   }
 
@@ -692,7 +821,12 @@ export function Player({
         updatedAt: Date.now(),
       };
       saveLocalMdData(song.id, next);
-      if (directorMode) saveSettingAccount('sync:' + song.id, next);
+      if (activeDirectorMode) {
+        saveSettingAccount('sync:' + song.id, next);
+        if (memberInfo?.token) {
+          void readHubMdSong(memberInfo.token, 'saveSong', song.id, next as unknown as Record<string, unknown>).catch(() => {});
+        }
+      }
       if (broadcasting && realtimeChannel.current) {
         void realtimeChannel.current.send({
           type: 'broadcast',
@@ -702,7 +836,7 @@ export function Player({
       }
       return next;
     });
-  }, [song.id, memberInfo?.name, directorMode, saveSettingAccount, broadcasting]);
+  }, [song.id, memberInfo?.name, memberInfo?.token, activeDirectorMode, saveSettingAccount, broadcasting]);
 
   function handleSetMdMark(targetMeasure: number, kind: DynamicKind, label: string, note?: string) {
     updateMdData(prev => ({
@@ -815,6 +949,20 @@ export function Player({
     void realtimeChannel.current.send({ type: 'broadcast', event: 'md-sync', payload: packet });
   }, [broadcasting, memberInfo, song.id, song.title, measure, playing, autoScrolling, rate, loop]);
 
+  const sendProblemReport = useCallback(() => {
+    if (!realtimeChannel.current || !memberInfo?.id) return;
+    void realtimeChannel.current.send({
+      type: 'broadcast',
+      event: 'problem-report',
+      payload: {
+        memberId: memberInfo.id,
+        songId: song.id,
+        measures: bookmarks.map(b => b.measure).filter((m): m is number => Boolean(m)),
+        spots: localSpots.map(s => ({ page: s.page, x: s.x, y: s.y, measure: s.measure })),
+      },
+    });
+  }, [memberInfo?.id, song.id, bookmarks, localSpots]);
+
   const refsForRealtime = useRef({
     broadcasting,
     syncWithMd,
@@ -822,8 +970,9 @@ export function Player({
     mdData,
     broadcastPacket,
     onSelectSong,
+    sendProblemReport,
   });
-  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong };
+  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong, sendProblemReport };
 
   useEffect(() => {
     if (!memberInfo?.id) return;
@@ -865,6 +1014,16 @@ export function Player({
           if (!cur.broadcasting) return;
           cur.broadcastPacket();
           void channel.send({ type: 'broadcast', event: 'md-song-data', payload: { songId: cur.songId, data: cur.mdData } });
+        })
+        .on('broadcast', { event: 'problem-request' }, () => {
+          refsForRealtime.current.sendProblemReport();
+        })
+        .on('broadcast', { event: 'problem-report' }, ({ payload }: { payload: { memberId: string; songId: string; measures: number[]; spots: ProblemSpotCoord[] } }) => {
+          if (payload.songId !== refsForRealtime.current.songId) return;
+          setLivePeerReports(prev => ({
+            ...prev,
+            [payload.memberId]: { measures: payload.measures ?? [], spots: payload.spots ?? [] },
+          }));
         })
         .on('broadcast', { event: 'md-stop' }, () => {
           setLiveLeader(null);
@@ -933,7 +1092,14 @@ export function Player({
       realtimeChannel.current = null;
       if (channelRef && clientRef) void clientRef.removeChannel(channelRef);
     };
-  }, [memberInfo?.id]);
+  }, [memberInfo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // When MD opens heatmap, ask connected peers for live reports too
+  useEffect(() => {
+    if (activeDirectorMode && heatmapOn && realtimeChannel.current) {
+      void realtimeChannel.current.send({ type: 'broadcast', event: 'problem-request', payload: { songId: song.id } });
+    }
+  }, [activeDirectorMode, heatmapOn, song.id]);
 
   // Update presence & push sync packet when director broadcasts state changes
   useEffect(() => {
@@ -1014,6 +1180,15 @@ export function Player({
     }
   }
 
+  async function handleToggleRecommended() {
+    if (!memberInfo?.token || !activeDirectorMode) return;
+    const nextState = !isRecommended;
+    setIsRecommended(nextState);
+    try {
+      await readHubMdSong(memberInfo.token, 'recommend', nextState ? song.id : '', { songTitle: song.title });
+    } catch { /* Keep local state if RPC is pending deployment. */ }
+  }
+
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
@@ -1032,14 +1207,16 @@ export function Player({
   const loopStart = loop.a !== null && duration ? Math.min(100, toTrack(loop.a) / duration * 100) : 0;
   const loopEnd = loop.b !== null && duration ? Math.min(100, toTrack(loop.b) / duration * 100) : 0;
   const extraTracks = [...slowed, ...guides];
-  const partPillText = !hasChosenPart && partTrack?.label === 'Full mix'
+  const partLabelDisplay = formatPartLabel(partTrack?.label);
+  const partPillText = !hasChosenPart && isFullLabel(partTrack?.label)
     ? 'Choose part'
     : effectiveAudioMode === 'blend'
-      ? `${partTrack?.label} · Blend`
+      ? `${partLabelDisplay} · Blend`
       : effectiveAudioMode === 'full'
-        ? `${partTrack?.label} · Full mix`
-        : partTrack?.label ?? 'Part';
+        ? `${partLabelDisplay} · Full`
+        : partLabelDisplay;
   const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
+  const displayedBpm = Math.round(currentBpm * rate * trackTempo);
 
   return (
     <div className="vu-song">
@@ -1086,8 +1263,8 @@ export function Player({
                       {regular.map(file => (
                         <button key={file.key} type="button" className="vu-popover-part-btn"
                           aria-pressed={partTrack?.key === file.key}
-                          onClick={() => switchAudioTrack(file, file.label === 'Full mix' ? 'part' : audioMode, true)}>
-                          {file.label}
+                          onClick={() => switchAudioTrack(file, isFullLabel(file.label) ? 'part' : audioMode, true)}>
+                          {formatPartLabel(file.label)}
                         </button>
                       ))}
                     </div>
@@ -1102,12 +1279,12 @@ export function Player({
                             <Layers size={12} /> Blend
                           </button>
                           <button type="button" aria-pressed={effectiveAudioMode === 'full'}
-                            onClick={() => switchAudioTrack(partTrack, 'full', false)}>Full mix</button>
+                            onClick={() => switchAudioTrack(partTrack, 'full', false)}>Full</button>
                         </div>
                         {effectiveAudioMode === 'blend' && (
                           <label className="vu-blend-slider">
-                            <span>Full mix background</span>
-                            <input type="range" aria-label="Background mix volume" min={0.1} max={0.85} step={0.05}
+                            <span>Full background</span>
+                            <input type="range" aria-label="Full background volume" min={0.1} max={0.85} step={0.05}
                               value={blendLevel} onChange={event => {
                                 const val = Number(event.target.value);
                                 setBlendLevel(val);
@@ -1125,7 +1302,7 @@ export function Player({
                             <button key={file.key} type="button" className="vu-popover-part-btn"
                               aria-pressed={partTrack?.key === file.key}
                               onClick={() => switchAudioTrack(file, 'part', true)}>
-                              {file.label}{file.tempo < 1 ? ' · slow' : ''}
+                              {formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}
                             </button>
                           ))}
                         </div>
@@ -1144,13 +1321,13 @@ export function Player({
 
               {hasMdNotes && (
                 <div className="vu-files-menu" ref={mdNotesMenu}>
-                  <button type="button" className="vu-icon-btn" aria-label="MD Notes and Recaps" title="Music Director notes & recaps"
+                  <button type="button" className="vu-icon-btn" aria-label="Director notes and recaps" title="Director notes & recaps"
                     aria-expanded={mdNotesOpen} onClick={() => setMdNotesOpen(o => !o)}>
                     <MessageSquareQuote size={16} />
                   </button>
                   {mdNotesOpen && (
-                    <div className="vu-popover vu-mdnotes-read-popover" role="dialog" aria-label="Music Director notes">
-                      <p className="vu-popover-label">Music Director notes</p>
+                    <div className="vu-popover vu-mdnotes-read-popover" role="dialog" aria-label="Director notes">
+                      <p className="vu-popover-label">Director notes</p>
                       {mdData.songNote && <p className="vu-md-read-note">{mdData.songNote}</p>}
                       {mdData.recaps.length > 0 && (
                         <div className="vu-md-read-recaps">
@@ -1176,7 +1353,7 @@ export function Player({
                 </div>
               )}
 
-              {directorMode && (
+              {activeDirectorMode && (
                 <div className="vu-part-menu" ref={directorMenu}>
                   <button
                     type="button"
@@ -1208,6 +1385,12 @@ export function Player({
                           setSyncWithMd(false);
                         }
                       }}
+                      heatmapOn={heatmapOn}
+                      onToggleHeatmap={() => setHeatmapOn(h => !h)}
+                      problemMeasures={problemData.measures}
+                      heatmapMemberCount={problemData.memberCount}
+                      isRecommended={isRecommended}
+                      onToggleRecommended={() => void handleToggleRecommended()}
                       mdMarks={mdData.marks}
                       songNote={mdData.songNote}
                       recaps={mdData.recaps}
@@ -1220,6 +1403,7 @@ export function Player({
                       onRemoveRecap={handleRemoveRecap}
                       onPostRecapToSchedule={onPostRecapToSchedule}
                       onJumpMeasure={m => { seekMeasure(m); setFollow(true); }}
+                      onLoopMeasure={m => loopMeasureSpan(m, m)}
                       onApplyTapSpeed={ratio => { setRate(ratio); saveSettingAccount('speed', ratio); }}
                       onClose={() => setDirectorOpen(false)}
                     />
@@ -1235,7 +1419,7 @@ export function Player({
                 {extras && <div className="vu-files">
                   {song.files.map(file => <a key={file.key} href={fileUrl(file.key)} target="_blank" rel="noreferrer" download={file.name}>
                     {file.kind === 'audio' ? <AudioLines size={15} /> : <FileText size={15} />}
-                    <span>{file.label}{file.tempo < 1 ? ' · slow' : ''}</span>
+                    <span>{formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}</span>
                   </a>)}
                 </div>}
               </div>
@@ -1274,8 +1458,13 @@ export function Player({
         </div>
       )}
 
-      <audio ref={audio} src={fileUrl(track.key)} preload="metadata"
-        onLoadedMetadata={loaded} onTimeUpdate={tick}
+      <audio
+        ref={audio}
+        src={fileUrl(track.key)}
+        crossOrigin={corsDisabled ? undefined : 'anonymous'}
+        preload="metadata"
+        onLoadedMetadata={loaded}
+        onTimeUpdate={tick}
         onPlay={() => { setPlaying(true); setAutoScrolling(false); }}
         onPause={() => { setPlaying(false); mixAudio.current?.pause(); }}
         onWaiting={() => { setLoading(true); mixAudio.current?.pause(); }}
@@ -1286,40 +1475,85 @@ export function Player({
           if (loop.enabled && loop.a !== null && loop.b !== null) { seek(toTrack(loop.a)); play(); }
           else { setPlaying(false); lastPosition.current = 0; }
         }}
-        onError={() => { setError('This track couldn’t load. Try another track or reload it.'); setLoading(false); setPlaying(false); }}
+        onError={() => {
+          if (!corsDisabled) {
+            setCorsDisabled(true);
+            return;
+          }
+          setError('This track couldn’t load. Try another track or reload it.');
+          setLoading(false);
+          setPlaying(false);
+        }}
       />
       {fullMixTrack && fullMixTrack.key !== track.key && (
-        <audio ref={mixAudio} src={fileUrl(fullMixTrack.key)} preload="metadata" aria-hidden="true" />
+        <audio
+          ref={mixAudio}
+          src={fileUrl(fullMixTrack.key)}
+          crossOrigin={corsDisabled ? undefined : 'anonymous'}
+          preload="metadata"
+          aria-hidden="true"
+        />
       )}
 
       {chart && view === 'lyrics' ? (
         <PracticeGuide chart={chart} measure={measure} seek={seekScore} setLoop={practiceRange} />
       ) : useSvgPartSheet && chart && notationPart ? (
         <Suspense fallback={<div className="vu-empty-score">Loading sheet music…</div>}>
-          <PartScore songId={song.id} chart={chart} part={notationPart}
-            measure={measure} loopMeasures={loopMeasures} bookmarks={bookmarks}
-            mdMarks={mdData.marks} showMdMarks={showMdMarks}
-            isMoving={isMoving} directorMode={directorMode}
-            seek={seekScore} toggleMeasureBookmark={toggleMeasureBookmark}
+          <PartScore
+            songId={song.id}
+            chart={chart}
+            part={notationPart}
+            measure={measure}
+            loopMeasures={loopMeasures}
+            bookmarks={bookmarks}
+            mdMarks={mdData.marks}
+            showMdMarks={showMdMarks}
+            heatmapOn={activeDirectorMode && heatmapOn}
+            problemMeasures={problemData.measures}
+            isMoving={isMoving}
+            directorMode={activeDirectorMode}
+            seek={seekScore}
+            toggleMeasureBookmark={toggleMeasureBookmark}
             removeMeasureBookmark={removeMeasureBookmark}
-            onSetMdMark={handleSetMdMark} onRemoveMdMark={handleRemoveMdMark}
+            onSetMdMark={handleSetMdMark}
+            onRemoveMdMark={handleRemoveMdMark}
             onNudgeMeasureTime={handleNudgeMeasureTime}
             loopMeasure={m => loopMeasureSpan(m, m)}
-            follow={follow} changeFollow={setFollow} />
+            follow={follow}
+            changeFollow={setFollow}
+          />
         </Suspense>
       ) : score ? (
         <Suspense fallback={<div className="vu-empty-score" role="status">Loading sheet music…</div>}>
-          <Score key={score.key} songId={song.id} file={score} chart={chart} part={part}
-            measure={measure} loopMeasures={loopMeasures} bookmarks={bookmarks}
-            mdMarks={mdData.marks} showMdMarks={showMdMarks}
-            isMoving={isMoving} directorMode={directorMode}
-            seekPlayhead={seekMeasure} toggleMeasureBookmark={toggleMeasureBookmark}
+          <Score
+            key={score.key}
+            songId={song.id}
+            file={score}
+            chart={chart}
+            part={part}
+            measure={measure}
+            loopMeasures={loopMeasures}
+            bookmarks={bookmarks}
+            mdMarks={mdData.marks}
+            showMdMarks={showMdMarks}
+            heatmapOn={activeDirectorMode && heatmapOn}
+            problemMeasures={problemData.measures}
+            heatmapSpots={problemData.spots}
+            isMoving={isMoving}
+            directorMode={activeDirectorMode}
+            seekPlayhead={seekMeasure}
+            toggleMeasureBookmark={toggleMeasureBookmark}
             removeMeasureBookmark={removeMeasureBookmark}
-            onSetMdMark={handleSetMdMark} onRemoveMdMark={handleRemoveMdMark}
+            onSetMdMark={handleSetMdMark}
+            onRemoveMdMark={handleRemoveMdMark}
             onNudgeMeasureTime={handleNudgeMeasureTime}
+            onSpotsChange={setLocalSpots}
             loopMeasure={m => loopMeasureSpan(m, m)}
-            follow={follow} changeFollow={setFollow}
-            currentTime={scoreTime} duration={duration} />
+            follow={follow}
+            changeFollow={setFollow}
+            currentTime={scoreTime}
+            duration={duration}
+          />
         </Suspense>
       ) : (
         <div className="vu-empty-score"><FileText size={24} /><p>No sheet music for this song.</p></div>
@@ -1375,10 +1609,13 @@ export function Player({
           <div className="vu-transport-left">
             {fullscreen && <span className="vu-fs-title">{song.title}{section ? ` · ${section}` : ''}</span>}
             {!fullscreen && autoScrolling && (
-              <span className="vu-status-chip">Auto-scroll · {Math.round(currentBpm * rate)} BPM</span>
+              <span className="vu-status-chip">Auto-scroll · {displayedBpm} BPM</span>
             )}
-            {!fullscreen && !autoScrolling && metronomeOn && !playing && (
-              <span className="vu-status-chip"><Volume2 size={12} /> {Math.round(currentBpm * rate)} BPM</span>
+            {!fullscreen && !autoScrolling && metronomeOn && (
+              <span className="vu-status-chip"><Volume2 size={12} /> {displayedBpm} BPM</span>
+            )}
+            {!fullscreen && !autoScrolling && !metronomeOn && volumeBoost > 100 && (
+              <span className="vu-status-chip"><Volume2 size={12} /> {volumeBoost}%</span>
             )}
           </div>
 
@@ -1398,14 +1635,15 @@ export function Player({
 
           <div className="vu-play-tools" ref={settingsMenu}>
             <button type="button" className="vu-autoscroll-btn"
-              aria-label={autoScrolling ? 'Stop auto-scroll' : 'Auto-scroll without audio'}
-              title="Auto-scroll score in tempo without playing the track"
+              aria-label={autoScrolling ? 'Stop auto-scroll' : 'Auto-scroll'}
+              title="Auto-scroll score in tempo without audio"
               aria-pressed={autoScrolling}
               onClick={toggleAutoScroll}>
-              <ChevronsDown size={17} />
+              <ScrollText size={15} />
+              <span>Auto-scroll</span>
             </button>
 
-            <button type="button" aria-label="Practice settings" title="Speed, looping, count-in, metronome, sync & bookmarks"
+            <button type="button" aria-label="Practice settings" title="Speed, volume, looping, count in, metronome & bookmarks"
               aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
               <SlidersHorizontal size={18} />
             </button>
@@ -1419,6 +1657,43 @@ export function Player({
                 <div className="vu-settings-head">
                   <strong>Practice settings</strong>
                   <button type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={16} /></button>
+                </div>
+
+                <div className="vu-setting-block">
+                  <div className="vu-setting-row-head">
+                    <span>Volume boost</span>
+                    <strong>{volumeBoost}%{volumeBoost > 100 ? ' · limited' : ''}</strong>
+                  </div>
+                  <div className="vu-volume-boost-row">
+                    <input
+                      type="range"
+                      aria-label="Volume boost percentage"
+                      min={0}
+                      max={500}
+                      step={5}
+                      value={volumeBoost}
+                      onChange={event => {
+                        const val = Number(event.target.value);
+                        setVolumeBoost(val);
+                        saveSettingAccount('volume-boost', val);
+                      }}
+                    />
+                  </div>
+                  <div className="vu-speed-pills">
+                    {[100, 200, 350, 500].map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-pressed={volumeBoost === preset}
+                        onClick={() => {
+                          setVolumeBoost(preset);
+                          saveSettingAccount('volume-boost', preset);
+                        }}
+                      >
+                        {preset}%
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="vu-setting-block">
@@ -1438,24 +1713,44 @@ export function Player({
                     const next = !countIn;
                     setCountIn(next);
                     saveSettingAccount('count-in', next);
-                  }}>4-beat count-in</button>
+                  }}>Count in</button>
                   <button type="button" aria-pressed={metronomeOn} onClick={() => {
                     const next = !metronomeOn;
                     if (next) getSound();
                     lastBeatKey.current = '';
                     setMetronomeOn(next);
                     saveSetting('metronome', next);
-                  }}>Metronome click</button>
+                  }}>Metronome ({displayedBpm} BPM)</button>
                   <button type="button" aria-pressed={autoScrolling} onClick={() => {
                     setSettingsOpen(false);
                     toggleAutoScroll();
-                  }}>Auto-scroll (no track)</button>
+                  }}>Auto-scroll</button>
                 </div>
 
-                {memberInfo && (
+                {mdData.marks.length > 0 && !isDirectorCapable && (
+                  <div className="vu-setting-toggles">
+                    <button type="button" aria-pressed={showMdMarks} onClick={() => {
+                      const next = !showMdMarks;
+                      setShowMdMarks(next);
+                      saveSetting('show-md-marks', next);
+                    }}>Director marks</button>
+                  </div>
+                )}
+
+                {isDirectorCapable && (
                   <div className="vu-setting-block">
-                    <span>Music Director</span>
+                    <span>Director tools</span>
                     <div className="vu-setting-toggles">
+                      <button type="button" aria-pressed={directorMode} onClick={() => {
+                        const next = !directorMode;
+                        setDirectorMode(next);
+                        saveSetting('director-mode', next);
+                      }}>MD toolbar</button>
+                      <button type="button" aria-pressed={showMdMarks} onClick={() => {
+                        const next = !showMdMarks;
+                        setShowMdMarks(next);
+                        saveSetting('show-md-marks', next);
+                      }}>Director marks</button>
                       {!broadcasting && (
                         <button type="button" aria-pressed={syncWithMd} onClick={() => {
                           const next = !syncWithMd;
@@ -1465,20 +1760,8 @@ export function Player({
                             void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
                           }
                         }}>
-                          <Radio size={12} /> {syncWithMd ? 'Synced with MD' : 'Sync with Music Director'}
+                          <Radio size={12} /> {syncWithMd ? 'Synced' : 'Sync with leader'}
                         </button>
-                      )}
-                      <button type="button" aria-pressed={showMdMarks} onClick={() => {
-                        const next = !showMdMarks;
-                        setShowMdMarks(next);
-                        saveSetting('show-md-marks', next);
-                      }}>Show MD marks</button>
-                      {memberInfo.directorCapable && (
-                        <button type="button" aria-pressed={directorMode} onClick={() => {
-                          const next = !directorMode;
-                          setDirectorMode(next);
-                          saveSetting('director-mode', next);
-                        }}>Director tools</button>
                       )}
                     </div>
                   </div>

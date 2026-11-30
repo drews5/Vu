@@ -1,8 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarDays, ChevronRight, CircleHelp, LibraryBig, LockKeyhole, Music2, Plus, Repeat2, Search, Star, X } from 'lucide-react';
+import {
+  CalendarDays, ChevronRight, Headphones, LockKeyhole, Music2,
+  PanelLeftClose, PanelLeftOpen, Plus, Repeat2, Search, Star,
+} from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
-import { alumniSong, fetchSongs, type Song } from '../rehearsal/catalog';
+import { alumniSong, fetchSongs, formatPartLabel, type Song } from '../rehearsal/catalog';
 import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type Rehearsal as RehearsalEvent } from '../memberHub/api';
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
@@ -19,10 +22,11 @@ function todayCentral() {
 }
 
 function SongList({
-  songs, selected, openSong, openTarget, openUpload, close, loading, error, reload, upcoming,
+  songs, selected, canAddSong, openSong, openTarget, openUpload, close, loading, error, reload, upcoming,
 }: {
   songs: Song[];
   selected?: string;
+  canAddSong: boolean;
   openSong: (id: string) => void;
   openTarget: (target: RehearsalTargetItem, autoLoop: boolean) => void;
   openUpload: () => void;
@@ -55,7 +59,9 @@ function SongList({
   return <aside className="vu-song-list" aria-label="Song library">
     <div className="vu-list-heading">
       <h2>Songs</h2>
-      <button type="button" className="vu-icon vu-close-list" aria-label="Close song library" onClick={close}><X size={21} /></button>
+      <button type="button" className="vu-icon vu-close-list" aria-label="Hide songs" title="Hide songs" onClick={close}>
+        <PanelLeftClose size={19} />
+      </button>
     </div>
 
     {upcoming && targets.length > 0 && !normalized && (
@@ -109,7 +115,9 @@ function SongList({
       {error && <div className="vu-list-error" role="alert"><p>{error}</p><button type="button" onClick={reload}>Try again</button></div>}
       {!matches.length && !loading && !error && <p>{normalized ? 'No songs match your search.' : onlyStarred ? 'No starred songs yet.' : 'No songs yet.'}</p>}
     </nav>
-    <button type="button" className="vu-add-song" onClick={openUpload}><Plus size={18} /> Add song</button>
+    {canAddSong && (
+      <button type="button" className="vu-add-song" onClick={openUpload}><Plus size={18} /> Add song</button>
+    )}
   </aside>;
 }
 
@@ -132,10 +140,10 @@ function Workspace({
   const [reload, setReload] = useState(0);
   const [upload, setUpload] = useState(false);
   const [mobileList, setMobileList] = useState(false);
-  const [help, setHelp] = useState(false);
-  const savedPart = readSetting('part', '');
-  const [preferredPart, setPreferredPart] = useState(() => savedPart || memberDefaultPart || 'Full mix');
-  const [hasChosenPart, setHasChosenPart] = useState(() => Boolean(savedPart || memberDefaultPart));
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => readSetting('sidebar-open', true));
+  const savedPart = formatPartLabel(readSetting('part', '') || memberDefaultPart || 'Full');
+  const [preferredPart, setPreferredPart] = useState(() => savedPart);
+  const [hasChosenPart, setHasChosenPart] = useState(() => Boolean(readSetting('part', '') || memberDefaultPart));
   const [pendingTarget, setPendingTarget] = useState<{
     songId: string;
     nonce: number;
@@ -143,8 +151,9 @@ function Workspace({
     endMeasure?: number;
     autoLoop?: boolean;
   }>();
-  const helpDialog = useRef<HTMLDialogElement>(null);
   const listButton = useRef<HTMLButtonElement>(null);
+
+  const canManageSongs = !alumni && Boolean(memberInfo?.directorCapable);
 
   useEffect(() => {
     if (alumni) return;
@@ -169,8 +178,6 @@ function Workspace({
     }).catch(() => {});
     return () => { active = false; };
   }, [alumni, token]);
-
-  useEffect(() => { if (help) helpDialog.current?.showModal(); }, [help]);
 
   useEffect(() => {
     if (!mobileList) return;
@@ -263,19 +270,43 @@ function Workspace({
     }
   }, [token, alumni, upcoming, rehearsals]);
 
+  function toggleLibrary() {
+    if (window.innerWidth <= 900) {
+      setMobileList(open => !open);
+    } else {
+      const next = !desktopSidebarOpen;
+      setDesktopSidebarOpen(next);
+      saveSetting('sidebar-open', next);
+    }
+  }
+
   function closeLibrary() {
-    setMobileList(false);
+    if (window.innerWidth <= 900) {
+      setMobileList(false);
+    } else {
+      setDesktopSidebarOpen(false);
+      saveSetting('sidebar-open', false);
+    }
     listButton.current?.focus();
   }
+
+  const sidebarExpanded = typeof window !== 'undefined' && window.innerWidth <= 900 ? mobileList : desktopSidebarOpen;
 
   return <>
     {!fullscreen && (
       <header className="vu-rehearsal-bar">
         <div className="vu-bar-left">
           {!alumni && (
-            <button ref={listButton} type="button" className="vu-outline vu-show-list" aria-expanded={mobileList}
-              onClick={() => setMobileList(!mobileList)}>
-              <LibraryBig size={17} /> <span>Songs</span>
+            <button
+              ref={listButton}
+              type="button"
+              className="vu-outline vu-show-list"
+              aria-expanded={sidebarExpanded}
+              aria-label={sidebarExpanded ? 'Hide songs' : 'Show songs'}
+              onClick={toggleLibrary}
+            >
+              {sidebarExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+              <span>Songs</span>
             </button>
           )}
           <Link to={alumni ? '/media' : '/s'} aria-label={alumni ? 'Back to Vocal U Media' : 'Back to Member Hub'} className="vu-rehearsal-brand">
@@ -288,74 +319,78 @@ function Workspace({
             <Link to="/rehearsal" className="vu-outline"><LockKeyhole size={15} /> <span>Song library</span></Link>
           ) : (
             <>
-              <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" title="Rehearsal schedule & calendar">
-                <CalendarDays size={15} /> <span>Schedule</span>
+              <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" title="Rehearsal schedule">
+                <span>Schedule</span>
               </Link>
               <Link to="/s" className="vu-outline vu-hub-back-link"><span>Hub</span></Link>
             </>
           )}
-          <button type="button" className="vu-icon" aria-label="Rehearsal help" title="How to use the rehearsal room" onClick={() => setHelp(true)}>
-            <CircleHelp size={19} />
-          </button>
         </div>
       </header>
     )}
 
-    <div className="vu-rehearsal-workspace" data-alumni={alumni} data-focus={fullscreen} data-list={mobileList}>
+    <div
+      className="vu-rehearsal-workspace"
+      data-alumni={alumni}
+      data-focus={fullscreen}
+      data-list={mobileList}
+      data-sidebar={desktopSidebarOpen ? 'open' : 'closed'}
+    >
       {!alumni && <>
         {mobileList && <button type="button" className="vu-list-backdrop" onClick={closeLibrary} aria-label="Close songs" />}
-        <SongList songs={songs} selected={song?.id} openSong={openSong} openTarget={openTarget}
+        <SongList
+          songs={songs}
+          selected={song?.id}
+          canAddSong={canManageSongs}
+          openSong={openSong}
+          openTarget={openTarget}
           openUpload={() => { setMobileList(false); setUpload(true); }}
-          close={closeLibrary} loading={loading} error={error} reload={() => setReload(value => value + 1)}
-          upcoming={upcoming} />
+          close={closeLibrary}
+          loading={loading}
+          error={error}
+          reload={() => setReload(value => value + 1)}
+          upcoming={upcoming}
+        />
       </>}
       {song ? (
-        <Player key={song.id} song={song} preferredPart={preferredPart} hasChosenPart={hasChosenPart}
+        <Player
+          key={song.id}
+          song={song}
+          preferredPart={preferredPart}
+          hasChosenPart={hasChosenPart}
           rememberPart={part => {
-            setPreferredPart(part);
+            const clean = formatPartLabel(part);
+            setPreferredPart(clean);
             setHasChosenPart(true);
-            saveSetting('part', part);
+            saveSetting('part', clean);
           }}
           memberInfo={memberInfo}
           onSelectSong={openSong}
-          onPostRecapToSchedule={memberInfo?.directorCapable ? postRecapToSchedule : undefined}
-          fullscreen={fullscreen} toggleFullscreen={toggleFullscreen}
+          onPostRecapToSchedule={canManageSongs ? postRecapToSchedule : undefined}
+          fullscreen={fullscreen}
+          toggleFullscreen={toggleFullscreen}
           initialTarget={pendingTarget?.songId === song.id ? pendingTarget : undefined}
-          onConsumedTarget={clearPendingTarget} />
+          onConsumedTarget={clearPendingTarget}
+        />
       ) : (
         <div className="vu-empty-song">
-          <Music2 size={28} />
+          <Headphones size={28} />
           <h1>Rehearsal Room</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
-            loading ? <p role="status">Loading songs…</p> : <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button>}
+            loading ? <p role="status">Loading songs…</p> :
+            canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button> :
+            <p>No songs posted yet.</p>}
         </div>
       )}
     </div>
 
-    {upload && <Suspense fallback={<p className="vu-upload-loading" role="status">Opening upload…</p>}>
+    {canManageSongs && upload && <Suspense fallback={<p className="vu-upload-loading" role="status">Opening upload…</p>}>
       <Upload collections={collections} close={() => setUpload(false)} published={newSong => {
         setSongs(previous => [...previous.filter(item => item.id !== newSong.id), newSong].sort((a, b) => a.title.localeCompare(b.title)));
         setUpload(false);
         openSong(newSong.id);
       }} />
     </Suspense>}
-
-    {help && <dialog className="vu-help" ref={helpDialog} onCancel={event => { event.preventDefault(); setHelp(false); }} aria-labelledby="vu-help-title">
-      <header>
-        <h2 id="vu-help-title">How to practice</h2>
-        <button type="button" className="vu-icon" aria-label="Close help" onClick={() => setHelp(false)}><X size={21} /></button>
-      </header>
-      <dl>
-        <dt>Voice part &amp; Track</dt>
-        <dd>Tap the part pill at the top to switch voice parts or blend your part with the full mix. Your selected voice part stays lightly framed on the sheet music.</dd>
-        <dt>Click vs Double-click</dt>
-        <dd>Clicking a measure while paused jumps the track there and opens bookmark/note actions. Clicking a measure mid-play flags it without pausing or restarting playback — double-click a measure to jump the track mid-play, or double-click a note while paused (or tap <strong>Spot note</strong>) to highlight a single note.</dd>
-        <dt>Auto-scroll, Metronome &amp; Lead-in</dt>
-        <dd>Turn on <strong>Metronome click</strong> anytime (even while paused), or toggle <strong>Auto-scroll</strong> to follow measures in tempo without playing the track. A 4-beat count-in starts from the beginning of the current measure.</dd>
-        <dt>Director Sync &amp; Page / Zoom</dt>
-        <dd>Click or hover the top corners to jump pages or pick a zoom %, click <strong>m. #</strong> at the bottom right to edit/jump measures, and tap <strong>Sync with MD</strong> in Settings (or the live banner) to follow rehearsal live.</dd>
-      </dl>
-    </dialog>}
   </>;
 }
 
@@ -387,13 +422,15 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       const memberName = hub?.member.name ?? member?.name ?? 'Member';
       const defaultMd = isMusicDirectorRole(memberName);
       const isOfficer = hub?.member.role === 'officer' || Boolean((member as { officer?: boolean } | undefined)?.officer);
+      const memberPreview = Boolean(hub?.member.memberView);
+      const canDirect = !memberPreview && (defaultMd || isOfficer);
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
         name: memberName,
         roleTitle: officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined),
-        directorCapable: defaultMd || isOfficer,
-        defaultDirectorOn: defaultMd,
+        directorCapable: canDirect,
+        defaultDirectorOn: canDirect && defaultMd,
         token,
       });
       setPractice(createPracticeSettings(token, profile));

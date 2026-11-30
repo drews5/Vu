@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Sparkles } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Rehearsal } from './api';
+import type { HubEvent } from './upcomingEvents';
 
 const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -9,29 +10,17 @@ const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'lo
 const fromIso = (value: string) => new Date(value + 'T00:00:00Z');
 const toIso = (date: Date) => date.toISOString().slice(0, 10);
 
-export type CalendarShowcase = {
-  title: string;
-  day: string;
-  date: string;
-  dateLabel: string;
-  display_time: string;
-  location: string;
-  address: string;
-  description: string;
-  path: string;
-};
-
 export function rehearsalType(item: Rehearsal) {
   if (/^tentative\b/i.test(item.targets)) return 'Tentative';
   if (/^dress rehearsal\b/i.test(item.targets)) return 'Dress';
   return item.targets ? 'Targets' : 'Rehearsal';
 }
 
-export function RehearsalCalendar({ items, today, details, showcase, edit = false }: {
+export function RehearsalCalendar({ items, today, details, events = [], edit = false }: {
   items: Rehearsal[];
   today: string;
   details: (item: Rehearsal) => ReactNode;
-  showcase?: CalendarShowcase | null;
+  events?: HubEvent[];
   edit?: boolean;
 }) {
   const nextUpcoming = items.find(item => item.day >= today)?.day;
@@ -43,20 +32,20 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
   const firstWeekday = (beginning.getUTCDay() + 6) % 7;
   const monthLength = new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + 1, 0)).getUTCDate();
   const monthItems = items.filter(item => item.day.startsWith(month));
-  const showInMonth = !edit && showcase && showcase.day.startsWith(month) ? showcase : null;
+  const monthEvents = !edit ? events.filter(ev => ev.day.startsWith(month)) : [];
 
   const hasValidSelection =
-    monthItems.some(item => item.day === selected) || (showInMonth?.day === selected);
-  const activeDay = hasValidSelection ? selected : (monthItems[0]?.day ?? showInMonth?.day ?? '');
+    monthItems.some(item => item.day === selected) || monthEvents.some(ev => ev.day === selected);
+  const activeDay = hasValidSelection ? selected : (monthItems[0]?.day ?? monthEvents[0]?.day ?? '');
   const visible = monthItems.filter(item => item.day === activeDay);
-  const showActive = Boolean(showInMonth && showInMonth.day === activeDay);
+  const visibleEvents = monthEvents.filter(ev => ev.day === activeDay);
 
   function move(delta: number) {
     const next = toIso(new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + delta, 1)));
     const nextMonth = next.slice(0, 7);
     setMonth(nextMonth);
     const candidate = items.find(item => item.day.startsWith(nextMonth))?.day
-      ?? (!edit && showcase?.day.startsWith(nextMonth) ? showcase.day : '');
+      ?? (!edit ? events.find(ev => ev.day.startsWith(nextMonth))?.day ?? '' : '');
     setSelected(candidate);
   }
 
@@ -96,8 +85,9 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
             const number = i + 1;
             const iso = month + '-' + String(number).padStart(2, '0');
             const rehearsals = monthItems.filter(item => item.day === iso);
-            const hasShow = Boolean(showInMonth && showInMonth.day === iso);
-            const primaryType = rehearsals[0] ? rehearsalType(rehearsals[0]) : hasShow ? 'Show' : null;
+            const dayEvents = monthEvents.filter(ev => ev.day === iso);
+            const hasEvent = dayEvents.length > 0;
+            const primaryType = rehearsals[0] ? rehearsalType(rehearsals[0]) : hasEvent ? 'Event' : null;
 
             return primaryType ? (
               <button
@@ -105,11 +95,11 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
                 className="vu-calendar-day"
                 key={iso}
                 data-type={primaryType.toLowerCase()}
-                data-has-show={hasShow || undefined}
+                data-has-show={hasEvent || undefined}
                 aria-label={`${dateLabel.format(fromIso(iso))}, ${
                   rehearsals.length
                     ? (rehearsals.length === 1 ? primaryType : `${rehearsals.length} rehearsals`)
-                    : showInMonth!.title
+                    : dayEvents[0].title
                 }`}
                 aria-pressed={activeDay === iso}
                 aria-current={iso === today ? 'date' : undefined}
@@ -122,7 +112,7 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
                 <span className="vu-cal-tag">{primaryType}</span>
                 <span className="vu-cal-dots" aria-hidden="true">
                   <i data-dot={primaryType.toLowerCase()} />
-                  {hasShow && rehearsals.length > 0 && <i data-dot="show" />}
+                  {hasEvent && rehearsals.length > 0 && <i data-dot="event" />}
                 </span>
               </button>
             ) : (
@@ -138,31 +128,31 @@ export function RehearsalCalendar({ items, today, details, showcase, edit = fals
           <li>Targets posted</li>
           <li>Dress rehearsal</li>
           <li>Tentative</li>
-          {showInMonth && <li>Showcase</li>}
+          {monthEvents.length > 0 && <li>Event</li>}
         </ul>
       </div>
 
       <div className="vu-calendar-details" aria-live="polite">
-        {visible.length > 0 || showActive ? (
+        {visible.length > 0 || visibleEvents.length > 0 ? (
           <>
             {visible.map(item => <div key={item.id} className="vu-calendar-detail">{details(item)}</div>)}
-            {showActive && showInMonth && (
-              <div className="vu-calendar-detail vu-calendar-show-detail">
+            {visibleEvents.map(ev => (
+              <div key={ev.id} className="vu-calendar-detail vu-calendar-show-detail">
                 <div className="vu-calendar-detail-title">
-                  <strong><Sparkles size={15} aria-hidden="true" /> {showInMonth.title}</strong>
-                  <span className="vu-calendar-kind" data-type="show">Showcase</span>
+                  <strong>{ev.title}</strong>
+                  <span className="vu-calendar-kind" data-type="event">Event</span>
                 </div>
                 <p className="vu-hub-note">
-                  <CalendarDays size={13} aria-hidden="true" /> {showInMonth.dateLabel} · {showInMonth.display_time}
+                  <CalendarDays size={13} aria-hidden="true" /> {ev.dateLabel} · {ev.displayTime}
                 </p>
                 <p className="vu-hub-note">
-                  <MapPin size={13} aria-hidden="true" /> {showInMonth.location}
+                  <MapPin size={13} aria-hidden="true" /> {ev.location}
                 </p>
                 <div className="vu-hub-actions vu-cal-detail-actions">
-                  <Link className="vu-hub-button" to={showInMonth.path}>Show details</Link>
+                  <Link className="vu-hub-button" to={ev.path}>Event details</Link>
                 </div>
               </div>
-            )}
+            ))}
           </>
         ) : (
           <div className="vu-cal-empty-detail">

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bookmark, Check, Crosshair, MessageSquarePlus, Play, Repeat2, Sparkles, Trash2, X } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
+import { Bookmark, Check, Crosshair, MessageSquarePlus, Play, Repeat2, Tag, Trash2, X } from 'lucide-react';
 import { MD_MARK_OPTIONS, type DynamicKind, type MeasureDynamicMark } from './director';
 import type { PracticeBookmark } from './targets';
 
@@ -10,6 +10,8 @@ export function MeasurePill({
   isMoving = false,
   directorMode = false,
   pinningNote = false,
+  anchored = false,
+  anchorStyle,
   onStartPinNote,
   onJumpMeasure,
   onToggleBookmark,
@@ -25,6 +27,8 @@ export function MeasurePill({
   isMoving?: boolean;
   directorMode?: boolean;
   pinningNote?: boolean;
+  anchored?: boolean;
+  anchorStyle?: CSSProperties;
   onStartPinNote?: () => void;
   onJumpMeasure?: (measure: number) => void;
   onToggleBookmark: (measure: number, note?: string) => void;
@@ -39,7 +43,13 @@ export function MeasurePill({
   const [markOpen, setMarkOpen] = useState(false);
 
   return (
-    <div className="vu-measure-pill-wrap">
+    <div
+      className={anchored ? 'vu-measure-pill-wrap is-anchored' : 'vu-measure-pill-wrap'}
+      style={anchorStyle}
+      onClick={event => event.stopPropagation()}
+      onPointerDown={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
+    >
       <div className="vu-measure-pill" role="region" aria-label={`Measure ${measure} actions`}>
         <span className="vu-measure-pill-label">m. {measure}</span>
 
@@ -67,16 +77,16 @@ export function MeasurePill({
 
             {onStartPinNote && (
               <button type="button" aria-pressed={pinningNote} onClick={onStartPinNote}
-                title="Highlight one note in the score">
+                title="Circle or spot a note in the score">
                 <Crosshair size={14} />
-                <span>{pinningNote ? 'Tap note…' : 'Spot note'}</span>
+                <span>{pinningNote ? 'Tap note…' : 'Spot'}</span>
               </button>
             )}
 
             {directorMode && onSetMdMark && (
               <button type="button" aria-expanded={markOpen} aria-pressed={Boolean(mdMark)}
                 onClick={() => setMarkOpen(open => !open)}>
-                <Sparkles size={14} />
+                <Tag size={14} />
                 <span>Mark</span>
               </button>
             )}

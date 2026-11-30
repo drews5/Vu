@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
 import {
-  Activity, CalendarCheck2, Check, FileText, Radio, Send, Sparkles, Trash2, Users, X,
+  Activity, CalendarCheck2, Check, FileText, Flame, Radio,
+  Repeat2, Send, Star, Trash2, Users, X,
 } from 'lucide-react';
+import type { ProblemMeasureStat } from '../memberHub/api';
 import {
   MD_MARK_OPTIONS, QUICK_CALLOUTS,
   type DynamicKind, type MdRecapEntry, type MeasureDynamicMark,
@@ -15,6 +17,12 @@ export function DirectorPanel({
   broadcasting,
   listenerCount,
   onToggleBroadcast,
+  heatmapOn,
+  onToggleHeatmap,
+  problemMeasures,
+  heatmapMemberCount,
+  isRecommended,
+  onToggleRecommended,
   mdMarks,
   songNote,
   recaps,
@@ -27,6 +35,7 @@ export function DirectorPanel({
   onRemoveRecap,
   onPostRecapToSchedule,
   onJumpMeasure,
+  onLoopMeasure,
   onApplyTapSpeed,
   onClose,
 }: {
@@ -37,6 +46,12 @@ export function DirectorPanel({
   broadcasting: boolean;
   listenerCount: number;
   onToggleBroadcast: () => void;
+  heatmapOn: boolean;
+  onToggleHeatmap: () => void;
+  problemMeasures: ProblemMeasureStat[];
+  heatmapMemberCount: number;
+  isRecommended?: boolean;
+  onToggleRecommended?: () => void;
   mdMarks: MeasureDynamicMark[];
   songNote: string;
   recaps: MdRecapEntry[];
@@ -49,10 +64,11 @@ export function DirectorPanel({
   onRemoveRecap: (id: string) => void;
   onPostRecapToSchedule?: (text: string) => Promise<boolean>;
   onJumpMeasure: (measure: number) => void;
+  onLoopMeasure?: (measure: number) => void;
   onApplyTapSpeed: (ratio: number) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'live' | 'notes'>('live');
+  const [tab, setTab] = useState<'live' | 'heatmap' | 'notes'>('live');
   const [calloutText, setCalloutText] = useState('');
   const [stampOnCallout, setStampOnCallout] = useState(true);
   const [noteDraft, setNoteDraft] = useState(songNote);
@@ -112,12 +128,38 @@ export function DirectorPanel({
         </button>
       </div>
 
+      <div className="vu-director-quick-row">
+        <button
+          type="button"
+          className={heatmapOn ? 'vu-director-pill is-hot' : 'vu-director-pill'}
+          aria-pressed={heatmapOn}
+          onClick={onToggleHeatmap}
+        >
+          <Flame size={13} />
+          <span>{heatmapOn ? 'Heatmap on' : 'Problem heatmap'}</span>
+        </button>
+        {onToggleRecommended && (
+          <button
+            type="button"
+            className={isRecommended ? 'vu-director-pill is-picked' : 'vu-director-pill'}
+            aria-pressed={Boolean(isRecommended)}
+            onClick={onToggleRecommended}
+          >
+            <Star size={13} fill={isRecommended ? 'currentColor' : 'none'} />
+            <span>{isRecommended ? 'Hub MD pick' : 'Set as Hub pick'}</span>
+          </button>
+        )}
+      </div>
+
       <div className="vu-mix-segmented vu-director-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}>
-          <Sparkles size={13} /> Callouts &amp; Tempo
+          <Radio size={13} /> Cues &amp; Tempo
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'heatmap'} onClick={() => setTab('heatmap')}>
+          <Flame size={13} /> Hotspots{problemMeasures.length ? ` (${problemMeasures.length})` : ''}
         </button>
         <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')}>
-          <FileText size={13} /> Notes &amp; Recap
+          <FileText size={13} /> Notes
         </button>
       </div>
 
@@ -196,6 +238,44 @@ export function DirectorPanel({
             </div>
           </div>
         </div>
+      ) : tab === 'heatmap' ? (
+        <div className="vu-director-section">
+          <div className="vu-director-row-head">
+            <span className="vu-popover-label">Most flagged &amp; spotted areas</span>
+            {heatmapMemberCount > 0 && (
+              <small className="vu-director-meta">{heatmapMemberCount} {heatmapMemberCount === 1 ? 'member' : 'members'}</small>
+            )}
+          </div>
+          {problemMeasures.length > 0 ? (
+            <div className="vu-director-marks-list">
+              {problemMeasures.slice(0, 14).map(item => (
+                <div key={item.measure} className="vu-director-mark-item">
+                  <button type="button" onClick={() => { onJumpMeasure(item.measure); onClose(); }}>
+                    <strong>m. {item.measure}</strong>
+                    <span>
+                      {[
+                        item.flags > 0 ? `${item.flags} ${item.flags === 1 ? 'flag' : 'flags'}` : '',
+                        item.circles > 0 ? `${item.circles} ${item.circles === 1 ? 'spot' : 'spots'}` : '',
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                  {onLoopMeasure && (
+                    <button
+                      type="button"
+                      title={`Loop measure ${item.measure}`}
+                      aria-label={`Loop measure ${item.measure}`}
+                      onClick={() => { onLoopMeasure(item.measure); onClose(); }}
+                    >
+                      <Repeat2 size={12} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="vu-director-empty">No flags or spots marked on this song yet.</p>
+          )}
+        </div>
       ) : (
         <div className="vu-director-section">
           <div className="vu-director-subbox">
@@ -206,7 +286,7 @@ export function DirectorPanel({
             <textarea
               rows={2}
               maxLength={600}
-              placeholder="Pinned dynamics, vowel/breath notes, or octave cues for singers…"
+              placeholder="Dynamics, breath marks, or cues for singers…"
               value={noteDraft}
               onChange={e => { setNoteDraft(e.target.value); setNoteSaved(false); }}
             />
@@ -218,7 +298,7 @@ export function DirectorPanel({
                 setNoteSaved(true);
               }}
             >
-              <Check size={13} /> Save &amp; share song notes
+              <Check size={13} /> Save song notes
             </button>
           </div>
 
@@ -254,7 +334,7 @@ export function DirectorPanel({
               <textarea
                 rows={2}
                 maxLength={500}
-                placeholder="Write quick recap or homework for members…"
+                placeholder="Recap or practice notes for members…"
                 value={recapDraft}
                 onChange={e => setRecapDraft(e.target.value)}
               />

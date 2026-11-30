@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Clock, ExternalLink, MapPin, Music2, Plus, Repeat2 } from 'lucide-react';
+import { Clock, ExternalLink, Headphones, MapPin, Plus, Repeat2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import showcase from '../data/currentShowcase.json';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
 import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
 import { RehearsalCalendar, rehearsalType } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
+import { fetchUpcomingHubEvents, getLocalUpcomingEvents, type HubEvent } from './upcomingEvents';
 
 const central = 'America/Chicago';
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -21,14 +21,16 @@ type RehearsalProps = {
   songs?: Song[];
   items?: Rehearsal[] | null;
   onItemsChange?: (items: Rehearsal[]) => void;
+  events?: HubEvent[];
 } & ({ token: string; source?: never } | { source: RehearsalSource; token?: never });
 
 export function Rehearsals({
-  token, edit = false, source, songs: songsProp, items: itemsProp, onItemsChange,
+  token, edit = false, source, songs: songsProp, items: itemsProp, onItemsChange, events: eventsProp,
 }: RehearsalProps) {
   const controlled = itemsProp !== undefined;
   const [localItems, setLocalItems] = useState<Rehearsal[] | null>(null);
   const [localSongs, setLocalSongs] = useState<Song[]>([]);
+  const [localEvents, setLocalEvents] = useState<HubEvent[]>(() => (edit || source ? [] : getLocalUpcomingEvents()));
   const [editing, setEditing] = useState<Rehearsal | 'new' | null>(null);
   const [remove, setRemove] = useState('');
   const [past, setPast] = useState(false);
@@ -41,6 +43,7 @@ export function Rehearsals({
 
   const items = controlled ? itemsProp : localItems;
   const songs = songsProp ?? localSongs;
+  const events = eventsProp ?? localEvents;
 
   useEffect(() => {
     if (controlled) return;
@@ -59,6 +62,15 @@ export function Rehearsals({
       .catch(() => {});
     return () => controller.abort();
   }, [songsProp, edit, source]);
+
+  useEffect(() => {
+    if (eventsProp || edit || source) return;
+    const controller = new AbortController();
+    fetchUpcomingHubEvents(controller.signal)
+      .then(value => { if (!controller.signal.aborted) setLocalEvents(value); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [eventsProp, edit, source]);
 
   async function change(action: 'save' | 'remove', fields: Partial<Rehearsal>) {
     setBusy(true);
@@ -95,14 +107,6 @@ export function Rehearsals({
   );
   const visible = all || edit || past ? matching : matching?.slice(0, 8);
 
-  const showcaseInfo = useMemo(() => {
-    if (edit || source || Date.now() >= Date.parse(showcase.endDate)) return null;
-    return {
-      ...showcase,
-      day: showcase.date.slice(0, 10),
-    };
-  }, [edit, source]);
-
   function details(item: Rehearsal) {
     const kind = rehearsalType(item);
     const isNextUp = !edit && item.id === nextUpcomingId;
@@ -130,7 +134,7 @@ export function Rehearsals({
               {matchedTargets.map(target => (
                 <div className="vu-hub-target-chip" key={target.id}>
                   <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
-                    <Music2 size={14} aria-hidden="true" />
+                    <Headphones size={14} aria-hidden="true" />
                     <span><strong>{target.songLabel}</strong> <small>{target.label}</small></span>
                   </Link>
                   <Link
@@ -177,7 +181,6 @@ export function Rehearsals({
       <div className="vu-hub-section-heading">
         <div>
           <h2>{source ? 'Rehearsal demo' : edit ? 'Edit rehearsals' : 'Rehearsal schedule'}</h2>
-          {!edit && !source && <p className="vu-hub-note">Tap any target song to open Rehearsal Room right at those measures.</p>}
         </div>
         {!edit && !source && (
           <div className="vu-hub-actions">
@@ -185,7 +188,7 @@ export function Rehearsals({
               <ExternalLink size={14} aria-hidden="true" /> Calendar doc
             </a>
             <Link to="/rehearsal" className="vu-hub-button">
-              <Music2 size={14} aria-hidden="true" /> Rehearsal Room
+              <Headphones size={14} aria-hidden="true" /> Rehearsal Room
             </Link>
           </div>
         )}
@@ -199,7 +202,7 @@ export function Rehearsals({
       {!edit && (
         <div className="vu-hub-regular-chips vu-schedule-standing">
           <div className="vu-hub-regular-chip"><strong>Sunday</strong><span>6–8 PM · Ferguson 105</span></div>
-          <div className="vu-hub-regular-chip"><strong>Wednesday</strong><span>7–9 PM · Ferguson 123</span></div>
+          <div className="vu-hub-regular-chip"><strong>Wednesday</strong><span>7–9 PM · Ferguson 105</span></div>
         </div>
       )}
 
@@ -238,7 +241,7 @@ export function Rehearsals({
           </div>
 
           {layout === 'month' ? (
-            <RehearsalCalendar items={items} today={today} details={details} showcase={showcaseInfo} edit={edit} />
+            <RehearsalCalendar items={items} today={today} details={details} events={events} edit={edit} />
           ) : (
             <>
               {visible?.length ? (
