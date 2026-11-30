@@ -22,6 +22,7 @@ import {
 } from './director';
 import { DirectorPanel } from './DirectorPanel';
 import { buildSongLyrics } from './lyrics';
+import { originalRecordings } from './originalRecordings';
 import { playMetronomeClick } from './pitch';
 import { PracticeGuide } from './PracticeGuide';
 import { usePracticeSettings } from './settings';
@@ -163,6 +164,7 @@ export function Player({
   const [partOpen, setPartOpen] = useState(!hasChosenPart);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [extras, setExtras] = useState(false);
+  const [originalVideoId, setOriginalVideoId] = useState('');
 
   const [rawChart, setRawChart] = useState<Chart>();
   const [chartStatus, setChartStatus] = useState<'loading' | 'ready' | 'none'>('loading');
@@ -182,6 +184,7 @@ export function Player({
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const partMenu = useRef<HTMLDivElement>(null);
+  const originalDialog = useRef<HTMLDialogElement>(null);
   const filesMenu = useRef<HTMLDivElement>(null);
   const settingsMenu = useRef<HTMLDivElement>(null);
   const directorMenu = useRef<HTMLDivElement>(null);
@@ -533,6 +536,7 @@ export function Player({
   }
 
   function play() {
+    if (originalDialog.current?.open) return;
     setError('');
     setSilentPlaying(false);
     setFollow(true);
@@ -565,6 +569,21 @@ export function Player({
     window.clearInterval(timer.current);
     timer.current = undefined;
     setCountdown(undefined);
+  }
+
+  function pausePracticeForOriginal() {
+    stopCount();
+    resumePlaying.current = false;
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setSilentPlaying(false);
+    setPartOpen(false);
+  }
+
+  function openOriginalRecording(videoId: string) {
+    pausePracticeForOriginal();
+    setOriginalVideoId(videoId);
+    originalDialog.current?.showModal();
   }
 
   function startCount(from: number, mode: 'audio' | 'silent' = 'audio') {
@@ -1131,7 +1150,7 @@ export function Player({
         })
         .on('broadcast', { event: 'md-sync' }, ({ payload }: { payload: LiveMdPacket }) => {
           setLiveLeader({ name: payload.leaderName, role: payload.leaderRole, songId: payload.songId, measure: payload.measure });
-          if (!refsForRealtime.current.syncWithMd || refsForRealtime.current.broadcasting) return;
+          if (!refsForRealtime.current.syncWithMd || refsForRealtime.current.broadcasting || originalDialog.current?.open) return;
           if (payload.songId !== refsForRealtime.current.songId) {
             refsForRealtime.current.onSelectSong?.(payload.songId);
             return;
@@ -1283,7 +1302,7 @@ export function Player({
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
-      if (event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
+      if (originalDialog.current?.open || event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
           target?.closest('input, textarea, select, button, a, [contenteditable], .vu-score-viewport, dialog')) return;
       if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
       else if (event.key === 'ArrowLeft') { event.preventDefault(); seek((audio.current?.currentTime ?? time) - 5); }
@@ -1298,6 +1317,8 @@ export function Player({
   const loopStart = loop.a !== null && duration ? Math.min(100, toTrack(loop.a) / duration * 100) : 0;
   const loopEnd = loop.b !== null && duration ? Math.min(100, toTrack(loop.b) / duration * 100) : 0;
   const extraTracks = [...slowed, ...guides];
+  const originals = originalRecordings(song.title);
+  const originalRecording = originals.find(recording => recording.videoId === originalVideoId);
   const partLabelDisplay = formatPartLabel(partTrack?.label);
   const partPillText = !hasChosenPart && isFullLabel(partTrack?.label)
     ? 'Choose part'
@@ -1385,20 +1406,31 @@ export function Player({
                         )}
                       </div>
                     )}
-                    {extraTracks.length > 0 && (
-                      <div className="vu-popover-section">
-                        <p className="vu-popover-label">Other recordings</p>
-                        <div className="vu-popover-extras">
-                          {extraTracks.map(file => (
-                            <button key={file.key} type="button" className="vu-popover-part-btn"
-                              aria-pressed={partTrack?.key === file.key}
-                              onClick={() => switchAudioTrack(file, 'part', true)}>
-                              {formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}
-                            </button>
-                          ))}
-                        </div>
+                    <div className="vu-popover-section">
+                      <p className="vu-popover-label">Other recordings</p>
+                      <div className="vu-popover-extras">
+                        {extraTracks.map(file => (
+                          <button key={file.key} type="button" className="vu-popover-part-btn"
+                            aria-pressed={partTrack?.key === file.key}
+                            onClick={() => switchAudioTrack(file, 'part', true)}>
+                            {formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}
+                          </button>
+                        ))}
+                        {originals.map(recording => (
+                          <button key={recording.videoId} type="button" className="vu-popover-part-btn"
+                            aria-haspopup="dialog" onClick={() => openOriginalRecording(recording.videoId)}>
+                            {originals.length === 1 ? 'Original song' : `Original: ${recording.title}`}
+                          </button>
+                        ))}
+                        {originals.length === 0 && (
+                          <a className="vu-popover-part-btn vu-original-search" target="_blank" rel="noopener noreferrer"
+                            href={`https://www.youtube.com/results?search_query=${encodeURIComponent(song.title + ' original song')}`}
+                            onClick={pausePracticeForOriginal}>
+                            Find original on YouTube
+                          </a>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1539,6 +1571,38 @@ export function Player({
           )}
         </header>
       )}
+
+      <dialog
+        ref={originalDialog}
+        className="vu-original-dialog"
+        aria-labelledby="vu-original-heading"
+        onClose={() => {
+          setOriginalVideoId('');
+          partMenu.current?.querySelector<HTMLButtonElement>('.vu-part-trigger')?.focus();
+        }}
+      >
+        <header>
+          <h2 id="vu-original-heading">Original song</h2>
+          <button type="button" className="vu-icon-btn" aria-label="Close original song"
+            onClick={() => originalDialog.current?.close()}>
+            <X size={16} />
+          </button>
+        </header>
+        {originalRecording && (
+          <>
+            <p>{originalRecording.title} · {originalRecording.artist}</p>
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${originalRecording.videoId}?playsinline=1`}
+              title={`${originalRecording.title} by ${originalRecording.artist}`}
+              allow="encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+            />
+            <a href={`https://www.youtube.com/watch?v=${originalRecording.videoId}`}
+              target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+          </>
+        )}
+      </dialog>
 
       {activeCallout && (
         <div className="vu-live-callout" role="status">

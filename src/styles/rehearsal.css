@@ -325,6 +325,7 @@
   border-color: var(--navy);
   color: white;
 }
+.vu-original-search { display: inline-flex; align-items: center; text-decoration: none; }
 .vu-popover-section { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--edge); }
 
 .vu-mix-segmented {
@@ -1311,7 +1312,32 @@
 .vu-settings-bookmark button:first-child span { color: var(--subtle); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vu-settings-bookmark button:last-child { border: 0 !important; border-left: 1px solid var(--edge) !important; border-radius: 0 !important; min-width: 30px !important; padding: 4px !important; }
 
-/* Dialogs: Upload */
+/* Dialogs */
+.vu-original-dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: white;
+  color: var(--ink);
+}
+.vu-original-dialog::backdrop { background: #182e4890; }
+.vu-original-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.vu-original-dialog h2 { font-size: 1.45rem; }
+.vu-original-dialog p { margin: 6px 0 12px; color: var(--subtle); }
+.vu-original-dialog iframe {
+  display: block;
+  width: 100%;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 9px;
+  background: #111;
+}
+.vu-original-dialog a { display: inline-block; margin-top: 12px; color: var(--navy); text-decoration: underline; }
+
 .vu-upload {
   color: var(--ink); padding: 0; border: 1px solid var(--edge); border-radius: 16px;
   background: white; margin: auto; width: min(690px, calc(100% - 22px)); max-height: min(770px, calc(100dvh - 22px));
