@@ -10,7 +10,8 @@ const text = (node: Element | undefined, ...path: string[]) =>
 
 function fraction(value: string) {
   const [a, b] = value.split('/').map(Number);
-  return Number.isFinite(a) && Number.isFinite(b) && b !== 0 ? a / b : 0;
+  const valueAsNumber = a / b;
+  return Number.isFinite(valueAsNumber) ? valueAsNumber : 0;
 }
 
 async function sourceXml(name: string, content: ArrayBuffer) {
@@ -114,9 +115,11 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
     const sig = measure.querySelector('TimeSig');
     const sigN = Number(text(sig ?? undefined, 'sigN'));
     const sigD = Number(text(sig ?? undefined, 'sigD'));
-    if (sigN > 0 && sigD > 0) meter = [sigN, sigD];
+    if (Number.isInteger(sigN) && sigN > 0 && Number.isInteger(sigD) && sigD > 0) meter = [sigN, sigD];
+    const length = 4 * fraction(measure.getAttribute('len') ?? '') || 4 * meter[0] / meter[1];
+    if (!(length > 0 && length <= 128)) throw new Error('A measure has an unsupported duration.');
     meters.push(meter);
-    beats.push(4 * fraction(measure.getAttribute('len') ?? '') || 4 * meter[0] / meter[1]);
+    beats.push(length);
     tempoChanges.push(new Map());
     const mark = measure.querySelector('RehearsalMark > text')?.textContent?.trim();
     if (mark && index) sections.push([index + 1, mark]);
@@ -126,9 +129,9 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
   }
 
   type PositionedNote = { note: ScoreNote; fromTie: boolean; voice: string; percussive: boolean };
-  const lyrics: Chart['lyrics'] = {};
-  const notes: Chart['notes'] = {};
-  const positioned: Record<string, PositionedNote[]> = {};
+  const lyrics: Chart['lyrics'] = Object.create(null);
+  const notes: Chart['notes'] = Object.create(null);
+  const positioned: Record<string, PositionedNote[]> = Object.create(null);
   let noteCount = 0;
 
   allMeasures.forEach((staff, staffIndex) => {
@@ -154,7 +157,8 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
             }
           }
           if (item.tagName === 'Tuplet') {
-            ratios.push(Number(text(item, 'normalNotes')) / Number(text(item, 'actualNotes')) || 1);
+            const ratio = Number(text(item, 'normalNotes')) / Number(text(item, 'actualNotes'));
+            ratios.push(Number.isFinite(ratio) && ratio > 0 && ratio <= 16 ? ratio : 1);
           } else if (item.tagName === 'endTuplet') {
             ratios.pop();
           }
@@ -171,10 +175,11 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
             for (const value of children(item, 'Note')) {
               const raw = text(value, 'pitch');
               const pitch = Number(raw);
-              if (!raw || !Number.isInteger(pitch) || pitch < 0 || pitch > 127 || text(value, 'play') === '0') continue;
+              if (!raw || !Number.isInteger(pitch) || pitch < 0 || pitch > 127) continue;
               if (++noteCount > 60000) throw new Error('This score has too many notes to generate practice files.');
               const note: ScoreNote = [index + 1, beat, length, pitch];
               partNotes.push(note);
+              if (text(value, 'play') === '0') continue;
               partPositions.push({
                 note, fromTie: Boolean(value.querySelector('Spanner[type="Tie"] > prev')),
                 voice: staffIndex + ':' + voiceIndex, percussive,

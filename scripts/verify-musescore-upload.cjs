@@ -99,6 +99,27 @@ async function verify() {
   const page = await doc.getPage(1);
   assert.ok((await page.getOperatorList()).fnArray.length > 2);
   await task.destroy();
+
+  const labels = ['Solo', 'Soprano', 'Mezzo', 'Alto', 'Tenor', 'Bari', 'Bass'];
+  const longXml = '<museScore version="4.70"><Score>' +
+    labels.map(label => '<Part><Staff/><Instrument><longName>' + label + '</longName></Instrument></Part>').join('') +
+    labels.map((_, staff) => '<Staff id="' + (staff + 1) + '">' +
+      Array.from({ length: 156 }, (_, measure) => '<Measure><voice>' +
+        (staff === 0 && measure === 0 ? '<Tempo><tempo>2</tempo></Tempo>' : '') +
+        '<Chord><durationType>whole</durationType><Note><pitch>' + (74 - staff * 4 + measure % 3) + '</pitch></Note></Chord>' +
+        '</voice></Measure>').join('') + '</Staff>').join('') + '</Score></museScore>';
+  const large = await prepareMuseScoreUpload(new File([longXml], 'Seven Voices.mscx'), {
+    needsScore: true, maximumFileBytes: 25 * 1024 * 1024, availableBytes: 150 * 1024 * 1024, availableFiles: 47,
+  }, () => {});
+  assert.equal(large.title, 'Seven Voices');
+  assert.equal(large.files.filter(item => item.kind === 'audio').length, 8);
+  assert.ok(large.files.every(item => item.file.size <= 25 * 1024 * 1024));
+  assert.ok(large.files.reduce((total, item) => total + item.file.size, 0) <= 150 * 1024 * 1024);
+  const longDoc = getDocument({ data: new Uint8Array(await large.files[0].file.arrayBuffer()), verbosity: 0 });
+  assert.equal((await longDoc.promise).numPages, 39);
+  await longDoc.destroy();
+  console.log('Verified 156 measures, seven parts, full mix, and all 39 generated pages within upload limits.');
+
   console.log('MuseScore import verified: .mscz/.mscx, lyrics, pickup and tempo changes, ties, PDF rendering, independent part WAVs, and full mix.');
 }
 verify().catch(error => { console.error(error); process.exitCode = 1; });
