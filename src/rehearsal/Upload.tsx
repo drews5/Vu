@@ -60,7 +60,8 @@ export function Upload({ collections, close, published }: {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<string>();
-  const [busy, setBusy] = useState<'reading' | 'publishing'>();
+  const [busy, setBusy] = useState<'reading' | 'generating' | 'publishing'>();
+  const [generationProgress, setGenerationProgress] = useState('');
   const [uploaded, setUploaded] = useState(0);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -101,16 +102,41 @@ export function Upload({ collections, close, published }: {
         const key = id + '/' + crypto.randomUUID() + '.' + ext;
         const label = kind === 'audio' ? inferLabel(name) : kind === 'score' ? scores++ ? 'Alternate score' : 'Full score' : 'MuseScore file';
         const tempo = 1;
-        if (kind === 'score' && !foundTitle) foundTitle = name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ');
+        if ((kind === 'score' || kind === 'source') && !foundTitle) {
+          foundTitle = name.replace(/\.(?:pdf|msc[xz])$/i, '').replace(/[_-]/g, ' ');
+        }
         added.push({ file, saved: false, item: { key, name, kind, label: label.slice(0, 75), tempo } });
       }
-      if (files.length + added.length > 48 || [...files, ...added].reduce((total, draft) => total + draft.file.size, 0) > zipLimit) {
+      const draft = [...files, ...added];
+      const totalBytes = draft.reduce((total, item) => total + item.file.size, 0);
+      if (draft.length > 48 || totalBytes > zipLimit) {
         throw new Error('A song can have up to 48 files and 150 MB total.');
       }
+      const notices: string[] = [];
+      const museScore = added.find(item => item.item.kind === 'source')?.file;
+      if (museScore && !draft.some(item => item.item.kind === 'audio')) {
+        setGenerationProgress('Preparing the practice files.');
+        setBusy('generating');
+        const { prepareMuseScoreUpload } = await import('./prepareMuseScoreUpload');
+        const generated = await prepareMuseScoreUpload(museScore, {
+          needsScore: !draft.some(item => item.item.kind === 'score'),
+          maximumFileBytes: fileLimit,
+          availableBytes: zipLimit - totalBytes,
+          availableFiles: 48 - draft.length,
+        }, setGenerationProgress);
+        foundTitle = generated.title || foundTitle;
+        for (const { file, kind, label } of generated.files) {
+          const key = id + '/' + crypto.randomUUID() + '.' + extension(file.name);
+          draft.push({ file, saved: false, item: { key, name: file.name, kind, label, tempo: 1 } });
+        }
+        notices.push('Practice files are ready to preview and publish.');
+        if (generated.linearPlayback) notices.push('Tracks play the written measures once through.');
+      }
       if (!added.length && !skipped) setError('No supported files found.');
-      if (skipped) setNotice(skipped + ' file' + (skipped === 1 ? ' was' : 's were') + ' skipped. Check file types and the 25 MB limit.');
+      if (skipped) notices.push(skipped + ' file' + (skipped === 1 ? ' was' : 's were') + ' skipped. Check file types and the 25 MB limit.');
+      if (notices.length) setNotice(notices.join(' '));
       if (!title && foundTitle) setTitle(foundTitle.slice(0, 100));
-      setFiles([...files, ...added]);
+      setFiles(draft);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not read these files.');
     } finally {
@@ -184,7 +210,7 @@ export function Upload({ collections, close, published }: {
           <div className="vu-drop" data-active={dragging} onDrop={drop}
             onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}>
             <div className="vu-drop-icon"><UploadIcon size={23} /></div>
-            <div><strong>Drop tracks, scores, or a ZIP</strong><p>Audio, PDF, or MuseScore · 25 MB per file</p></div>
+            <div><strong>Drop a MuseScore file</strong><p>.mscz or .mscx makes a score, a full mix, and individual tracks. Audio, PDFs, ZIPs, and folders also work.</p></div>
             <div className="vu-drop-actions">
               <button type="button" className="vu-outline" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}><Plus size={16} /> Files</button>
               <button type="button" className="vu-outline" onClick={() => folderInput.current?.click()} disabled={Boolean(busy)}>Folder</button>
@@ -193,6 +219,7 @@ export function Upload({ collections, close, published }: {
             <input hidden type="file" multiple ref={node => { folderInput.current = node; node?.setAttribute('webkitdirectory', ''); }} onChange={onInput} />
           </div>
           {busy === 'reading' && <p role="status">Reading files…</p>}
+          {busy === 'generating' && <p role="status">{generationProgress}</p>}
           {notice && <p className="vu-form-note" role="status">{notice}</p>}
           {files.length > 0 && <div className="vu-upload-files">
             <div className="vu-upload-list-head"><strong>Files</strong><span>{files.length}</span></div>
