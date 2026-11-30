@@ -10,7 +10,7 @@ import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type R
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
 import { Player, type MemberDirectorInfo } from '../rehearsal/Player';
-import { defaultPartForMember, isMusicDirectorRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
+import { defaultPartForMember, isMusicDirectorRole, isPresidentRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
 import '../styles/rehearsal.css';
 
@@ -153,7 +153,16 @@ function Workspace({
   }>();
   const listButton = useRef<HTMLButtonElement>(null);
 
-  const canManageSongs = !alumni && Boolean(memberInfo?.directorCapable);
+  const canManageSongs = !alumni && Boolean(memberInfo?.canUploadSongs || memberInfo?.directorCapable);
+
+  useEffect(() => {
+    if (canManageSongs && params.get('upload') === '1') {
+      setUpload(true);
+      const next = new URLSearchParams(params);
+      next.delete('upload');
+      setParams(next, { replace: true });
+    }
+  }, [canManageSongs, params, setParams]);
 
   useEffect(() => {
     if (alumni) return;
@@ -422,10 +431,12 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       const member = roster.find(entry => entry.id === profile.memberId);
       const memberName = hub?.member.name ?? member?.name ?? 'Member';
       const defaultMd = isMusicDirectorRole(memberName);
-      const isOfficer = hub?.member.role === 'officer' || Boolean((member as { officer?: boolean } | undefined)?.officer);
+      const isPresident = isPresidentRole(memberName) || Boolean(hub?.member.canManageRoster) || Boolean((member as { officer?: boolean } | undefined)?.officer);
+      const isOfficer = hub?.member.role === 'officer' || isPresident;
       const memberPreview = Boolean(hub?.member.memberView);
       const canDirect = !memberPreview && (defaultMd || isOfficer);
       const canSeeUsage = !memberPreview && isUsageStatsRole(memberName);
+      const canUpload = isPresident || (!memberPreview && (defaultMd || isOfficer));
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
@@ -433,6 +444,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
         roleTitle: officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined),
         directorCapable: canDirect,
         defaultDirectorOn: canDirect && defaultMd,
+        canUploadSongs: canUpload,
         canViewUsageStats: canSeeUsage,
         token,
       });

@@ -43,6 +43,7 @@ export type MemberDirectorInfo = {
   roleTitle?: string;
   directorCapable: boolean;
   defaultDirectorOn: boolean;
+  canUploadSongs?: boolean;
   canViewUsageStats?: boolean;
   token?: string;
 };
@@ -117,6 +118,7 @@ export function Player({
   const [loop, setLoop] = useState<{ a: number | null; b: number | null; enabled: boolean }>(() =>
     readSettingAccount('loop:' + song.id, emptyLoop),
   );
+  const [pendingLoopMeasure, setPendingLoopMeasure] = useState<number | null>(null);
   const [bookmarks, setBookmarks] = useState<PracticeBookmark[]>(() =>
     normalizeBookmarks(readSettingAccount('bookmarks:' + song.id, [])),
   );
@@ -254,6 +256,7 @@ export function Player({
     setPreferPdfOverSvg(false);
     setFollow(true);
     setSilentPlaying(false);
+    setPendingLoopMeasure(null);
     setHeatmapOn(false);
     setRemoteHeatmap(null);
 
@@ -874,7 +877,30 @@ export function Player({
     if (!chart) return;
     const safeStart = Math.max(1, Math.min(start, totalMeasures));
     const safeEnd = Math.max(safeStart, Math.min(end, totalMeasures));
+    setPendingLoopMeasure(null);
     practiceRange(...getLoopRange(chart, safeStart, safeEnd));
+  }
+
+  function startLoopFromMeasure(start: number) {
+    if (!chart || start < 1 || start > totalMeasures) return;
+    setPendingLoopMeasure(start);
+    const next = { a: chart.times[start - 1], b: null, enabled: false };
+    loopRef.current = next;
+    setLoop(next);
+  }
+
+  function completeLoopAtMeasure(endMeasure: number): boolean {
+    if (pendingLoopMeasure === null || !chart) return false;
+    const start = Math.min(pendingLoopMeasure, endMeasure);
+    const end = Math.max(pendingLoopMeasure, endMeasure);
+    loopMeasureSpan(start, end);
+    return true;
+  }
+
+  function cancelPendingLoop() {
+    setPendingLoopMeasure(null);
+    loopRef.current = emptyLoop;
+    setLoop(emptyLoop);
   }
 
   // MD Data Persistence + Broadcast
@@ -1576,6 +1602,7 @@ export function Player({
             part={notationPart}
             measure={measure}
             loopMeasures={loopMeasures}
+            pendingLoopMeasure={pendingLoopMeasure}
             bookmarks={bookmarks}
             mdMarks={mdData.marks}
             showMdMarks={showMdMarks}
@@ -1589,7 +1616,9 @@ export function Player({
             onSetMdMark={handleSetMdMark}
             onRemoveMdMark={handleRemoveMdMark}
             onNudgeMeasureTime={handleNudgeMeasureTime}
-            loopMeasure={m => loopMeasureSpan(m, m)}
+            loopMeasure={startLoopFromMeasure}
+            onCompleteLoopMeasure={completeLoopAtMeasure}
+            onCancelPendingLoop={cancelPendingLoop}
             onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
@@ -1605,6 +1634,7 @@ export function Player({
             part={part}
             measure={measure}
             loopMeasures={loopMeasures}
+            pendingLoopMeasure={pendingLoopMeasure}
             bookmarks={bookmarks}
             mdMarks={mdData.marks}
             showMdMarks={showMdMarks}
@@ -1620,7 +1650,9 @@ export function Player({
             onRemoveMdMark={handleRemoveMdMark}
             onNudgeMeasureTime={handleNudgeMeasureTime}
             onSpotsChange={setLocalSpots}
-            loopMeasure={m => loopMeasureSpan(m, m)}
+            loopMeasure={startLoopFromMeasure}
+            onCompleteLoopMeasure={completeLoopAtMeasure}
+            onCancelPendingLoop={cancelPendingLoop}
             onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
@@ -1638,17 +1670,31 @@ export function Player({
             <span>
               <Repeat2 size={13} />
               {loop.b === null
-                ? `Loop start set (${formatTime(loop.a)})`
+                ? pendingLoopMeasure !== null
+                  ? `Loop start m. ${pendingLoopMeasure} — click end measure`
+                  : `Loop start set (${formatTime(loop.a)})`
                 : loopMeasures
                   ? `Looping m. ${loopMeasures[0]}–${loopMeasures[1]}`
                   : `Looping ${formatTime(loop.a)}–${formatTime(loop.b)}`}
             </span>
             {loop.b !== null && (
-              <button type="button" onClick={() => setLoop({ ...loop, enabled: !loop.enabled })}>
-                {loop.enabled ? 'Pause' : 'Resume'}
+              <button
+                type="button"
+                aria-label={loop.enabled ? 'Pause loop' : 'Resume loop'}
+                title={loop.enabled ? 'Pause loop' : 'Resume loop'}
+                onClick={() => setLoop({ ...loop, enabled: !loop.enabled })}
+              >
+                {loop.enabled ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
               </button>
             )}
-            <button type="button" onClick={() => setLoop(emptyLoop)}>Clear</button>
+            <button
+              type="button"
+              aria-label="Clear loop"
+              title="Clear loop"
+              onClick={cancelPendingLoop}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
           </div>
         )}
 
@@ -1704,9 +1750,6 @@ export function Player({
             <button type="button" className="vu-skip" aria-label="Forward five seconds" title="Forward 5 seconds" onClick={() => seek(time + 5)}>
               <RotateCw /><span>5</span>
             </button>
-          </div>
-
-          <div className="vu-play-tools" ref={settingsMenu}>
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
               aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
               title={musicOn ? 'Music on — click to switch to silent auto-scroll' : 'Music off (auto-scroll only) — click to turn music on'}
@@ -1714,7 +1757,9 @@ export function Player({
               onClick={toggleMusicOn}>
               {musicOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
+          </div>
 
+          <div className="vu-play-tools" ref={settingsMenu}>
             <button type="button" aria-label="Practice settings" title="Speed, volume, looping, count in, metronome & bookmarks"
               aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
               <SlidersHorizontal size={18} />

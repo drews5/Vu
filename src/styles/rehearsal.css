@@ -436,16 +436,27 @@
   z-index: 1;
 }
 
-.vu-corner-page-wrap,
-.vu-corner-draw-wrap,
+.vu-corner-left-bar {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vu-corner-page-wrap {
+  position: relative;
+}
+.vu-corner-draw-wrap {
+  position: static;
+}
 .vu-corner-zoom-wrap {
   position: absolute;
   top: 10px;
+  right: 16px;
   z-index: 10;
 }
-.vu-corner-page-wrap { left: 12px; }
-.vu-corner-draw-wrap { left: 50%; transform: translateX(-50%); }
-.vu-corner-zoom-wrap { right: 16px; }
 
 .vu-corner-page,
 .vu-corner-draw {
@@ -483,12 +494,11 @@
 .vu-draw-toolbar {
   position: absolute;
   top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
-  justify-content: center;
+  flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 5px;
   width: max-content;
   max-width: calc(100vw - 24px);
@@ -716,6 +726,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: calc(100% - 24px);
   padding: 6px 13px;
   border-radius: 999px;
   background: #b45309;
@@ -724,6 +735,23 @@
   font-weight: 680;
   pointer-events: none;
 }
+.vu-drag-loop-badge.is-interactive {
+  pointer-events: auto;
+  padding-right: 7px;
+  background: #9a4409;
+}
+.vu-drag-loop-cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff26;
+  color: white;
+  flex-shrink: 0;
+}
+.vu-drag-loop-cancel:hover { background: #ffffff3d; }
 
 .vu-resume-follow {
   position: absolute;
@@ -964,20 +992,19 @@
 .vu-score-bar:hover { background: rgba(43, 108, 176, 0.07); }
 .vu-bar-hover-num {
   position: absolute;
-  bottom: calc(100% + 2px);
-  left: 0;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: white;
-  border: 1px solid var(--edge);
-  color: var(--navy);
-  font-size: 0.64rem;
-  font-weight: 700;
+  bottom: calc(100% + 1px);
+  left: 1px;
+  color: var(--subtle);
+  font-size: 0.65rem;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  line-height: 1.3;
+  line-height: 1.2;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.1s ease;
+}
+.vu-score-bar[data-selected=true] .vu-bar-hover-num {
+  display: none;
 }
 @media (hover: hover) {
   .vu-score-bar:hover .vu-bar-hover-num,
@@ -1170,11 +1197,15 @@
 }
 .vu-transport :is(button, select, input):focus-visible { outline-color: #e3f1ff; }
 .vu-active-loop-bar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 6px;
   padding: 2px 6px 5px; font-size: 0.74rem; color: #ffe4c2;
 }
-.vu-active-loop-bar span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; margin-right: auto; }
-.vu-active-loop-bar button { min-height: 24px; padding: 2px 8px; border-radius: 6px; background: #ffffff20; color: white; font-size: 0.72rem; font-weight: 600; }
+.vu-active-loop-bar span { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; margin-right: 2px; }
+.vu-active-loop-bar button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; min-height: 24px; padding: 0;
+  border-radius: 6px; background: #ffffff20; color: white;
+}
 .vu-active-loop-bar button:hover { background: #ffffff34; }
 
 .vu-timeline { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; gap: 8px; }
@@ -1217,12 +1248,15 @@
   width: 36px;
   height: 36px;
   padding: 0 !important;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 .vu-music-toggle-btn.is-off {
-  background: #ffd166 !important;
-  border-color: #ffd166 !important;
+  background: #dbe7f4 !important;
+  border-color: #dbe7f4 !important;
   color: #1e3854 !important;
+}
+.vu-music-toggle-btn.is-off:hover {
+  background: white !important;
 }
 
 /* Practice Settings Popover */
@@ -1339,10 +1373,11 @@
   .vu-part-trigger { padding: 4px 10px; font-size: 0.76rem; min-height: 32px; }
   .vu-view-tabs button { padding: 3px 9px; font-size: 0.74rem; }
   .vu-score-paper { width: calc((100% - 6px) * var(--score-zoom)); }
-  .vu-corner-page-wrap { top: 6px; left: 8px; }
-  .vu-corner-draw-wrap { top: 6px; }
+  .vu-corner-left-bar { top: 6px; left: 8px; gap: 5px; }
   .vu-corner-zoom-wrap { top: 6px; right: 8px; }
   .vu-corner-page, .vu-corner-draw { font-size: 0.68rem; }
+  .vu-transport-controls { gap: 4px; }
+  .vu-play-group, .vu-play-tools { gap: 5px; }
   .vu-corner-measure-wrap { bottom: 8px; right: 8px; }
   .vu-measure-pill-wrap:not(.is-anchored) { bottom: 44px; font-size: 0.74rem; }
   .vu-status-chip { display: none; }

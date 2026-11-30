@@ -345,6 +345,11 @@ export function FloatingMeasureOverlay({
     recompute();
   }, [recompute, flag?.note, mdMark?.label, pinningNote, isMoving, directorMode]);
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const pinningRef = useRef(pinningNote);
+  pinningRef.current = pinningNote;
+
   useEffect(() => {
     if (selectedMeasure === undefined) return;
     const root = scoreRootRef.current;
@@ -366,6 +371,50 @@ export function FloatingMeasureOverlay({
       window.removeEventListener('resize', schedule);
     };
   }, [selectedMeasure, scoreRootRef, scrollContainer, recompute]);
+
+  // Close floating measure toolbar when clicking/tapping anywhere outside measures & the toolbar itself
+  useEffect(() => {
+    if (selectedMeasure === undefined) return;
+    let pending: { pointerId: number; x: number; y: number } | null = null;
+
+    function isInsideKeepOpenTarget(target: EventTarget | null): boolean {
+      if (!(target instanceof Element)) return false;
+      if (target.closest('.vu-measure-pill-wrap')) return true;
+      if (target.closest('[data-measure]')) return true;
+      if (pinningRef.current && target.closest('.vu-score-page, .vu-notation-sheet')) return true;
+      return false;
+    }
+
+    function onPointerDownCapture(event: PointerEvent) {
+      if (isInsideKeepOpenTarget(event.target)) {
+        pending = null;
+        return;
+      }
+      pending = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+    }
+
+    function onPointerUpCapture(event: PointerEvent) {
+      if (!pending || pending.pointerId !== event.pointerId) return;
+      const dist = Math.hypot(event.clientX - pending.x, event.clientY - pending.y);
+      pending = null;
+      if (dist < 12 && !isInsideKeepOpenTarget(event.target)) {
+        onCloseRef.current();
+      }
+    }
+
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onCloseRef.current();
+    }
+
+    document.addEventListener('pointerdown', onPointerDownCapture, true);
+    document.addEventListener('pointerup', onPointerUpCapture, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDownCapture, true);
+      document.removeEventListener('pointerup', onPointerUpCapture, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [selectedMeasure]);
 
   if (selectedMeasure === undefined) return null;
 

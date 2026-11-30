@@ -912,7 +912,8 @@ export function MemberHub() {
               <div className="vu-hub-card-head">
                 <div><h2>Officer tools</h2></div>
                 <div className="vu-hub-actions">
-                  <Link to={formsPath} className="vu-hub-button">Manage forms</Link>
+                  <Link to="/rehearsal?upload=1" className="vu-hub-button">Upload song</Link>
+                  <Link to={formsPath} className="vu-hub-secondary">Manage forms</Link>
                   <Link to="/s?view=demos" className="vu-hub-secondary">Demos</Link>
                 </div>
               </div>

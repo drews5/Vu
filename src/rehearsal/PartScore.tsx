@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2 } from 'lucide-react';
+import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2, X } from 'lucide-react';
 import { Accidental, Barline, Dot, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
 import type { ProblemMeasureStat } from '../memberHub/api';
 import { readSetting, saveSetting } from './catalog';
@@ -28,7 +28,7 @@ function heatBg(ratio: number): string {
 
 const isUiOverlayTarget = (target: EventTarget | null) =>
   target instanceof Element &&
-  Boolean(target.closest('.vu-measure-pill-wrap, .vu-corner-page-wrap, .vu-corner-draw-wrap, .vu-corner-zoom-wrap, .vu-corner-measure-wrap, .vu-draw-toolbar'));
+  Boolean(target.closest('.vu-measure-pill-wrap, .vu-corner-left-bar, .vu-corner-page-wrap, .vu-corner-draw-wrap, .vu-corner-zoom-wrap, .vu-corner-measure-wrap, .vu-draw-toolbar, .vu-drag-loop-badge'));
 
 type SvgMeasureProps = {
   number: number;
@@ -169,16 +169,17 @@ function SvgMeasure({
 }
 
 export function PartScore({
-  songId, chart, part, measure, loopMeasures, bookmarks, mdMarks, showMdMarks,
+  songId, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
   heatmapOn, problemMeasures,
   isMoving, directorMode, seek, toggleMeasureBookmark, removeMeasureBookmark,
-  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, loopMeasure, onLoopRange, follow, changeFollow,
+  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange, follow, changeFollow,
 }: {
   songId: string;
   chart: Chart;
   part: string;
   measure: number;
   loopMeasures: [number, number] | null;
+  pendingLoopMeasure?: number | null;
   bookmarks: PracticeBookmark[];
   mdMarks: MeasureDynamicMark[];
   showMdMarks: boolean;
@@ -193,6 +194,8 @@ export function PartScore({
   onRemoveMdMark?: (measure: number) => void;
   onNudgeMeasureTime?: (measure: number, deltaSeconds: number) => void;
   loopMeasure: (measure: number) => void;
+  onCompleteLoopMeasure?: (measure: number) => boolean;
+  onCancelPendingLoop?: () => void;
   onLoopRange?: (start: number, end: number) => void;
   follow: boolean;
   changeFollow: (next: boolean) => void;
@@ -239,16 +242,31 @@ export function PartScore({
     saveSettingAccount('cues:' + songId, payload);
   }, [songId, saveSettingAccount]);
 
+  const onCancelPendingLoopRef = useRef(onCancelPendingLoop);
+  onCancelPendingLoopRef.current = onCancelPendingLoop;
+
   useEffect(() => {
-    if (!sectionMenuOpen && !zoomMenuOpen) return;
+    if (!sectionMenuOpen && !zoomMenuOpen && pendingLoopMeasure == null) return;
     function onPointer(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       if (sectionMenuOpen && !sectionMenuRef.current?.contains(event.target)) setSectionMenuOpen(false);
       if (zoomMenuOpen && !zoomMenuRef.current?.contains(event.target)) setZoomMenuOpen(false);
     }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setSectionMenuOpen(false);
+        setZoomMenuOpen(false);
+        setPinNoteMode(false);
+        onCancelPendingLoopRef.current?.();
+      }
+    }
     document.addEventListener('pointerdown', onPointer);
-    return () => document.removeEventListener('pointerdown', onPointer);
-  }, [sectionMenuOpen, zoomMenuOpen]);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sectionMenuOpen, zoomMenuOpen, pendingLoopMeasure]);
 
   const flaggedMeasures = useMemo(() => {
     const map = new Map<number, PracticeBookmark>();
@@ -315,12 +333,17 @@ export function PartScore({
   }, [measure, follow, scrollToMeasureCell]);
 
   const selectMeasureSingle = useCallback((number: number) => {
+    if (onCompleteLoopMeasure?.(number)) {
+      setSelectedMeasure(undefined);
+      setPinNoteMode(false);
+      return;
+    }
     setSelectedMeasure(number);
     setPinNoteMode(false);
     if (!isMovingRef.current) {
       seek(chart.times[number - 1]);
     }
-  }, [chart.times, seek]);
+  }, [chart.times, seek, onCompleteLoopMeasure]);
 
   const {
     dragRange,
@@ -444,64 +467,66 @@ export function PartScore({
 
   return (
     <section className="vu-score" ref={scoreRootRef} aria-label="Sheet music">
-      <div
-        className="vu-corner-page-wrap"
-        ref={sectionMenuRef}
-        onMouseEnter={() => setSectionMenuOpen(true)}
-        onMouseLeave={() => setSectionMenuOpen(false)}
-      >
-        <button type="button" className="vu-corner-page" aria-label="Jump to section"
-          aria-expanded={sectionMenuOpen} onClick={() => setSectionMenuOpen(o => !o)}>
-          <span>{activeSection}</span>
-          <ChevronDown size={11} aria-hidden="true" />
-        </button>
-        {sectionMenuOpen && chart.sections.length > 0 && (
-          <div className="vu-corner-menu" role="menu">
-            {chart.sections.map(([start, label]) => (
-              <button key={start + ':' + label} type="button" role="menuitem"
-                onClick={() => {
-                  changeFollow(false);
-                  scrollToMeasureCell(start);
-                  setSectionMenuOpen(false);
-                }}>
-                <strong>{label}</strong>
-                <span>m. {start}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      <div className="vu-corner-left-bar">
+        <div
+          className="vu-corner-page-wrap"
+          ref={sectionMenuRef}
+          onMouseEnter={() => setSectionMenuOpen(true)}
+          onMouseLeave={() => setSectionMenuOpen(false)}
+        >
+          <button type="button" className="vu-corner-page" aria-label="Jump to section"
+            aria-expanded={sectionMenuOpen} onClick={() => setSectionMenuOpen(o => !o)}>
+            <span>{activeSection}</span>
+            <ChevronDown size={11} aria-hidden="true" />
+          </button>
+          {sectionMenuOpen && chart.sections.length > 0 && (
+            <div className="vu-corner-menu" role="menu">
+              {chart.sections.map(([start, label]) => (
+                <button key={start + ':' + label} type="button" role="menuitem"
+                  onClick={() => {
+                    changeFollow(false);
+                    scrollToMeasureCell(start);
+                    setSectionMenuOpen(false);
+                  }}>
+                  <strong>{label}</strong>
+                  <span>m. {start}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
-      <CornerDrawControl
-        drawOpen={drawOpen}
-        drawTool={drawTool}
-        activeColor={activeDrawColor}
-        canUndo={sheetStrokes.length > 0}
-        onToggleOpen={() => {
-          const next = !drawOpen;
-          setDrawOpen(next);
-          if (next) {
-            setPinNoteMode(false);
-            if (!drawTool) setDrawTool('pen');
-          } else {
-            setDrawTool(null);
+        <CornerDrawControl
+          drawOpen={drawOpen}
+          drawTool={drawTool}
+          activeColor={activeDrawColor}
+          canUndo={sheetStrokes.length > 0}
+          onToggleOpen={() => {
+            const next = !drawOpen;
+            setDrawOpen(next);
+            if (next) {
+              setPinNoteMode(false);
+              if (!drawTool) setDrawTool('pen');
+            } else {
+              setDrawTool(null);
+              setPenDetected(false);
+            }
+          }}
+          onSelectTool={tool => {
             setPenDetected(false);
-          }
-        }}
-        onSelectTool={tool => {
-          setPenDetected(false);
-          setDrawTool(tool);
-        }}
-        onSelectColor={color => {
-          if (drawTool === 'highlighter') setHighlightColor(color);
-          else setPenColor(color);
-        }}
-        onUndo={() => {
-          const idx = drawStrokes.findLastIndex(s => s.page === 0);
-          if (idx >= 0) persistStrokes(drawStrokes.filter((_, i) => i !== idx));
-        }}
-        onClear={() => persistStrokes(drawStrokes.filter(s => s.page !== 0))}
-      />
+            setDrawTool(tool);
+          }}
+          onSelectColor={color => {
+            if (drawTool === 'highlighter') setHighlightColor(color);
+            else setPenColor(color);
+          }}
+          onUndo={() => {
+            const idx = drawStrokes.findLastIndex(s => s.page === 0);
+            if (idx >= 0) persistStrokes(drawStrokes.filter((_, i) => i !== idx));
+          }}
+          onClear={() => persistStrokes(drawStrokes.filter(s => s.page !== 0))}
+        />
+      </div>
 
       <div
         className="vu-corner-zoom-wrap"
@@ -564,7 +589,25 @@ export function PartScore({
         </div>
       )}
 
-      {!follow && selectedMeasure === undefined && !dragRange && (
+      {pendingLoopMeasure != null && !dragRange && (
+        <div className="vu-drag-loop-badge is-interactive" role="status">
+          <Repeat2 size={13} aria-hidden="true" />
+          <span>Loop from m. {pendingLoopMeasure} — click another measure</span>
+          {onCancelPendingLoop && (
+            <button
+              type="button"
+              className="vu-drag-loop-cancel"
+              aria-label="Cancel loop selection"
+              title="Cancel"
+              onClick={onCancelPendingLoop}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {!follow && selectedMeasure === undefined && !dragRange && pendingLoopMeasure == null && (
         <button type="button" className="vu-resume-follow" onClick={() => { changeFollow(true); scrollToMeasureCell(measure, false); }}>
           <LocateFixed size={14} aria-hidden="true" /> Follow music
         </button>
@@ -586,7 +629,11 @@ export function PartScore({
         onRemoveBookmark={removeMeasureBookmark}
         onSetMdMark={onSetMdMark}
         onRemoveMdMark={onRemoveMdMark}
-        onLoop={loopMeasure}
+        onLoop={m => {
+          loopMeasure(m);
+          setSelectedMeasure(undefined);
+          setPinNoteMode(false);
+        }}
         onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
       />
 
@@ -617,7 +664,7 @@ export function PartScore({
                 active={number === measure}
                 selected={number === selectedMeasure}
                 bookmarked={Boolean(flag)}
-                looped={Boolean(loopMeasures && number >= loopMeasures[0] && number <= loopMeasures[1])}
+                looped={Boolean((loopMeasures && number >= loopMeasures[0] && number <= loopMeasures[1]) || pendingLoopMeasure === number)}
                 dragLooped={Boolean(dragRange && number >= dragRange[0] && number <= dragRange[1])}
                 heat={heatmapOn ? heatByMeasure.get(number) : undefined}
                 maxHeat={maxHeat}

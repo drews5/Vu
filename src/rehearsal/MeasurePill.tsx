@@ -118,8 +118,8 @@ export function MeasurePill({
               type="button"
               className="vu-pill-icon-btn"
               onClick={() => onLoop(measure)}
-              title={`Loop measure ${measure}`}
-              aria-label={`Loop measure ${measure}`}
+              title={`Start loop from m. ${measure}`}
+              aria-label={`Start loop from measure ${measure}`}
             >
               <Repeat2 size={14} aria-hidden="true" />
             </button>

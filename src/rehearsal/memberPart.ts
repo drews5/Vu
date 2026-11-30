@@ -12,9 +12,16 @@ const groupToPart: Record<string, string> = {
   'Baritone/Basses': 'Bass',
 };
 
-export function officerTitleForMember(name?: string): string | undefined {
+function findMemberDetail(name?: string): MemberDetail | undefined {
   if (!name) return undefined;
-  return details[name]?.officer;
+  if (details[name]) return details[name];
+  const clean = name.trim().toLowerCase();
+  const match = Object.entries(details).find(([key]) => key.trim().toLowerCase() === clean);
+  return match?.[1];
+}
+
+export function officerTitleForMember(name?: string): string | undefined {
+  return findMemberDetail(name)?.officer;
 }
 
 export function isMusicDirectorRole(name?: string): boolean {
@@ -22,15 +29,20 @@ export function isMusicDirectorRole(name?: string): boolean {
   return Boolean(title && /music director/i.test(title));
 }
 
-export function isUsageStatsRole(name?: string): boolean {
+export function isPresidentRole(name?: string): boolean {
   const title = officerTitleForMember(name);
-  return Boolean(title && (/music director/i.test(title) || /^\s*president\s*$/i.test(title)));
+  return Boolean(title && /^\s*president\s*$/i.test(title));
+}
+
+export function isUsageStatsRole(name?: string): boolean {
+  return isMusicDirectorRole(name) || isPresidentRole(name);
 }
 
 export function defaultPartForMember(name?: string): string | undefined {
   if (!name) return undefined;
   const clean = name.trim().toLowerCase();
-  if (details[name]?.label && /vocal percussion/i.test(details[name].label!)) {
+  const detail = findMemberDetail(name);
+  if (detail?.label && /vocal percussion/i.test(detail.label)) {
     return 'Vocal percussion';
   }
   for (const group of memberGroups) {
