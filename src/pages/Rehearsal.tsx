@@ -10,7 +10,7 @@ import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type R
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
 import { Player, type MemberDirectorInfo } from '../rehearsal/Player';
-import { defaultPartForMember, isMusicDirectorRole, officerTitleForMember } from '../rehearsal/memberPart';
+import { defaultPartForMember, isMusicDirectorRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
 import '../styles/rehearsal.css';
 
@@ -322,7 +322,7 @@ function Workspace({
               <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" title="Rehearsal schedule">
                 <span>Schedule</span>
               </Link>
-              <Link to="/s" className="vu-outline vu-hub-back-link"><span>Hub</span></Link>
+              <Link to="/s" className="vu-outline vu-hub-back-link"><span>Member Hub</span></Link>
             </>
           )}
         </div>
@@ -356,6 +356,7 @@ function Workspace({
         <Player
           key={song.id}
           song={song}
+          allSongs={songs}
           preferredPart={preferredPart}
           hasChosenPart={hasChosenPart}
           rememberPart={part => {
@@ -424,6 +425,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       const isOfficer = hub?.member.role === 'officer' || Boolean((member as { officer?: boolean } | undefined)?.officer);
       const memberPreview = Boolean(hub?.member.memberView);
       const canDirect = !memberPreview && (defaultMd || isOfficer);
+      const canSeeUsage = !memberPreview && isUsageStatsRole(memberName);
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
@@ -431,6 +433,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
         roleTitle: officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined),
         directorCapable: canDirect,
         defaultDirectorOn: canDirect && defaultMd,
+        canViewUsageStats: canSeeUsage,
         token,
       });
       setPractice(createPracticeSettings(token, profile));

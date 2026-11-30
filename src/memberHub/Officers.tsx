@@ -114,7 +114,7 @@ export function Officers({ hub, run, busy, resetMember }: {
           <div className="vu-hub-actions">
             <button className="vu-hub-secondary" disabled={busy} onClick={() => setEditResource(resource)} aria-label={`Edit ${resource.label}`}>Edit</button>
             {!resource.isDefault && (
-              <ConfirmAction label="Remove" message={`Remove ${resource.label} from the hub?`} busy={busy}
+              <ConfirmAction label="Remove" message={`Remove ${resource.label} from the Member Hub?`} busy={busy}
                 confirm={() => void run('removeResource', { id: resource.id }).then(() => {
                   if (editResource !== 'new' && editResource?.id === resource.id) setEditResource(null);
                 }).catch(() => {})} />

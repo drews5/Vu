@@ -5,10 +5,10 @@ export type AudioBoostPipeline = {
   dispose: () => void;
 };
 
-function makeSoftLimiterCurve(): Float32Array<ArrayBuffer> {
+function makeSoftSafetyCurve(): Float32Array<ArrayBuffer> {
   const samples = 4096;
   const curve = new Float32Array(new ArrayBuffer(samples * Float32Array.BYTES_PER_ELEMENT));
-  const kneeStart = 0.86;
+  const kneeStart = 0.96;
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
     const abs = Math.abs(x);
@@ -17,8 +17,7 @@ function makeSoftLimiterCurve(): Float32Array<ArrayBuffer> {
     } else {
       const excess = abs - kneeStart;
       const maxExcess = 1 - kneeStart;
-      const compressed = kneeStart + maxExcess * Math.tanh(excess / maxExcess);
-      curve[i] = Math.sign(x) * Math.min(0.985, compressed);
+      curve[i] = Math.sign(x) * Math.min(0.996, kneeStart + maxExcess * Math.tanh(excess / maxExcess));
     }
   }
   return curve;
@@ -33,9 +32,8 @@ export function createAudioBoostPipeline(): AudioBoostPipeline {
   let primaryGain: GainNode | null = null;
   let mixGain: GainNode | null = null;
   let boostGain: GainNode | null = null;
-  let limiter: DynamicsCompressorNode | null = null;
+  let peakGuard: DynamicsCompressorNode | null = null;
   let shaper: WaveShaperNode | null = null;
-  let outputGain: GainNode | null = null;
   let failed = false;
 
   function ensureContext() {
@@ -44,24 +42,22 @@ export function createAudioBoostPipeline(): AudioBoostPipeline {
       if (!ctx || ctx.state === 'closed') {
         ctx = new AudioContext();
         boostGain = ctx.createGain();
-        limiter = ctx.createDynamicsCompressor();
-        limiter.threshold.value = -3;
-        limiter.knee.value = 6;
-        limiter.ratio.value = 12;
-        limiter.attack.value = 0.002;
-        limiter.release.value = 0.14;
+
+        // Transparent peak guard active only right near full digital ceiling (0 dBFS)
+        peakGuard = ctx.createDynamicsCompressor();
+        peakGuard.threshold.value = -0.5;
+        peakGuard.knee.value = 3;
+        peakGuard.ratio.value = 16;
+        peakGuard.attack.value = 0.001;
+        peakGuard.release.value = 0.1;
 
         shaper = ctx.createWaveShaper();
-        shaper.curve = makeSoftLimiterCurve();
+        shaper.curve = makeSoftSafetyCurve();
         shaper.oversample = '2x';
 
-        outputGain = ctx.createGain();
-        outputGain.gain.value = 0.96;
-
-        boostGain.connect(limiter);
-        limiter.connect(shaper);
-        shaper.connect(outputGain);
-        outputGain.connect(ctx.destination);
+        boostGain.connect(peakGuard);
+        peakGuard.connect(shaper);
+        shaper.connect(ctx.destination);
       }
       if (ctx.state === 'suspended') {
         void ctx.resume().catch(() => {});
@@ -123,17 +119,17 @@ export function createAudioBoostPipeline(): AudioBoostPipeline {
     mixBlendLevel: number,
     isBlend: boolean,
   ) {
-    const clampedPct = Math.min(500, Math.max(0, volumePercent));
+    const cleanPct = Math.max(0, Number.isFinite(volumePercent) ? volumePercent : 100);
     if (primarySrc && boostGain && ctx) {
       const now = ctx.currentTime;
-      boostGain.gain.setTargetAtTime(clampedPct / 100, now, 0.015);
+      boostGain.gain.setTargetAtTime(cleanPct / 100, now, 0.015);
       if (mixGain) {
         mixGain.gain.setTargetAtTime(isBlend ? mixBlendLevel : 0, now, 0.015);
       }
       if (primary) primary.volume = 1;
       if (mix) mix.volume = 1;
     } else {
-      const scalar = Math.min(1, clampedPct / 100);
+      const scalar = Math.min(1, cleanPct / 100);
       if (primary) primary.volume = scalar;
       if (mix) mix.volume = isBlend ? Math.min(1, scalar * mixBlendLevel) : 0;
     }
@@ -152,11 +148,10 @@ export function createAudioBoostPipeline(): AudioBoostPipeline {
       primaryGain?.disconnect();
       mixGain?.disconnect();
       boostGain?.disconnect();
-      limiter?.disconnect();
+      peakGuard?.disconnect();
       shaper?.disconnect();
-      outputGain?.disconnect();
       if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
-    } catch { /* Ignore audio teardown errors. */ }
+    } catch { /* Ignore teardown errors. */ }
     ctx = null;
     primaryEl = null;
     mixEl = null;

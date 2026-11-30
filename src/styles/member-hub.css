@@ -1297,38 +1297,51 @@
 }
 
 .vu-calendar-day {
-  --day-accent: #687e98;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 3px;
   min-width: 0;
-  min-height: 64px;
+  min-height: 62px;
   padding: 6px 7px;
-  border: 1px solid #cad6e4;
-  border-top: 3px solid var(--day-accent);
+  border: 1px solid #d5e0ec;
   border-radius: 10px;
-  background: #f5f8fd;
+  background: #f5f9fe;
   text-align: left;
   color: var(--hub-ink);
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 button.vu-calendar-day { cursor: pointer; }
-button.vu-calendar-day:hover { background: var(--hub-powder); }
+button.vu-calendar-day:hover { border-color: #7b9bbf; }
 
 .vu-calendar-day[data-empty] {
   border: 1px solid #edf2f8;
-  padding-top: 8px;
   background: #fcfdff;
   color: var(--hub-muted);
   opacity: 0.75;
 }
 
-.vu-calendar-day[data-type=targets] { --day-accent: #2e4c6d; background: #e8eff8; }
-.vu-calendar-day[data-type=dress] { --day-accent: #544279; background: #eee8f7; }
-.vu-calendar-day[data-type=tentative] { --day-accent: #c57a29; background: #fbf2e5; }
-.vu-calendar-day[data-type=event] { --day-accent: #d9822b; background: #fff4e4; }
+/* Four Legend Categories: Rehearsal (light blue), Due dates (maroon), Event (gold), Showcase (navy) */
+.vu-calendar-day[data-category=rehearsal] {
+  background: #eaf3fd;
+  border-color: #aecae8;
+}
+.vu-calendar-day[data-category=due] {
+  background: #f9ebef;
+  border-color: #dbaab6;
+  color: #6b162a;
+}
+.vu-calendar-day[data-category=event] {
+  background: #fef7e2;
+  border-color: #e4ca82;
+  color: #705006;
+}
+.vu-calendar-day[data-category=showcase] {
+  background: #dfe8f3;
+  border-color: #849db9;
+  color: #162b42;
+}
 
 .vu-calendar-day[aria-current=date] > .vu-cal-day-top strong,
 .vu-calendar-day[aria-current=date] > strong {
@@ -1343,7 +1356,7 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
 }
 
 .vu-calendar-day[aria-pressed=true] {
-  outline: 2.5px solid var(--hub-navy);
+  outline: 2px solid var(--hub-navy);
   outline-offset: -2px;
   background: white;
 }
@@ -1370,10 +1383,11 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
 }
 
 .vu-cal-tag {
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.71rem;
   font-weight: 600;
-  line-height: 1.2;
-  color: var(--hub-ink);
+  line-height: 1.25;
+  color: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1392,18 +1406,18 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #687e98;
+  background: #87b1de;
 }
 
-.vu-cal-dots i[data-dot=targets] { background: #2e4c6d; }
-.vu-cal-dots i[data-dot=dress] { background: #544279; }
-.vu-cal-dots i[data-dot=tentative] { background: #c57a29; }
-.vu-cal-dots i[data-dot=event] { background: #d9822b; }
+.vu-cal-dots i[data-dot=rehearsal] { background: #87b1de; }
+.vu-cal-dots i[data-dot=due] { background: #7b1e34; }
+.vu-cal-dots i[data-dot=event] { background: #cfa01d; }
+.vu-cal-dots i[data-dot=showcase] { background: #1e3854; }
 
 .vu-calendar-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 18px;
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
@@ -1413,23 +1427,122 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.78rem;
+  font-size: 0.79rem;
   color: var(--hub-muted);
 }
 
 .vu-calendar-legend li::before {
   content: '';
   display: block;
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
-  background: #687e98;
+  background: #87b1de;
 }
 
-.vu-calendar-legend li:nth-child(2)::before { background: #2e4c6d; }
-.vu-calendar-legend li:nth-child(3)::before { background: #544279; }
-.vu-calendar-legend li:nth-child(4)::before { background: #c57a29; }
-.vu-calendar-legend li:nth-child(5)::before { background: #d9822b; }
+.vu-calendar-legend li[data-cat=rehearsal]::before { background: #87b1de; }
+.vu-calendar-legend li[data-cat=due]::before { background: #7b1e34; }
+.vu-calendar-legend li[data-cat=event]::before { background: #cfa01d; }
+.vu-calendar-legend li[data-cat=showcase]::before { background: #1e3854; }
+
+/* Semester Overview Grid */
+.vu-semester-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.vu-semester-month {
+  border: 1px solid var(--hub-line);
+  border-radius: 11px;
+  padding: 9px;
+  background: #fcfdff;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.vu-semester-month-head {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  text-align: left;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--hub-navy);
+  cursor: pointer;
+}
+
+.vu-semester-month-head:hover {
+  text-decoration: underline;
+}
+
+.vu-semester-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.vu-semester-wd {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--hub-muted);
+  padding-bottom: 2px;
+}
+
+.vu-semester-day {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 0.71rem;
+  color: var(--hub-muted);
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.vu-semester-day.is-marked {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vu-semester-day.is-marked[data-category=rehearsal] { background: #d8eafc; color: #1e3854; }
+.vu-semester-day.is-marked[data-category=due] { background: #f3d6de; color: #7b1e34; }
+.vu-semester-day.is-marked[data-category=event] { background: #fbeeb9; color: #705006; }
+.vu-semester-day.is-marked[data-category=showcase] { background: #1e3854; color: white; }
+
+.vu-semester-day[aria-current=date] {
+  outline: 1.5px solid var(--hub-navy);
+  outline-offset: -1.5px;
+}
+
+.vu-semester-day.is-marked[aria-pressed=true] {
+  outline: 2px solid var(--hub-ink);
+  outline-offset: 0;
+}
+
+.vu-semester-detail-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hub-line);
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--hub-muted);
+}
+
+.vu-cal-open-month {
+  min-height: 32px !important;
+  padding: 3px 10px !important;
+  font-size: 0.78rem !important;
+}
 
 .vu-calendar-details {
   min-width: 0;
@@ -1468,15 +1581,18 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
 .vu-calendar-kind {
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--hub-plum-soft);
-  color: var(--hub-plum);
+  background: #e4eef9;
+  color: var(--hub-navy);
   font-size: 0.74rem;
   font-weight: 700;
 }
 
-.vu-calendar-kind[data-type=tentative] { background: #fbf2e5; color: #744613; }
+.vu-calendar-kind[data-type=due] { background: #f8e4e8; color: #7b1e34; }
+.vu-calendar-kind[data-type=event] { background: #fef4d6; color: #705006; }
+.vu-calendar-kind[data-type=showcase],
 .vu-calendar-kind[data-type=next] { background: var(--hub-navy); color: white; }
-.vu-calendar-kind[data-type=event] { background: var(--hub-amber-soft); color: #8b4c09; }
+.vu-calendar-kind[data-type=tentative] { background: white; border: 1px solid var(--hub-line); color: var(--hub-muted); }
+.vu-calendar-kind[data-type=dress] { background: #dce8f6; color: var(--hub-ink); }
 
 .vu-cal-meta {
   display: flex;
@@ -1633,4 +1749,108 @@ button.vu-calendar-day:hover { background: var(--hub-powder); }
   .vu-cal-dots { display: flex; }
   .vu-calendar-weekday { font-size: 0.7rem; }
   .vu-calendar-heading h3 { font-size: 1.25rem; }
+}
+
+/* Rehearsal Room Usage Stats Card */
+.vu-usage-card {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 14px;
+}
+
+.vu-usage-tabs {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--hub-line);
+  border-radius: 10px;
+  background: var(--hub-desk);
+  gap: 3px;
+}
+
+.vu-usage-tabs button {
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--hub-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.vu-usage-tabs button[aria-selected=true] {
+  background: white;
+  color: var(--hub-navy);
+  border: 1px solid var(--hub-line);
+}
+
+.vu-usage-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.vu-usage-kpi {
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--hub-line);
+  background: var(--hub-desk);
+}
+
+.vu-usage-kpi span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  color: var(--hub-muted);
+  font-weight: 600;
+}
+
+.vu-usage-kpi strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.15rem;
+  color: var(--hub-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.vu-usage-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.vu-usage-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hub-line);
+  background: #fafcff;
+}
+
+.vu-usage-list li div {
+  min-width: 0;
+  flex: 1;
+}
+
+.vu-usage-list li strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--hub-ink);
+}
+
+.vu-usage-list li div span {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--hub-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

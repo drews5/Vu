@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowRight, ArrowUpRight, Bookmark, CalendarDays, ChevronDown, Clock,
+  ArrowUpRight, CalendarDays, ChevronDown, Clock,
   FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Mic2,
-  Pencil, Play, Repeat2, ShieldCheck, Star, UserCheck,
+  Pencil, Repeat2, ShieldCheck, UserCheck,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
-import { fetchSongs, type Song } from '../rehearsal/catalog';
-import { defaultPartForMember } from '../rehearsal/memberPart';
-import { nextTargetRehearsal, normalizeBookmarks, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
+import { fetchSongs, readSetting, type Song } from '../rehearsal/catalog';
+import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
+import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
+import { DEFAULT_MD_PICK_SONG_ID, normalizeRecentSongs } from '../rehearsal/usage';
 import {
   HubError, endSession, httpsLink, linkPreview, passwordSignIn, readHub,
   readHubMdSong, readPracticeData, readRehearsals, readRoster, resetPassword,
@@ -21,6 +22,7 @@ import { rehearsalType } from '../memberHub/RehearsalCalendar';
 import { HubDemos } from '../memberHub/Demos';
 import { mergeQuickLinks, Officers, ResourceForm, type QuickLinkEntry } from '../memberHub/Officers';
 import { FormsView, OpenForms } from '../memberHub/FormBanners';
+import { UsageStatsCard } from '../memberHub/UsageStatsCard';
 import { fetchUpcomingHubEvents, getLocalUpcomingEvents, type HubEvent } from '../memberHub/upcomingEvents';
 import '../styles/member-hub.css';
 
@@ -136,9 +138,7 @@ function NextEventCard({ events }: { events: HubEvent[] }) {
         <div>
           <h2 id="vu-hub-event-heading">{nextEvent ? 'Next event' : 'Events'}</h2>
         </div>
-        <Link to="/events" className="vu-hub-inline-link">
-          All events <ArrowRight size={14} aria-hidden="true" />
-        </Link>
+        <Link to="/events" className="vu-hub-inline-link">All events</Link>
       </div>
 
       {nextEvent ? (
@@ -165,7 +165,6 @@ function NextEventCard({ events }: { events: HubEvent[] }) {
                         <strong>{ev.title}</strong>
                         <span>{ev.dateLabel} · {ev.location}</span>
                       </div>
-                      <ArrowRight size={14} aria-hidden="true" />
                     </Link>
                   </li>
                 ))}
@@ -188,33 +187,16 @@ function NextEventCard({ events }: { events: HubEvent[] }) {
 function GuestSchedulePreview({ events }: { events: HubEvent[] }) {
   return (
     <div className="vu-hub-guest-side">
-      <section className="vu-hub-card">
-        <div className="vu-hub-section-heading">
-          <h2>Weekly rehearsals</h2>
-          <span className="vu-hub-pill-muted">Central Time</span>
-        </div>
-        <div className="vu-hub-regular-chips">
-          <div className="vu-hub-regular-chip">
-            <strong>Sunday</strong>
-            <span>6–8 PM · Ferguson 105</span>
-          </div>
-          <div className="vu-hub-regular-chip">
-            <strong>Wednesday</strong>
-            <span>7–9 PM · Ferguson 105</span>
-          </div>
-        </div>
-        <p className="vu-hub-note vu-hub-top-gap">Sign in for measure targets, track links, and dress rehearsals.</p>
-      </section>
-
       <NextEventCard events={events} />
     </div>
   );
 }
 
 function Overview({
-  hub, signIn, songs, rehearsals, practice, events, mdRecommended,
-  onSetMdRecommended, officer, run, memberView, toggleMemberView, busy,
+  token, hub, signIn, songs, rehearsals, practice, events, mdRecommended,
+  onSetMdRecommended, officer, canViewStats, run, memberView, toggleMemberView, busy,
 }: {
+  token: string;
   hub: HubState | null;
   signIn: ReactNode;
   songs: Song[];
@@ -224,6 +206,7 @@ function Overview({
   mdRecommended: RecommendedSongInfo | null;
   onSetMdRecommended: (songId: string) => Promise<void>;
   officer: boolean;
+  canViewStats: boolean;
   run: RunAction;
   memberView: boolean;
   toggleMemberView: () => void;
@@ -249,33 +232,43 @@ function Overview({
   const activePart = savedPart || detectedPart || 'Full';
 
   const lastSongId = typeof practice?.settings?.['last-song'] === 'string' ? practice.settings['last-song'] : '';
-  const resumeSong = songs.find(song => song.id === lastSongId) ?? nextTargets[0]?.song ?? songs[0];
-
-  const starredSet = useMemo(() => {
-    const set = new Set<string>();
-    const settings = practice?.settings;
-    if (!settings) return set;
-    for (const song of songs) {
-      if (settings['star:' + song.id] === true) set.add(song.id);
-    }
-    return set;
-  }, [practice?.settings, songs]);
 
   const recommendedSong = useMemo(() => {
     if (!songs.length) return undefined;
     const explicit = mdRecommended?.songId ? songs.find(s => s.id === mdRecommended.songId) : undefined;
-    if (explicit && (explicit.id !== resumeSong?.id || songs.length === 1)) return explicit;
-    const targetPick = nextTargets.find(t => t.song && t.song.id !== resumeSong?.id)?.song;
-    if (targetPick) return targetPick;
-    const starredPick = songs.find(s => s.id !== resumeSong?.id && starredSet.has(s.id));
-    if (starredPick) return starredPick;
-    return songs.find(s => s.id !== resumeSong?.id) ?? explicit;
-  }, [songs, mdRecommended?.songId, resumeSong?.id, nextTargets, starredSet]);
+    if (explicit) return explicit;
+    const bodyDefault = songs.find(s => s.id === DEFAULT_MD_PICK_SONG_ID || /^body$/i.test(s.title.trim()));
+    if (bodyDefault) return bodyDefault;
+    return nextTargets[0]?.song ?? songs[0];
+  }, [songs, mdRecommended?.songId, nextTargets]);
 
-  const bookmarkCountForResume = useMemo(() => {
-    if (!resumeSong || !practice?.settings) return 0;
-    return normalizeBookmarks(practice.settings['bookmarks:' + resumeSong.id]).length;
-  }, [practice?.settings, resumeSong]);
+  const resumeSong = useMemo(() => {
+    if (!songs.length) return undefined;
+    const byId = new Map(songs.map(s => [s.id, s]));
+    const orderedIds = [
+      lastSongId,
+      ...normalizeRecentSongs(practice?.settings?.['score-part:recent-songs']),
+      ...normalizeRecentSongs(practice?.settings?.['recent-songs']),
+      ...readSetting<string[]>('recent-songs', []),
+    ].filter(Boolean);
+
+    const seen = new Set<string>();
+    const recentSongs: Song[] = [];
+    for (const id of orderedIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const found = byId.get(id);
+      if (found) recentSongs.push(found);
+    }
+
+    const candidates = [
+      ...recentSongs,
+      ...nextTargets.map(t => t.song).filter((s): s is Song => Boolean(s)),
+      ...songs,
+    ];
+    if (songs.length === 1) return songs[0];
+    return candidates.find(s => s.id !== recommendedSong?.id) ?? songs[0];
+  }, [songs, lastSongId, practice?.settings, nextTargets, recommendedSong?.id]);
 
   const remainingTargetLines = useMemo(() => {
     if (!nextRehearsal?.targets) return '';
@@ -310,108 +303,11 @@ function Overview({
           </div>
         </div>
         <Link to={resumeHref} className="vu-hub-button vu-hub-welcome-cta">
-          <Play size={16} aria-hidden="true" />
           {resumeSong ? `Practice ${resumeSong.title}` : 'Open Rehearsal Room'}
         </Link>
       </section>
 
       <div className="vu-hub-dashboard-grid">
-        <section className="vu-hub-card vu-hub-spotlight" aria-labelledby="vu-next-rehearsal-heading">
-          <div className="vu-hub-card-head">
-            <div>
-              <h2 id="vu-next-rehearsal-heading">Up next</h2>
-            </div>
-            <Link to="/s?view=rehearsals" className="vu-hub-inline-link">
-              Full calendar <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-
-          {nextRehearsal ? (
-            <div className="vu-hub-rehearsal-spotlight">
-              <div className="vu-hub-date-header">
-                <div className="vu-hub-date-badge" aria-hidden="true">
-                  <span>{dateChipMonthFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</span>
-                  <strong>{dateChipDayFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</strong>
-                </div>
-                <div className="vu-hub-date-info">
-                  <strong>
-                    <time dateTime={nextRehearsal.day}>{dateFullFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</time>
-                  </strong>
-                  <p className="vu-hub-note">
-                    <Clock size={13} aria-hidden="true" /> {nextRehearsal.time || 'Evening'}
-                    {nextRehearsal.room && <> · <MapPin size={13} aria-hidden="true" /> {nextRehearsal.room}</>}
-                  </p>
-                </div>
-              </div>
-
-              {nextTargets.length > 0 && (
-                <div className="vu-hub-target-group" aria-label="Rehearsal target songs">
-                  <span className="vu-hub-sublabel">Targets</span>
-                  <div className="vu-hub-target-chips">
-                    {nextTargets.map(target => (
-                      <div className="vu-hub-target-chip" key={target.id}>
-                        <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
-                          <Headphones size={14} aria-hidden="true" />
-                          <span><strong>{target.songLabel}</strong> <small>{target.label}</small></span>
-                        </Link>
-                        <Link
-                          className="vu-hub-target-loop"
-                          to={targetPracticeUrl(target, true)}
-                          title={`Loop ${target.songLabel} (${target.label})`}
-                          aria-label={`Loop ${target.songLabel} ${target.label}`}
-                        >
-                          <Repeat2 size={14} aria-hidden="true" />
-                        </Link>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {remainingTargetLines && (
-                <p className="vu-hub-targets-preview">{remainingTargetLines}</p>
-              )}
-
-              {upcomingPreview.length > 0 && (
-                <div className="vu-hub-upcoming-preview">
-                  <span className="vu-hub-sublabel">Upcoming rehearsals</span>
-                  <ul className="vu-hub-mini-list">
-                    {upcomingPreview.map(item => {
-                      const kind = rehearsalType(item);
-                      return (
-                        <li key={item.id}>
-                          <Link to="/s?view=rehearsals">
-                            <div>
-                              <strong>
-                                {dateFullFmt.format(new Date(item.day + 'T00:00:00Z'))}
-                                {(kind === 'Dress' || kind === 'Tentative') && (
-                                  <span className="vu-calendar-kind" data-type={kind.toLowerCase()}>{kind}</span>
-                                )}
-                              </strong>
-                              <span>
-                                {[item.time, item.room, summarizeRehearsalLine(item)].filter(Boolean).join(' · ')}
-                              </span>
-                            </div>
-                            <ArrowRight size={14} aria-hidden="true" />
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="vu-hub-rehearsal-fallback">
-              <div className="vu-hub-regular-chips">
-                <div className="vu-hub-regular-chip"><strong>Sunday</strong><span>6–8 PM · Ferguson 105</span></div>
-                <div className="vu-hub-regular-chip"><strong>Wednesday</strong><span>7–9 PM · Ferguson 105</span></div>
-              </div>
-              <p className="vu-hub-note vu-hub-top-gap">No upcoming rehearsals posted.</p>
-            </div>
-          )}
-        </section>
-
         <section className="vu-hub-card vu-hub-practice-card" aria-labelledby="vu-practice-heading">
           <div className="vu-hub-card-head">
             <div>
@@ -421,28 +317,21 @@ function Overview({
 
           <div className="vu-hub-featured-songs">
             <Link to={resumeHref} className="vu-hub-resume-card">
-              <span className="vu-hub-resume-icon" aria-hidden="true"><Play size={18} /></span>
               <div className="vu-hub-resume-copy">
                 <span className="vu-hub-sublabel">{lastSongId ? 'Continue practicing' : 'Start practicing'}</span>
                 <strong>{resumeSong ? resumeSong.title : 'Open Rehearsal Room'}</strong>
-                <small>
-                  {activePart}
-                  {bookmarkCountForResume > 0 && <> · <Bookmark size={12} aria-hidden="true" /> {bookmarkCountForResume} saved</>}
-                </small>
+                <small>{activePart}</small>
               </div>
-              <ArrowRight size={16} aria-hidden="true" />
             </Link>
 
             {recommendedSong && (
               <div className="vu-hub-md-pick-wrap">
                 <Link to={`/rehearsal?song=${encodeURIComponent(recommendedSong.id)}`} className="vu-hub-md-pick-card">
-                  <span className="vu-hub-md-pick-icon" aria-hidden="true"><Headphones size={18} /></span>
                   <div className="vu-hub-md-pick-copy">
                     <span className="vu-hub-sublabel">Music director pick</span>
                     <strong>{recommendedSong.title}</strong>
                     <small>{recommendedSong.collection}</small>
                   </div>
-                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
                 {officer && songs.length > 1 && (
                   <div className="vu-hub-md-pick-edit">
@@ -479,11 +368,98 @@ function Overview({
               <div className="vu-hub-song-pills">
                 {songs.map(song => (
                   <Link key={song.id} to={`/rehearsal?song=${encodeURIComponent(song.id)}`} className="vu-hub-song-pill">
-                    {starredSet.has(song.id) && <Star size={12} fill="currentColor" aria-hidden="true" />}
                     <span>{song.title}</span>
                   </Link>
                 ))}
               </div>
+            </div>
+          )}
+        </section>
+
+        <section className="vu-hub-card vu-hub-spotlight" aria-labelledby="vu-next-rehearsal-heading">
+          <div className="vu-hub-card-head">
+            <div>
+              <h2 id="vu-next-rehearsal-heading">Up next</h2>
+            </div>
+            <Link to="/s?view=rehearsals" className="vu-hub-inline-link">Full calendar</Link>
+          </div>
+
+          {nextRehearsal ? (
+            <div className="vu-hub-rehearsal-spotlight">
+              <div className="vu-hub-date-header">
+                <div className="vu-hub-date-badge" aria-hidden="true">
+                  <span>{dateChipMonthFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</span>
+                  <strong>{dateChipDayFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</strong>
+                </div>
+                <div className="vu-hub-date-info">
+                  <strong>
+                    <time dateTime={nextRehearsal.day}>{dateFullFmt.format(new Date(nextRehearsal.day + 'T00:00:00Z'))}</time>
+                  </strong>
+                  <p className="vu-hub-note">
+                    <Clock size={13} aria-hidden="true" /> {nextRehearsal.time || 'Evening'}
+                    {nextRehearsal.room && <> · <MapPin size={13} aria-hidden="true" /> {nextRehearsal.room}</>}
+                  </p>
+                </div>
+              </div>
+
+              {nextTargets.length > 0 && (
+                <div className="vu-hub-target-group" aria-label="Rehearsal target songs">
+                  <span className="vu-hub-sublabel">Targets</span>
+                  <div className="vu-hub-target-chips">
+                    {nextTargets.map(target => (
+                      <div className="vu-hub-target-chip" key={target.id}>
+                        <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
+                          <span><strong>{target.songLabel}</strong> <small>{target.label}</small></span>
+                        </Link>
+                        <Link
+                          className="vu-hub-target-loop"
+                          to={targetPracticeUrl(target, true)}
+                          title={`Loop ${target.songLabel} (${target.label})`}
+                          aria-label={`Loop ${target.songLabel} ${target.label}`}
+                        >
+                          <Repeat2 size={14} aria-hidden="true" />
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {remainingTargetLines && (
+                <p className="vu-hub-targets-preview">{remainingTargetLines}</p>
+              )}
+
+              {upcomingPreview.length > 0 && (
+                <div className="vu-hub-upcoming-preview">
+                  <span className="vu-hub-sublabel">Upcoming rehearsals</span>
+                  <ul className="vu-hub-mini-list">
+                    {upcomingPreview.map(item => {
+                      const kind = rehearsalType(item);
+                      return (
+                        <li key={item.id}>
+                          <Link to="/s?view=rehearsals">
+                            <div>
+                              <strong>
+                                {dateFullFmt.format(new Date(item.day + 'T00:00:00Z'))}
+                                {(kind === 'Dress' || kind === 'Tentative' || kind === 'Due date') && (
+                                  <span className="vu-calendar-kind" data-type={kind === 'Due date' ? 'due' : kind.toLowerCase()}>{kind}</span>
+                                )}
+                              </strong>
+                              <span>
+                                {[item.time, item.room, summarizeRehearsalLine(item)].filter(Boolean).join(' · ')}
+                              </span>
+                            </div>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="vu-hub-rehearsal-fallback">
+              <p className="vu-hub-note">No upcoming rehearsals posted yet.</p>
             </div>
           )}
         </section>
@@ -569,6 +545,16 @@ function Overview({
             </ul>
           )}
         </section>
+
+        {canViewStats && (
+          <UsageStatsCard
+            token={token}
+            songs={songs}
+            memberId={hub.member.id}
+            memberName={hub.member.name}
+            personalUsageRaw={practice?.settings?.['score-part:usage-v1']}
+          />
+        )}
       </div>
     </div>
   );
@@ -595,6 +581,7 @@ export function MemberHub() {
   const staff = hub?.member.role === 'officer';
   const memberView = Boolean(hub?.member.memberView);
   const officer = staff && !memberView;
+  const canViewStats = Boolean(hub && officer && isUsageStatsRole(hub.member.name));
   const rawView = query.get('view');
   const view = rawView === 'demos' && officer ? 'demos'
     : rawView === 'rehearsals' ? 'rehearsals'
@@ -609,7 +596,7 @@ export function MemberHub() {
       setRehearsals(null);
       setPractice(null);
     }
-    setError(problem instanceof HubError ? problem.message : 'Couldn’t reach the member hub. Try again.');
+    setError(problem instanceof HubError ? problem.message : 'Couldn’t reach the Member Hub. Try again.');
   }, []);
 
   useEffect(() => {
@@ -825,14 +812,14 @@ export function MemberHub() {
       <header className="vu-hub-top">
         <div className="vu-hub-top-inner">
           <div className="vu-hub-top-left">
-            <Link className="vu-hub-brand" to="/s" aria-label="Vocal U member hub">
+            <Link className="vu-hub-brand" to="/s" aria-label="Vocal U Member Hub">
               <img src="/favicon.png" width={30} height={30} alt="Vocal U" />
               <span>Member Hub</span>
             </Link>
           </div>
 
           {hub && (
-            <nav className="vu-hub-desktop-nav" aria-label="Member hub">
+            <nav className="vu-hub-desktop-nav" aria-label="Member Hub">
               <Link to="/s" aria-current={view === 'overview' ? 'page' : undefined}>Overview</Link>
               <Link to="/s?view=rehearsals" aria-current={view === 'rehearsals' ? 'page' : undefined}>Schedule</Link>
               <Link to={formsPath} aria-current={view === 'forms' ? 'page' : undefined}>Forms</Link>
@@ -897,6 +884,7 @@ export function MemberHub() {
 
         {view === 'overview' && (
           <Overview
+            token={code}
             hub={hub}
             signIn={signInPanel}
             songs={songs}
@@ -906,6 +894,7 @@ export function MemberHub() {
             mdRecommended={mdRecommended}
             onSetMdRecommended={handleSetMdRecommended}
             officer={officer}
+            canViewStats={canViewStats}
             run={run}
             memberView={memberView}
             toggleMemberView={() => void toggleMemberView()}

@@ -1,8 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import {
-  Bookmark, ChevronDown, Eraser, Highlighter, LocateFixed, Minus,
-  PenLine, Pencil, Plus, SlidersHorizontal, Trash2, Undo2,
-} from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
@@ -12,22 +9,16 @@ import {
   normalizeDrawStrokes, normalizeNoteSpots, simplifyStrokePoints, strokeToSvgPath,
   type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark, type NoteSpot,
 } from './director';
-import { MeasurePill } from './MeasurePill';
+import {
+  CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
+  HIGHLIGHT_COLORS, PEN_COLORS, useMeasureDragLoop,
+} from './scoreControls';
 import { usePracticeSettings } from './settings';
 import type { PracticeBookmark } from './targets';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 const ZOOM_PRESETS = [75, 90, 100, 115, 130, 150, 175, 200];
-const PEN_COLORS = [
-  { value: '#1e3854', label: 'Navy ink' },
-  { value: '#c53030', label: 'Red ink' },
-  { value: '#2563eb', label: 'Blue ink' },
-];
-const HIGHLIGHT_COLORS = [
-  { value: '#facc15', label: 'Yellow highlighter' },
-  { value: '#60a5fa', label: 'Blue highlighter' },
-];
 
 function heatColor(intensity: number): string {
   if (intensity >= 0.7) return 'rgba(239, 68, 68, 0.36)';
@@ -48,6 +39,10 @@ function measureAtPageCoords(systems: ScoreSystem[], x: number, y: number): numb
   return undefined;
 }
 
+const isUiOverlayTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  Boolean(target.closest('.vu-measure-pill-wrap, .vu-note-spot, .vu-corner-page-wrap, .vu-corner-draw-wrap, .vu-corner-zoom-wrap, .vu-corner-measure-wrap, .vu-draw-toolbar'));
+
 type PageProps = {
   pdf: PDFDocumentProxy;
   page: number;
@@ -57,6 +52,7 @@ type PageProps = {
   activeMeasure: number;
   selectedMeasure?: number;
   loopMeasures: [number, number] | null;
+  dragLoopMeasures: [number, number] | null;
   flaggedMeasures: Map<number, PracticeBookmark>;
   mdMarksByMeasure: Map<number, MeasureDynamicMark>;
   showMdMarks: boolean;
@@ -70,42 +66,25 @@ type PageProps = {
   pinNoteMode: boolean;
   drawTool: DrawTool | null;
   drawColor: string;
-  stylusOnly: boolean;
-  isMoving: boolean;
-  directorMode: boolean;
+  penDetected: boolean;
+  onPenDetected: () => void;
   onAddStroke: (stroke: DrawStroke) => void;
   onEraseAt: (page: number, x: number, y: number) => void;
+  onMeasurePointerDown: (measure: number, event: React.PointerEvent<HTMLElement>) => void;
   onMeasureClick: (measure: number) => void;
   onMeasureDoubleClick: (measure: number, pageNum: number, x: number, y: number) => void;
   onPinNoteAt: (pageNum: number, x: number, y: number) => void;
   onSpotClick: (id: string) => void;
-  selectedAnchor?: {
-    measure: number;
-    topPct: number;
-    leftPct: number;
-  };
-  selectedFlag?: PracticeBookmark;
-  selectedMdMark?: MeasureDynamicMark;
-  onStartPinNote: () => void;
-  onJumpMeasure: (measure: number) => void;
-  onToggleBookmark: (measure: number, note?: string) => void;
-  onRemoveBookmark: (measure: number) => void;
-  onSetMdMark?: (measure: number, kind: DynamicKind, label: string, note?: string) => void;
-  onRemoveMdMark?: (measure: number) => void;
-  onLoopMeasure: (measure: number) => void;
-  onClosePill: () => void;
 };
 
 const ScorePage = memo(function ScorePage({
   pdf, page, viewport, register, systems, activeMeasure, selectedMeasure,
-  loopMeasures, flaggedMeasures, mdMarksByMeasure, showMdMarks,
+  loopMeasures, dragLoopMeasures, flaggedMeasures, mdMarksByMeasure, showMdMarks,
   heatmapOn, heatByMeasure, maxHeat, heatmapSpots,
   noteSpots, pageStrokes, part, pinNoteMode,
-  drawTool, drawColor, stylusOnly, isMoving, directorMode,
-  onAddStroke, onEraseAt, onMeasureClick, onMeasureDoubleClick, onPinNoteAt, onSpotClick,
-  selectedAnchor, selectedFlag, selectedMdMark,
-  onStartPinNote, onJumpMeasure, onToggleBookmark, onRemoveBookmark,
-  onSetMdMark, onRemoveMdMark, onLoopMeasure, onClosePill,
+  drawTool, drawColor, penDetected, onPenDetected,
+  onAddStroke, onEraseAt, onMeasurePointerDown, onMeasureClick, onMeasureDoubleClick,
+  onPinNoteAt, onSpotClick,
 }: PageProps) {
   const [visible, setVisible] = useState(page === 1);
   const [aspect, setAspect] = useState(612 / 792);
@@ -114,6 +93,7 @@ const ScorePage = memo(function ScorePage({
   const node = useRef<HTMLElement | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const activePointerId = useRef<number | null>(null);
+  const draftToolRef = useRef<DrawTool>('pen');
   const draftRef = useRef<[number, number][]>([]);
 
   const bind = useCallback((element: HTMLElement | null) => {
@@ -200,18 +180,26 @@ const ScorePage = memo(function ScorePage({
     ];
   }
 
-  function handlePointerDown(event: React.PointerEvent<HTMLElement>) {
-    if (!drawTool) return;
-    if (event.target instanceof Element && event.target.closest('.vu-measure-pill-wrap, .vu-note-spot')) return;
-    if (stylusOnly && event.pointerType !== 'pen') return;
-    if (event.button !== 0 && event.pointerType === 'mouse') return;
+  function startDrawPointer(event: React.PointerEvent<HTMLElement>) {
+    if (isUiOverlayTarget(event.target)) return;
+    const isPen = event.pointerType === 'pen';
+    if (isPen) onPenDetected();
+    if (pinNoteMode && !isPen) return;
+    // Allow stylus to draw automatically at any time; mouse/finger draw only when drawTool is selected
+    // If stylus has been used this session, let finger touch continue scrolling cleanly
+    const toolToUse: DrawTool | null = isPen ? (drawTool ?? 'pen') : drawTool;
+    if (!toolToUse) return;
+    if (!isPen && event.pointerType === 'touch' && penDetected) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+
     const coords = getCoords(event.clientX, event.clientY);
     if (!coords) return;
     event.preventDefault();
     event.stopPropagation();
     activePointerId.current = event.pointerId;
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Optional on synthetic events. */ }
-    if (drawTool === 'eraser') {
+    draftToolRef.current = toolToUse;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Optional */ }
+    if (toolToUse === 'eraser') {
       onEraseAt(page, coords[0], coords[1]);
       return;
     }
@@ -219,12 +207,12 @@ const ScorePage = memo(function ScorePage({
     setDraftPoints([coords]);
   }
 
-  function handlePointerMove(event: React.PointerEvent<HTMLElement>) {
-    if (!drawTool || activePointerId.current !== event.pointerId) return;
+  function moveDrawPointer(event: React.PointerEvent<HTMLElement>) {
+    if (activePointerId.current !== event.pointerId) return;
     const coords = getCoords(event.clientX, event.clientY);
     if (!coords) return;
     event.preventDefault();
-    if (drawTool === 'eraser') {
+    if (draftToolRef.current === 'eraser') {
       onEraseAt(page, coords[0], coords[1]);
       return;
     }
@@ -235,46 +223,38 @@ const ScorePage = memo(function ScorePage({
     }
   }
 
-  function finishStroke(event: React.PointerEvent<HTMLElement>) {
+  function finishDrawPointer(event: React.PointerEvent<HTMLElement>) {
     if (activePointerId.current !== event.pointerId) return;
     activePointerId.current = null;
     try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* Ignore */ }
-    if (drawTool && drawTool !== 'eraser' && draftRef.current.length > 0) {
-      const simplified = simplifyStrokePoints(draftRef.current);
+    if (draftToolRef.current !== 'eraser' && draftRef.current.length > 0) {
+      const tool: 'pen' | 'highlighter' = draftToolRef.current === 'highlighter' ? 'highlighter' : 'pen';
       onAddStroke({
         id: `${page}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         page,
-        tool: drawTool,
+        tool,
         color: drawColor,
-        width: drawTool === 'highlighter' ? 16 : 2.5,
-        points: simplified,
+        width: tool === 'highlighter' ? 16 : 2.5,
+        points: simplifyStrokePoints(draftRef.current),
       });
     }
     draftRef.current = [];
     setDraftPoints(null);
   }
 
-  const anchorStyle: CSSProperties | undefined = selectedAnchor ? (() => {
-    const leftPct = selectedAnchor.leftPct;
-    const base: CSSProperties = { top: `${selectedAnchor.topPct}%` };
-    if (leftPct < 24) return { ...base, left: '8px', transform: 'none' };
-    if (leftPct > 76) return { ...base, right: '8px', left: 'auto', transform: 'none' };
-    return { ...base, left: `${leftPct}%`, transform: 'translateX(-50%)' };
-  })() : undefined;
+  const effectiveDrawMode = drawTool && !penDetected ? drawTool : undefined;
 
   return (
     <figure
       className="vu-score-page"
       ref={bind}
       style={{ aspectRatio: aspect }}
-      data-has-pill={Boolean(selectedAnchor) || undefined}
       data-pin-mode={pinNoteMode || undefined}
-      data-draw-mode={drawTool && !stylusOnly ? drawTool : undefined}
-      data-stylus-only={drawTool && stylusOnly ? 'true' : undefined}
-      onPointerDownCapture={stylusOnly && drawTool ? handlePointerDown : undefined}
-      onPointerMoveCapture={stylusOnly && drawTool ? handlePointerMove : undefined}
-      onPointerUpCapture={stylusOnly && drawTool ? finishStroke : undefined}
-      onPointerCancelCapture={stylusOnly && drawTool ? finishStroke : undefined}
+      data-draw-mode={effectiveDrawMode}
+      onPointerDownCapture={startDrawPointer}
+      onPointerMoveCapture={moveDrawPointer}
+      onPointerUpCapture={finishDrawPointer}
+      onPointerCancelCapture={finishDrawPointer}
       onClick={event => {
         if (!pinNoteMode) return;
         const coords = getCoords(event.clientX, event.clientY);
@@ -296,20 +276,8 @@ const ScorePage = memo(function ScorePage({
           {systems.map(system => {
             const band = staffAt(system, part);
             const target = band ?? system.y;
-            const soloBands = band ? soloStaffBands(system, part) : [];
             return (
               <g key={system.first}>
-                {soloBands.map((soloBand, idx) => (
-                  <rect
-                    key={`solo-${idx}`}
-                    className="vu-svg-solo-edge"
-                    x={Math.max(2, system.x[0] * 1000 - 5)}
-                    y={soloBand[0] * 1000}
-                    width={3}
-                    height={(soloBand[1] - soloBand[0]) * 1000}
-                    rx={1.5}
-                  />
-                ))}
                 {band && (
                   <>
                     <rect className="vu-svg-staff"
@@ -330,6 +298,7 @@ const ScorePage = memo(function ScorePage({
                   const selected = measure === selectedMeasure;
                   const bookmarked = flaggedMeasures.has(measure);
                   const inLoop = Boolean(loopMeasures && measure >= loopMeasures[0] && measure <= loopMeasures[1]);
+                  const inDragLoop = Boolean(dragLoopMeasures && measure >= dragLoopMeasures[0] && measure <= dragLoopMeasures[1]);
                   const x = left * 1000;
                   const w = (system.x[index + 1] - left) * 1000;
                   const y = target[0] * 1000;
@@ -353,14 +322,15 @@ const ScorePage = memo(function ScorePage({
                         data-selected={selected || undefined}
                         data-bookmarked={bookmarked || undefined}
                         data-loop={inLoop || undefined}
+                        data-drag-loop={inDragLoop || undefined}
                         x={x} y={y} width={w} height={h} rx={2} />
                       {active && (
                         <rect className="vu-svg-active-edge"
                           x={x} y={y} width={4} height={h} rx={1.5} />
                       )}
-                      {(selected || inLoop) && (
+                      {(inLoop || inDragLoop) && (
                         <path
-                          className={selected ? 'vu-svg-selected-frame' : 'vu-svg-loop-frame'}
+                          className="vu-svg-loop-frame"
                           d={`M ${x} ${y + h} L ${x} ${y} L ${x + w} ${y} L ${x + w} ${y + h}`}
                         />
                       )}
@@ -407,15 +377,15 @@ const ScorePage = memo(function ScorePage({
               className={stroke.tool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
             />
           ))}
-          {draftPoints && drawTool && drawTool !== 'eraser' && (
+          {draftPoints && draftToolRef.current !== 'eraser' && (
             <path
               d={strokeToSvgPath(draftPoints, 1000, 1000)}
               fill="none"
               stroke={drawColor}
-              strokeWidth={drawTool === 'highlighter' ? 16 : 2.5}
+              strokeWidth={draftToolRef.current === 'highlighter' ? 16 : 2.5}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={drawTool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
+              className={draftToolRef.current === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
             />
           )}
         </svg>
@@ -433,15 +403,17 @@ const ScorePage = memo(function ScorePage({
             const heat = heatmapOn ? heatByMeasure.get(measure) : undefined;
             return (
               <button key={measure} type="button" className="vu-score-bar"
+                data-measure={measure}
                 tabIndex={active ? 0 : -1}
                 aria-label={'Measure ' + measure + (flag?.note ? ': ' + flag.note : flag ? ' (bookmarked)' : '') + (mdMark ? ` · MD ${mdMark.label}` : '')}
+                onPointerDown={event => onMeasurePointerDown(measure, event)}
                 onClick={event => {
-                  if (pinNoteMode || (drawTool && !stylusOnly)) return;
+                  if (pinNoteMode || effectiveDrawMode) return;
                   event.stopPropagation();
                   onMeasureClick(measure);
                 }}
                 onDoubleClick={event => {
-                  if (pinNoteMode || drawTool) return;
+                  if (drawTool) return;
                   event.stopPropagation();
                   const coords = getCoords(event.clientX, event.clientY);
                   if (coords) onMeasureDoubleClick(measure, page, coords[0], coords[1]);
@@ -450,9 +422,10 @@ const ScorePage = memo(function ScorePage({
                   top: target[0] * 100 + '%', height: (target[1] - target[0]) * 100 + '%',
                   left: left * 100 + '%', width: (system.x[index + 1] - left) * 100 + '%',
                 }}>
+                <span className="vu-bar-hover-num" aria-hidden="true">{measure}</span>
                 {flag && (
                   <span className="vu-bar-flag" title={flag.note || 'Bookmarked'}>
-                    <Bookmark size={11} fill="currentColor" />
+                    <Bookmark size={11} fill="currentColor" aria-hidden="true" />
                   </span>
                 )}
                 {mdMark && mdMark.kind !== 'cresc' && mdMark.kind !== 'decresc' && (
@@ -478,36 +451,10 @@ const ScorePage = memo(function ScorePage({
           style={{ left: spot.x * 100 + '%', top: spot.y * 100 + '%' }} />
       ))}
 
-      {drawTool && !stylusOnly && (
+      {effectiveDrawMode && (
         <div
           className="vu-draw-capture"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishStroke}
-          onPointerCancel={finishStroke}
           aria-label="Drawing surface"
-        />
-      )}
-
-      {selectedAnchor && (
-        <MeasurePill
-          key={selectedAnchor.measure}
-          measure={selectedAnchor.measure}
-          flag={selectedFlag}
-          mdMark={selectedMdMark}
-          isMoving={isMoving}
-          directorMode={directorMode}
-          pinningNote={pinNoteMode}
-          anchored
-          anchorStyle={anchorStyle}
-          onStartPinNote={onStartPinNote}
-          onJumpMeasure={onJumpMeasure}
-          onToggleBookmark={onToggleBookmark}
-          onRemoveBookmark={onRemoveBookmark}
-          onSetMdMark={onSetMdMark}
-          onRemoveMdMark={onRemoveMdMark}
-          onLoop={onLoopMeasure}
-          onClose={onClosePill}
         />
       )}
     </figure>
@@ -537,6 +484,7 @@ type ScoreProps = {
   onNudgeMeasureTime?: (measure: number, deltaSeconds: number) => void;
   onSpotsChange?: (spots: NoteSpot[]) => void;
   loopMeasure: (measure: number) => void;
+  onLoopRange?: (start: number, end: number) => void;
   follow: boolean;
   changeFollow: (next: boolean) => void;
   currentTime: number;
@@ -551,9 +499,11 @@ export function Score({
   songId, file, chart, part, measure, loopMeasures, bookmarks, mdMarks, showMdMarks,
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
-  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, follow, changeFollow, currentTime, duration,
+  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onLoopRange,
+  follow, changeFollow, currentTime, duration,
 }: ScoreProps) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
+  const scoreRootRef = useRef<HTMLElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [failure, setFailure] = useState(false);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
@@ -561,9 +511,6 @@ export function Score({
   const [zoom, setZoom] = useState(100);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
-  const [editingMeasure, setEditingMeasure] = useState(false);
-  const [measureInput, setMeasureInput] = useState('');
-  const [sliderOpen, setSliderOpen] = useState(() => readSettingAccount('measure-slider', true));
   const [selectedMeasure, setSelectedMeasure] = useState<number>();
   const [pinNoteMode, setPinNoteMode] = useState(false);
 
@@ -571,13 +518,12 @@ export function Score({
   const [drawTool, setDrawTool] = useState<DrawTool | null>(null);
   const [penColor, setPenColor] = useState(PEN_COLORS[0].value);
   const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].value);
-  const [stylusOnly, setStylusOnly] = useState(() => readSetting('stylus-only', false));
+  const [penDetected, setPenDetected] = useState(false);
 
   const [noteSpots, setNoteSpots] = useState<NoteSpot[]>(() => {
     const fromAccount = normalizeNoteSpots(readSettingAccount('offset:' + songId, null));
     if (fromAccount.length > 0) return fromAccount;
-    const legacy = normalizeNoteSpots(readSetting('note-spots:' + songId, []));
-    return legacy;
+    return normalizeNoteSpots(readSetting('note-spots:' + songId, []));
   });
 
   const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>(() =>
@@ -589,7 +535,6 @@ export function Score({
   const scrollFrame = useRef<number>();
   const pageMenuRef = useRef<HTMLDivElement>(null);
   const zoomMenuRef = useRef<HTMLDivElement>(null);
-  const drawMenuRef = useRef<HTMLDivElement>(null);
   const seekPlayheadRef = useRef(seekPlayhead);
   seekPlayheadRef.current = seekPlayhead;
   const isMovingRef = useRef(isMoving);
@@ -598,14 +543,11 @@ export function Score({
   selectedMeasureRef.current = selectedMeasure;
   const totalMeasures = chart ? chart.times.length - 1 : 0;
 
-  // Migrate legacy local note-spots into synced account setting once
   useEffect(() => {
     const current = normalizeNoteSpots(readSettingAccount('offset:' + songId, null));
     if (current.length === 0) {
       const legacy = normalizeNoteSpots(readSetting('note-spots:' + songId, []));
-      if (legacy.length > 0) {
-        saveSettingAccount('offset:' + songId, legacy);
-      }
+      if (legacy.length > 0) saveSettingAccount('offset:' + songId, legacy);
     }
     onSpotsChange?.(noteSpots);
   }, [songId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -734,7 +676,6 @@ export function Score({
       if (spanPx <= viewportHeight - 28) {
         return (topPx + bottomPx) / 2 - viewportHeight / 2;
       }
-      // If zoomed too tightly for both to fit, keep user's part fully visible at lower third so max solo lines stay visible above
       const partBottomPx = pageTop + (band[1] + 0.015) * pageHeight;
       const partTopPx = pageTop + band[0] * pageHeight;
       const desired = partBottomPx - (viewportHeight - 44);
@@ -899,13 +840,34 @@ export function Score({
     setPage(closest);
   }
 
-  const handleMeasureClick = useCallback((number: number) => {
+  const selectMeasureSingle = useCallback((number: number) => {
     setSelectedMeasure(number);
     setPinNoteMode(false);
     if (!isMovingRef.current) {
       seekPlayheadRef.current(number);
     }
   }, []);
+
+  const {
+    dragRange,
+    isDragging: draggingLoop,
+    handleMeasurePointerDown,
+    consumeSuppressedClick,
+  } = useMeasureDragLoop({
+    scrollContainer: viewport,
+    disabled: pinNoteMode || Boolean(drawTool && !penDetected),
+    onTapMeasure: selectMeasureSingle,
+    onLoopRange: (start, end) => {
+      setSelectedMeasure(undefined);
+      setPinNoteMode(false);
+      onLoopRange?.(start, end);
+    },
+  });
+
+  const handleMeasureClick = useCallback((number: number) => {
+    if (consumeSuppressedClick()) return;
+    selectMeasureSingle(number);
+  }, [consumeSuppressedClick, selectMeasureSingle]);
 
   const toggleNoteSpot = useCallback((pageNum: number, x: number, y: number) => {
     const sysList = systemsByPage.get(pageNum) ?? [];
@@ -951,18 +913,6 @@ export function Score({
     }
   }, [drawStrokes, persistStrokes]);
 
-  const selectedAnchorInfo = useMemo(() => {
-    if (selectedMeasure === undefined || !chart) return null;
-    const sys = chart.systems.findLast(row => row.first <= selectedMeasure);
-    if (!sys) return null;
-    const idx = selectedMeasure - sys.first;
-    if (idx < 0 || idx >= sys.x.length - 1) return null;
-    const band = staffAt(sys, part) ?? sys.y;
-    const leftPct = ((sys.x[idx] + sys.x[idx + 1]) / 2) * 100;
-    const topPct = Math.min(94, (band[1] + 0.014) * 100);
-    return { page: sys.page, measure: selectedMeasure, leftPct, topPct };
-  }, [selectedMeasure, chart, part]);
-
   const pageOptions = useMemo(() => {
     return Array.from({ length: count }, (_, idx) => {
       const num = idx + 1;
@@ -983,7 +933,7 @@ export function Score({
   }
 
   return (
-    <section className="vu-score" aria-label="Sheet music">
+    <section className="vu-score" ref={scoreRootRef} aria-label="Sheet music">
       {count > 0 && (
         <div
           className="vu-corner-page-wrap"
@@ -1021,105 +971,33 @@ export function Score({
         </div>
       )}
 
-      {/* Draw toolbar toggle */}
-      <div className="vu-corner-draw-wrap" ref={drawMenuRef}>
-        <button
-          type="button"
-          className={drawOpen ? 'vu-corner-draw is-active' : 'vu-corner-draw'}
-          aria-expanded={drawOpen}
-          onClick={() => {
-            const next = !drawOpen;
-            setDrawOpen(next);
-            if (next) setPinNoteMode(false);
-            if (next && !drawTool) setDrawTool('pen');
-            if (!next) setDrawTool(null);
-          }}
-        >
-          <PenLine size={13} aria-hidden="true" />
-          <span>{drawOpen ? 'Done' : 'Draw'}</span>
-        </button>
-
-        {drawOpen && (
-          <div className="vu-draw-toolbar" role="toolbar" aria-label="Drawing tools">
-            <button
-              type="button"
-              aria-pressed={drawTool === 'pen'}
-              title="Pen"
-              onClick={() => setDrawTool('pen')}
-            >
-              <Pencil size={14} />
-            </button>
-            <button
-              type="button"
-              aria-pressed={drawTool === 'highlighter'}
-              title="Highlighter"
-              onClick={() => setDrawTool('highlighter')}
-            >
-              <Highlighter size={14} />
-            </button>
-            <button
-              type="button"
-              aria-pressed={drawTool === 'eraser'}
-              title="Eraser"
-              onClick={() => setDrawTool('eraser')}
-            >
-              <Eraser size={14} />
-            </button>
-
-            {(drawTool === 'pen' || drawTool === 'highlighter') && (
-              <div className="vu-draw-colors" role="group" aria-label="Ink color">
-                {(drawTool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS).map(c => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    aria-label={c.label}
-                    aria-pressed={activeDrawColor === c.value}
-                    className="vu-draw-swatch"
-                    style={{ background: c.value }}
-                    onClick={() => {
-                      if (drawTool === 'highlighter') setHighlightColor(c.value);
-                      else setPenColor(c.value);
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="vu-draw-stylus-btn"
-              aria-pressed={stylusOnly}
-              title="Only draw with Apple Pencil / stylus so fingers still scroll"
-              onClick={() => {
-                const next = !stylusOnly;
-                setStylusOnly(next);
-                saveSetting('stylus-only', next);
-              }}
-            >
-              Pencil only
-            </button>
-
-            <button
-              type="button"
-              title="Undo last stroke"
-              aria-label="Undo last stroke"
-              disabled={!pdfStrokesCount}
-              onClick={undoPdfStroke}
-            >
-              <Undo2 size={14} />
-            </button>
-            <button
-              type="button"
-              title="Clear all drawings"
-              aria-label="Clear all drawings"
-              disabled={!pdfStrokesCount}
-              onClick={() => persistStrokes(drawStrokes.filter(s => s.page === 0))}
-            >
-              <Trash2 size={14} />
-            </button>
-          </div>
-        )}
-      </div>
+      <CornerDrawControl
+        drawOpen={drawOpen}
+        drawTool={drawTool}
+        activeColor={activeDrawColor}
+        canUndo={pdfStrokesCount > 0}
+        onToggleOpen={() => {
+          const next = !drawOpen;
+          setDrawOpen(next);
+          if (next) {
+            setPinNoteMode(false);
+            if (!drawTool) setDrawTool('pen');
+          } else {
+            setDrawTool(null);
+            setPenDetected(false);
+          }
+        }}
+        onSelectTool={tool => {
+          setPenDetected(false);
+          setDrawTool(tool);
+        }}
+        onSelectColor={color => {
+          if (drawTool === 'highlighter') setHighlightColor(color);
+          else setPenColor(color);
+        }}
+        onUndo={undoPdfStroke}
+        onClear={() => persistStrokes(drawStrokes.filter(s => s.page === 0))}
+      />
 
       <div
         className="vu-corner-zoom-wrap"
@@ -1129,7 +1007,7 @@ export function Score({
       >
         <div className="vu-corner-zoom" aria-label="Zoom">
           <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
-            <Minus size={14} />
+            <Minus size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -1141,7 +1019,7 @@ export function Score({
             {zoom}%
           </button>
           <button type="button" aria-label="Zoom in" onClick={() => setZoom(v => Math.min(200, v + 15))} disabled={zoom >= 200}>
-            <Plus size={14} />
+            <Plus size={14} aria-hidden="true" />
           </button>
         </div>
         {zoomMenuOpen && (
@@ -1161,132 +1039,78 @@ export function Score({
         )}
       </div>
 
-      {totalMeasures > 0 && (
-        <div className="vu-corner-measure-wrap">
-          <div className="vu-corner-measure-row">
-            {!editingMeasure ? (
-              <button
-                type="button"
-                className="vu-corner-measure"
-                title="Click to jump or edit measure"
-                aria-label={`Measure ${measure} of ${totalMeasures}. Click to edit.`}
-                onClick={() => { setMeasureInput(String(measure)); setEditingMeasure(true); }}
-              >
-                <strong>m. {measure}</strong>
-                <span>/ {totalMeasures}</span>
-              </button>
-            ) : (
-              <form
-                className="vu-corner-measure-edit"
-                onSubmit={event => {
-                  event.preventDefault();
-                  const parsed = Number(measureInput);
-                  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= totalMeasures) {
-                    setSelectedMeasure(parsed);
-                    if (!isMoving) seekPlayhead(parsed);
-                    else {
-                      changeFollow(false);
-                      scrollToMeasureVisual(parsed);
-                    }
-                  }
-                  setEditingMeasure(false);
-                }}
-              >
-                <span>m.</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={totalMeasures}
-                  autoFocus
-                  aria-label="Measure number"
-                  value={measureInput}
-                  onChange={event => setMeasureInput(event.target.value)}
-                />
-                {directorMode && onNudgeMeasureTime && measure > 1 && (
-                  <div className="vu-measure-nudge" title="Shift active measure cue timing">
-                    <button type="button" onClick={() => onNudgeMeasureTime(measure, -0.15)}>-0.15s</button>
-                    <button type="button" onClick={() => onNudgeMeasureTime(measure, 0.15)}>+0.15s</button>
-                  </div>
-                )}
-                <button type="submit" className="vu-measure-go">Go</button>
-                <button type="button" className="vu-measure-cancel" aria-label="Close" onClick={() => setEditingMeasure(false)}>×</button>
-              </form>
-            )}
-            <button
-              type="button"
-              className="vu-measure-slider-toggle"
-              aria-pressed={sliderOpen}
-              aria-label="Toggle measure slider"
-              title="Toggle measure slider"
-              onClick={() => {
-                const next = !sliderOpen;
-                setSliderOpen(next);
-                saveSettingAccount('measure-slider', next);
-              }}
-            >
-              <SlidersHorizontal size={13} />
-            </button>
-          </div>
-          {sliderOpen && (
-            <div className="vu-measure-slider-box">
-              <input
-                type="range"
-                aria-label="Slide through measures"
-                min={1}
-                max={totalMeasures}
-                step={1}
-                value={Math.min(totalMeasures, Math.max(1, measure))}
-                onChange={event => {
-                  const targetM = Number(event.target.value);
-                  if (targetM !== measure) {
-                    changeFollow(true);
-                    seekPlayhead(targetM);
-                  }
-                }}
-              />
-            </div>
-          )}
+      <CornerMeasureControl
+        measure={measure}
+        totalMeasures={totalMeasures}
+        directorMode={directorMode}
+        isMoving={isMoving}
+        onSelectAndScroll={parsed => {
+          setSelectedMeasure(parsed);
+          if (!isMoving) seekPlayhead(parsed);
+          else {
+            changeFollow(false);
+            scrollToMeasureVisual(parsed);
+          }
+        }}
+        onScrubMeasure={targetM => {
+          changeFollow(true);
+          seekPlayhead(targetM);
+        }}
+        onNudgeMeasureTime={onNudgeMeasureTime}
+      />
+
+      {dragRange && (
+        <div className="vu-drag-loop-badge" role="status">
+          <Repeat2 size={13} aria-hidden="true" />
+          <span>
+            {dragRange[0] === dragRange[1]
+              ? `Drag to loop from m. ${dragRange[0]}`
+              : `Loop m. ${dragRange[0]}–${dragRange[1]}`}
+          </span>
         </div>
       )}
 
-      {!follow && selectedMeasure === undefined && (
+      {!follow && selectedMeasure === undefined && !dragRange && (
         <button type="button" className="vu-resume-follow" onClick={() => { changeFollow(true); scrollToActive(false); }}>
-          <LocateFixed size={14} /> Follow music
+          <LocateFixed size={14} aria-hidden="true" /> Follow music
         </button>
       )}
 
-      {selectedMeasure !== undefined && !selectedAnchorInfo && (
-        <MeasurePill
-          key={selectedMeasure}
-          measure={selectedMeasure}
-          flag={selectedFlag}
-          mdMark={selectedMdMark}
-          isMoving={isMoving}
-          directorMode={directorMode}
-          pinningNote={pinNoteMode}
-          onStartPinNote={() => { setDrawOpen(false); setDrawTool(null); setPinNoteMode(p => !p); }}
-          onJumpMeasure={m => { seekPlayhead(m); changeFollow(true); }}
-          onToggleBookmark={toggleMeasureBookmark}
-          onRemoveBookmark={removeMeasureBookmark}
-          onSetMdMark={onSetMdMark}
-          onRemoveMdMark={onRemoveMdMark}
-          onLoop={loopMeasure}
-          onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
-        />
-      )}
+      <FloatingMeasureOverlay
+        scoreRootRef={scoreRootRef}
+        scrollContainer={viewport}
+        hasMeasureGrid={Boolean(chart?.systems.length)}
+        selectedMeasure={selectedMeasure}
+        flag={selectedFlag}
+        mdMark={selectedMdMark}
+        isMoving={isMoving}
+        directorMode={directorMode}
+        pinningNote={pinNoteMode}
+        onStartPinNote={() => { setDrawOpen(false); setDrawTool(null); setPinNoteMode(p => !p); }}
+        onJumpMeasure={m => { seekPlayhead(m); changeFollow(true); }}
+        onToggleBookmark={toggleMeasureBookmark}
+        onRemoveBookmark={removeMeasureBookmark}
+        onSetMdMark={onSetMdMark}
+        onRemoveMdMark={onRemoveMdMark}
+        onLoop={loopMeasure}
+        onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
+      />
 
-      <div className="vu-score-viewport" ref={setViewport} onScroll={onScroll}
+      <div
+        className="vu-score-viewport"
+        ref={setViewport}
+        data-dragging-loop={draggingLoop || undefined}
+        onScroll={onScroll}
         onWheel={event => { if (!event.ctrlKey && event.deltaY && follow) changeFollow(false); }}
-        onTouchMove={() => { if (follow && (!drawTool || stylusOnly)) changeFollow(false); }}
+        onTouchMove={() => { if (!draggingLoop && follow && (!drawTool || penDetected)) changeFollow(false); }}
         onKeyDown={event => { if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key) && follow) changeFollow(false); }}
-        tabIndex={0} aria-label="Scroll through score">
+        tabIndex={0}
+        aria-label="Scroll through score"
+      >
         {!count && <p className="vu-score-message" role="status">{failure ? <>Couldn’t load the score. <a href={fileUrl(file.key)} target="_blank" rel="noreferrer">Open PDF</a></> : 'Loading score…'}</p>}
         {pdf && <div className="vu-score-paper" style={{ '--score-zoom': zoom / 100 } as React.CSSProperties}>
           {Array.from({ length: count }, (_, index) => {
             const pageNum = index + 1;
-            const anchorForPage = selectedAnchorInfo && selectedAnchorInfo.page === pageNum
-              ? { measure: selectedAnchorInfo.measure, topPct: selectedAnchorInfo.topPct, leftPct: selectedAnchorInfo.leftPct }
-              : undefined;
             return (
               <ScorePage
                 key={pageNum}
@@ -1299,6 +1123,7 @@ export function Score({
                 activeMeasure={pageNum === system?.page ? measure : 0}
                 selectedMeasure={selectedMeasure}
                 loopMeasures={loopMeasures}
+                dragLoopMeasures={dragRange}
                 flaggedMeasures={flaggedMeasures}
                 mdMarksByMeasure={mdMarksByMeasure}
                 showMdMarks={showMdMarks}
@@ -1309,28 +1134,17 @@ export function Score({
                 pinNoteMode={pinNoteMode}
                 drawTool={drawTool}
                 drawColor={activeDrawColor}
-                stylusOnly={stylusOnly}
-                isMoving={isMoving}
-                directorMode={directorMode}
+                penDetected={penDetected}
+                onPenDetected={() => setPenDetected(true)}
                 noteSpots={noteSpots.filter(s => s.page === pageNum)}
                 pageStrokes={drawStrokes.filter(s => s.page === pageNum)}
                 onAddStroke={handleAddStroke}
                 onEraseAt={handleEraseAt}
+                onMeasurePointerDown={handleMeasurePointerDown}
                 onMeasureClick={handleMeasureClick}
                 onMeasureDoubleClick={handleMeasureDoubleClick}
                 onPinNoteAt={handlePinNoteAt}
                 onSpotClick={removeSpot}
-                selectedAnchor={anchorForPage}
-                selectedFlag={selectedFlag}
-                selectedMdMark={selectedMdMark}
-                onStartPinNote={() => { setDrawOpen(false); setDrawTool(null); setPinNoteMode(p => !p); }}
-                onJumpMeasure={m => { seekPlayhead(m); changeFollow(true); }}
-                onToggleBookmark={toggleMeasureBookmark}
-                onRemoveBookmark={removeMeasureBookmark}
-                onSetMdMark={onSetMdMark}
-                onRemoveMdMark={onRemoveMdMark}
-                onLoopMeasure={loopMeasure}
-                onClosePill={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
               />
             );
           })}

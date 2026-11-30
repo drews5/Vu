@@ -20,7 +20,7 @@ export class HubError extends Error {
   constructor(public code: string, message: string) {
     super(code === 'PGRST202' ? 'Member sign-in is being set up. Try again later.'
       : code === '23505' ? 'That name is already on the roster.'
-      : /^PT4\d\d$/.test(code) ? message : 'Couldn’t reach the member hub. Try again.');
+      : /^PT4\d\d$/.test(code) ? message : 'Couldn’t reach the Member Hub. Try again.');
   }
 }
 
@@ -182,6 +182,66 @@ export type ProblemAreasResult = {
 export async function readProblemAreas(token: string, songId: string): Promise<ProblemAreasResult> {
   const client = await loadSupabase();
   const { data, error } = await client.rpc('vu_hub_problem_areas', { p_token: token, p_song: songId });
+  if (error) throw new HubError(error.code, error.message);
+  return data;
+}
+
+export type SongUsageStat = {
+  songId: string;
+  totalSeconds: number;
+  audioSeconds: number;
+  scrollSeconds: number;
+  sessions: number;
+  memberCount: number;
+  lastPracticedAt: string | null;
+};
+
+export type MemberUsageStat = {
+  memberId: string;
+  memberName: string;
+  totalSeconds: number;
+  audioSeconds: number;
+  scrollSeconds: number;
+  sessions: number;
+  lastPart: string | null;
+  lastSongId: string | null;
+  lastPracticedAt: string | null;
+};
+
+export type UsageReport = {
+  totalSeconds: number;
+  audioSeconds: number;
+  scrollSeconds: number;
+  totalSessions: number;
+  activeMembers: number;
+  activeThisWeek: number;
+  bySong: SongUsageStat[];
+  byMember: MemberUsageStat[];
+};
+
+export async function logHubUsage(
+  token: string,
+  songId: string,
+  seconds: number,
+  mode: 'audio' | 'scroll',
+  part?: string,
+  newSession = false,
+): Promise<void> {
+  const client = await loadSupabase();
+  const { error } = await client.rpc('vu_hub_usage_log', {
+    p_token: token,
+    p_song: songId,
+    p_seconds: Math.max(0, Math.round(seconds)),
+    p_mode: mode,
+    p_part: part ?? null,
+    p_session: newSession,
+  });
+  if (error) throw new HubError(error.code, error.message);
+}
+
+export async function readUsageReport(token: string): Promise<UsageReport> {
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_usage_report', { p_token: token });
   if (error) throw new HubError(error.code, error.message);
   return data;
 }

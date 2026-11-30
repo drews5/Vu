@@ -22,6 +22,11 @@ export function isMusicDirectorRole(name?: string): boolean {
   return Boolean(title && /music director/i.test(title));
 }
 
+export function isUsageStatsRole(name?: string): boolean {
+  const title = officerTitleForMember(name);
+  return Boolean(title && (/music director/i.test(title) || /^\s*president\s*$/i.test(title)));
+}
+
 export function defaultPartForMember(name?: string): string | undefined {
   if (!name) return undefined;
   const clean = name.trim().toLowerCase();

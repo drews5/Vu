@@ -9,7 +9,7 @@ type Cached = { values: Values; pending: Values };
 export const PracticeSettings = createContext<Settings>({ read: readSetting, save: saveSetting });
 export const usePracticeSettings = () => useContext(PracticeSettings);
 
-const shared = /^(?:part|speed|last-song|follow-score|highlight-part|count-in|volume-boost|measure-slider|(?:bookmarks|score-part|sync|cues|offset|star|loop|drawings|note-spots):.+)$/;
+const shared = /^(?:part|speed|last-song|recent-songs|music-on|follow-score|highlight-part|count-in|volume-boost|measure-slider|(?:bookmarks|score-part|sync|cues|offset|star|loop|drawings|note-spots):.+)$/;
 
 export function createPracticeSettings(token: string, profile: PracticeData) {
   const scope = 'account:' + profile.memberId;

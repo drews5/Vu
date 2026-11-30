@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState } from 'react';
 import { Bookmark, Check, Crosshair, MessageSquarePlus, Play, Repeat2, Tag, Trash2, X } from 'lucide-react';
 import { MD_MARK_OPTIONS, type DynamicKind, type MeasureDynamicMark } from './director';
 import type { PracticeBookmark } from './targets';
@@ -10,8 +10,6 @@ export function MeasurePill({
   isMoving = false,
   directorMode = false,
   pinningNote = false,
-  anchored = false,
-  anchorStyle,
   onStartPinNote,
   onJumpMeasure,
   onToggleBookmark,
@@ -27,8 +25,6 @@ export function MeasurePill({
   isMoving?: boolean;
   directorMode?: boolean;
   pinningNote?: boolean;
-  anchored?: boolean;
-  anchorStyle?: CSSProperties;
   onStartPinNote?: () => void;
   onJumpMeasure?: (measure: number) => void;
   onToggleBookmark: (measure: number, note?: string) => void;
@@ -44,8 +40,7 @@ export function MeasurePill({
 
   return (
     <div
-      className={anchored ? 'vu-measure-pill-wrap is-anchored' : 'vu-measure-pill-wrap'}
-      style={anchorStyle}
+      className="vu-measure-pill-inner"
       onClick={event => event.stopPropagation()}
       onPointerDown={event => event.stopPropagation()}
       onDoubleClick={event => event.stopPropagation()}
@@ -59,45 +54,85 @@ export function MeasurePill({
             {mdMark && <span className="vu-measure-pill-md">{mdMark.label}{mdMark.note ? ` · ${mdMark.note}` : ''}</span>}
 
             {isMoving && onJumpMeasure && (
-              <button type="button" onClick={() => onJumpMeasure(measure)} title={`Play from measure ${measure}`}>
-                <Play size={13} fill="currentColor" />
-                <span>Play</span>
+              <button
+                type="button"
+                className="vu-pill-icon-btn"
+                onClick={() => onJumpMeasure(measure)}
+                title={`Play from measure ${measure}`}
+                aria-label={`Play from measure ${measure}`}
+              >
+                <Play size={14} fill="currentColor" aria-hidden="true" />
               </button>
             )}
 
-            <button type="button" aria-pressed={Boolean(flag)} onClick={() => onToggleBookmark(measure, flag?.note)}>
-              <Bookmark size={14} fill={flag ? 'currentColor' : 'none'} />
-              <span>{flag ? 'Bookmarked' : 'Bookmark'}</span>
+            <button
+              type="button"
+              className="vu-pill-icon-btn"
+              aria-pressed={Boolean(flag)}
+              title={flag ? 'Remove bookmark highlight' : 'Bookmark measure'}
+              aria-label={flag ? 'Remove bookmark highlight' : 'Bookmark measure'}
+              onClick={() => onToggleBookmark(measure, flag?.note)}
+            >
+              <Bookmark size={14} fill={flag ? 'currentColor' : 'none'} aria-hidden="true" />
             </button>
 
-            <button type="button" onClick={() => { setDraft(flag?.note ?? ''); setEditing(true); setMarkOpen(false); }}>
-              <MessageSquarePlus size={14} />
-              <span>{flag?.note ? 'Edit note' : 'Note'}</span>
+            <button
+              type="button"
+              className="vu-pill-icon-btn"
+              aria-pressed={Boolean(flag?.note)}
+              title={flag?.note ? 'Edit note' : 'Add note'}
+              aria-label={flag?.note ? 'Edit note' : 'Add note'}
+              onClick={() => { setDraft(flag?.note ?? ''); setEditing(true); setMarkOpen(false); }}
+            >
+              <MessageSquarePlus size={14} aria-hidden="true" />
             </button>
 
             {onStartPinNote && (
-              <button type="button" aria-pressed={pinningNote} onClick={onStartPinNote}
-                title="Circle or spot a note in the score">
-                <Crosshair size={14} />
-                <span>{pinningNote ? 'Tap note…' : 'Spot'}</span>
+              <button
+                type="button"
+                className="vu-pill-icon-btn"
+                aria-pressed={pinningNote}
+                onClick={onStartPinNote}
+                title={pinningNote ? 'Tap a note on the score to circle it' : 'Spot / circle a note'}
+                aria-label={pinningNote ? 'Cancel spot mode' : 'Spot a note'}
+              >
+                <Crosshair size={14} aria-hidden="true" />
               </button>
             )}
 
             {directorMode && onSetMdMark && (
-              <button type="button" aria-expanded={markOpen} aria-pressed={Boolean(mdMark)}
-                onClick={() => setMarkOpen(open => !open)}>
-                <Tag size={14} />
-                <span>Mark</span>
+              <button
+                type="button"
+                className="vu-pill-icon-btn"
+                aria-expanded={markOpen}
+                aria-pressed={Boolean(mdMark)}
+                title="Add dynamic or expression mark"
+                aria-label="Add dynamic or expression mark"
+                onClick={() => setMarkOpen(open => !open)}
+              >
+                <Tag size={14} aria-hidden="true" />
               </button>
             )}
 
-            <button type="button" onClick={() => onLoop(measure)} title="Loop this measure" aria-label={`Loop measure ${measure}`}>
-              <Repeat2 size={14} />
+            <button
+              type="button"
+              className="vu-pill-icon-btn"
+              onClick={() => onLoop(measure)}
+              title={`Loop measure ${measure}`}
+              aria-label={`Loop measure ${measure}`}
+            >
+              <Repeat2 size={14} aria-hidden="true" />
             </button>
 
             {flag && (
-              <button type="button" aria-label="Remove bookmark" onClick={() => onRemoveBookmark(measure)}>
-                <Trash2 size={14} />
+              <button
+                type="button"
+                className="vu-pill-icon-btn"
+                title="Delete bookmark"
+                aria-label="Remove bookmark"
+                onClick={() => onRemoveBookmark(measure)}
+              >
+                <Trash2 size={14} aria-hidden="true" />
               </button>
             )}
           </>
@@ -109,12 +144,14 @@ export function MeasurePill({
           }}>
             <input type="text" maxLength={60} autoFocus placeholder={`Note for m. ${measure}…`}
               value={draft} onChange={event => setDraft(event.target.value)} />
-            <button type="submit" aria-label="Save note"><Check size={14} /></button>
+            <button type="submit" className="vu-pill-icon-btn" aria-label="Save note" title="Save note">
+              <Check size={14} aria-hidden="true" />
+            </button>
           </form>
         )}
 
-        <button type="button" className="vu-measure-pill-close" aria-label="Dismiss" onClick={onClose}>
-          <X size={14} />
+        <button type="button" className="vu-measure-pill-close" aria-label="Dismiss" title="Dismiss" onClick={onClose}>
+          <X size={14} aria-hidden="true" />
         </button>
       </div>
 
@@ -137,7 +174,7 @@ export function MeasurePill({
             ))}
             {mdMark && onRemoveMdMark && (
               <button type="button" className="is-clear" onClick={() => { onRemoveMdMark(measure); setMarkOpen(false); }}>
-                Clear
+                ×
               </button>
             )}
           </div>

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   AudioLines, Bookmark, ChevronDown, Download, Expand, FileText,
   Layers, MessageSquareQuote, Pause, Play, Radio, Repeat2, RotateCcw,
-  RotateCw, ScrollText, Shrink, SlidersHorizontal, Volume2, X,
+  RotateCw, Shrink, SlidersHorizontal, Volume2, VolumeX, X,
 } from 'lucide-react';
 import {
   readHubMdSong, readProblemAreas, type ProblemMeasureStat, type ProblemSpotCoord,
@@ -26,6 +26,7 @@ import { playMetronomeClick } from './pitch';
 import { PracticeGuide } from './PracticeGuide';
 import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
+import { pushRecentSongList, recordPersonalUsage } from './usage';
 
 const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
@@ -42,14 +43,16 @@ export type MemberDirectorInfo = {
   roleTitle?: string;
   directorCapable: boolean;
   defaultDirectorOn: boolean;
+  canViewUsageStats?: boolean;
   token?: string;
 };
 
 export function Player({
-  song, preferredPart, hasChosenPart, rememberPart, memberInfo,
+  song, allSongs = [], preferredPart, hasChosenPart, rememberPart, memberInfo,
   onSelectSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
 }: {
   song: Song;
+  allSongs?: Song[];
   preferredPart: string;
   hasChosenPart: boolean;
   rememberPart: (part: string) => void;
@@ -85,7 +88,7 @@ export function Player({
   const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => readSetting('audio-mode', 'part'));
   const [blendLevel, setBlendLevel] = useState<number>(() => readSetting('blend-level', 0.38));
   const [volumeBoost, setVolumeBoost] = useState<number>(() =>
-    Math.min(500, Math.max(0, readSettingAccount('volume-boost', 100))),
+    Math.max(0, Number(readSettingAccount('volume-boost', 100)) || 0),
   );
   const [corsDisabled, setCorsDisabled] = useState(false);
 
@@ -102,8 +105,9 @@ export function Player({
 
   const [score, setScore] = useState(scores[0]);
   const [rate, setRate] = useState(() => readSettingAccount('speed', 1));
+  const [musicOn, setMusicOn] = useState(() => readSettingAccount('music-on', true));
   const [playing, setPlaying] = useState(false);
-  const [autoScrolling, setAutoScrolling] = useState(false);
+  const [silentPlaying, setSilentPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [time, setTime] = useState(() => Math.max(0, readSettingAccount('time:' + song.id, 0)));
   const [duration, setDuration] = useState(0);
@@ -208,7 +212,7 @@ export function Player({
   }, [track, trackTiming]);
 
   const scoreTime = toScore(time);
-  const isMoving = playing || autoScrolling;
+  const isMoving = playing || silentPlaying;
   const totalMeasures = chart ? chart.times.length - 1 : 0;
   const measure = chart ? measureAt(chart.times, scoreTime + 0.008) : 1;
   const currentBpm = chart ? tempoAt(chart, measure) : 120;
@@ -242,16 +246,29 @@ export function Player({
     return [start, end];
   }, [chart, loop.a, loop.b]);
 
-  // Reset per-song state & load shared MD data from backend
+  // Reset per-song state, record recent song & load shared MD data from backend
   useEffect(() => {
     setRawChart(undefined);
     setChartStatus('loading');
     setView('sheet');
     setPreferPdfOverSvg(false);
     setFollow(true);
-    setAutoScrolling(false);
+    setSilentPlaying(false);
     setHeatmapOn(false);
     setRemoteHeatmap(null);
+
+    saveSetting('last-song', song.id);
+    const nextRecent = pushRecentSongList(
+      readSettingAccount('score-part:recent-songs', readSettingAccount('recent-songs', readSetting('recent-songs', []))),
+      song.id,
+    );
+    saveSetting('recent-songs', nextRecent);
+    saveSettingAccount('recent-songs', nextRecent);
+    saveSettingAccount('score-part:recent-songs', nextRecent);
+    if (memberInfo?.token) {
+      recordPersonalUsage(song.id, 0, musicOn ? 'audio' : 'scroll', formatPartLabel(partTrack?.label), true, memberInfo.name, memberInfo.token, saveSettingAccount);
+    }
+
     const local = readLocalMdData(song.id);
     const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
     setMdData(remote.updatedAt >= local.updatedAt ? remote : local);
@@ -264,7 +281,7 @@ export function Player({
         }
       }).catch(() => {});
     }
-  }, [song.id, score?.key, readSettingAccount, memberInfo?.token]);
+  }, [song.id, score?.key, readSettingAccount, saveSettingAccount, memberInfo?.token, memberInfo?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let active = true;
@@ -438,6 +455,31 @@ export function Player({
     return () => { clearInterval(interval); window.removeEventListener('pagehide', persist); persist(); };
   }, [song.id, saveSettingAccount]);
 
+  // Collect active rehearsal time while audio plays or silent auto-scroll runs
+  useEffect(() => {
+    if (!isMoving || !memberInfo?.token) return;
+    let lastTick = Date.now();
+    const activeMode: 'audio' | 'scroll' = playing ? 'audio' : 'scroll';
+    const partName = formatPartLabel(partTrack?.label);
+    const tokenVal = memberInfo.token;
+    const memberName = memberInfo.name;
+
+    const flushElapsed = () => {
+      const now = Date.now();
+      const secs = Math.floor((now - lastTick) / 1000);
+      if (secs >= 2) {
+        lastTick = now;
+        recordPersonalUsage(song.id, Math.min(60, secs), activeMode, partName, false, memberName, tokenVal, saveSettingAccount);
+      }
+    };
+
+    const timerId = window.setInterval(flushElapsed, 15000);
+    return () => {
+      window.clearInterval(timerId);
+      flushElapsed();
+    };
+  }, [isMoving, playing, song.id, partTrack?.label, memberInfo?.token, memberInfo?.name, saveSettingAccount]);
+
   useEffect(() => saveSettingAccount('loop:' + song.id, loop), [loop, saveSettingAccount, song.id]);
 
   // Keep secondary mixAudio synchronized in Blend mode
@@ -489,7 +531,7 @@ export function Player({
 
   function play() {
     setError('');
-    setAutoScrolling(false);
+    setSilentPlaying(false);
     setFollow(true);
     if (metronomeOn) getSound();
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
@@ -522,7 +564,7 @@ export function Player({
     setCountdown(undefined);
   }
 
-  function startCount(from: number, mode: 'audio' | 'autoscroll' = 'audio') {
+  function startCount(from: number, mode: 'audio' | 'silent' = 'audio') {
     const context = getSound();
     const countTempo = chart ? tempoAt(chart, measureAt(chart.times, from + 0.008)) : 120;
     const interval = 60000 / (countTempo * rate * trackTempo);
@@ -547,7 +589,7 @@ export function Player({
       if (beats) setCountdown(beats);
       else {
         stopCount();
-        if (mode === 'autoscroll') setAutoScrolling(true);
+        if (mode === 'silent') setSilentPlaying(true);
         else play();
       }
     }, interval);
@@ -566,10 +608,32 @@ export function Player({
     return from;
   }
 
+  function startSilentPlayback() {
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setPlaying(false);
+    setFollow(true);
+    let from = scoreTime;
+    if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
+      from = loop.a;
+      seek(toTrack(from));
+    }
+    if (countIn) {
+      const startAt = prepareCountInStart(from);
+      startCount(startAt, 'silent');
+    } else {
+      setSilentPlaying(true);
+    }
+  }
+
   function togglePlay() {
     if (countdown !== undefined) { stopCount(); return; }
-    if (autoScrolling) {
-      setAutoScrolling(false);
+    if (silentPlaying) {
+      setSilentPlaying(false);
+      return;
+    }
+    if (!musicOn) {
+      startSilentPlayback();
       return;
     }
     if (audio.current?.paused) {
@@ -591,26 +655,27 @@ export function Player({
     }
   }
 
-  function toggleAutoScroll() {
-    if (countdown !== undefined) { stopCount(); return; }
-    if (autoScrolling) {
-      setAutoScrolling(false);
-      return;
-    }
-    audio.current?.pause();
-    mixAudio.current?.pause();
-    setPlaying(false);
-    setFollow(true);
-    let from = scoreTime;
-    if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
-      from = loop.a;
-      seek(toTrack(from));
-    }
-    if (countIn) {
-      const startAt = prepareCountInStart(from);
-      startCount(startAt, 'autoscroll');
-    } else {
-      setAutoScrolling(true);
+  function toggleMusicOn() {
+    const nextMusic = !musicOn;
+    stopCount();
+    setMusicOn(nextMusic);
+    saveSettingAccount('music-on', nextMusic);
+
+    if (!nextMusic) {
+      // Switching music OFF also switches off count-in and metronome unless turned back on afterwards
+      setCountIn(false);
+      setMetronomeOn(false);
+      saveSettingAccount('count-in', false);
+      saveSetting('metronome', false);
+      if (playing) {
+        audio.current?.pause();
+        mixAudio.current?.pause();
+        setPlaying(false);
+        setSilentPlaying(true);
+      }
+    } else if (silentPlaying) {
+      setSilentPlaying(false);
+      play();
     }
   }
 
@@ -632,9 +697,9 @@ export function Player({
     }
   }, [metronomeOn, chart]);
 
-  // Tempo-accurate Auto-Scroll without playing track
+  // Tempo-accurate silent Auto-Scroll when Music is turned off
   useEffect(() => {
-    if (!autoScrolling) return;
+    if (!silentPlaying) return;
     setFollow(true);
     let currentScore = lastPosition.current;
     const totalScoreEnd = chart?.times.at(-1) ?? (duration > 0 ? toScore(duration) : 180);
@@ -655,7 +720,7 @@ export function Player({
         const endTrack = toTrack(currentScore);
         setTime(endTrack);
         lastPosition.current = currentScore;
-        setAutoScrolling(false);
+        setSilentPlaying(false);
         return;
       }
       const nextTrack = toTrack(currentScore);
@@ -670,11 +735,11 @@ export function Player({
 
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [autoScrolling, chart, duration, rate, toScore, toTrack, fireBeatMetronome]);
+  }, [silentPlaying, chart, duration, rate, toScore, toTrack, fireBeatMetronome]);
 
-  // Independent Metronome when paused (waits for chart tempo to resolve when switching songs!)
+  // Independent Metronome when paused (waits for chart tempo to resolve when switching songs)
   useEffect(() => {
-    if (!metronomeOn || playing || autoScrolling || countdown !== undefined || chartStatus === 'loading') return;
+    if (!metronomeOn || playing || silentPlaying || countdown !== undefined || chartStatus === 'loading') return;
     const context = getSound();
     let beatIdx = 0;
     if (context) playMetronomeClick(context, true);
@@ -686,7 +751,7 @@ export function Player({
       if (ctx) playMetronomeClick(ctx, beatIdx === 0);
     }, intervalMs);
     return () => window.clearInterval(timerId);
-  }, [metronomeOn, playing, autoScrolling, countdown, chartStatus, currentBpm, currentBeatsPerBar, rate, trackTempo]);
+  }, [metronomeOn, playing, silentPlaying, countdown, chartStatus, currentBpm, currentBeatsPerBar, rate, trackTempo]);
 
   // Audio playback RAF loop (blend sync, loop wrapping, and metronome click)
   useEffect(() => {
@@ -938,7 +1003,7 @@ export function Player({
       measure,
       scoreTime: lastPosition.current,
       playing,
-      autoScrolling,
+      autoScrolling: silentPlaying,
       rate,
       loop,
       leaderName: memberInfo.name,
@@ -947,7 +1012,7 @@ export function Player({
       ...overrides,
     };
     void realtimeChannel.current.send({ type: 'broadcast', event: 'md-sync', payload: packet });
-  }, [broadcasting, memberInfo, song.id, song.title, measure, playing, autoScrolling, rate, loop]);
+  }, [broadcasting, memberInfo, song.id, song.title, measure, playing, silentPlaying, rate, loop]);
 
   const sendProblemReport = useCallback(() => {
     if (!realtimeChannel.current || !memberInfo?.id) return;
@@ -1057,12 +1122,12 @@ export function Player({
             if (Math.abs(lastPosition.current - targetScore) > 0.32) {
               seek(toTrack(targetScore));
             }
-            if (payload.autoScrolling && !autoScrolling) {
+            if (payload.autoScrolling && !silentPlaying) {
               audio.current?.pause();
               mixAudio.current?.pause();
-              setAutoScrolling(true);
-            } else if (!payload.autoScrolling && autoScrolling) {
-              setAutoScrolling(false);
+              setSilentPlaying(true);
+            } else if (!payload.autoScrolling && silentPlaying) {
+              setSilentPlaying(false);
             }
             if (payload.playing && audio.current?.paused) {
               play();
@@ -1114,7 +1179,7 @@ export function Player({
     if (broadcasting) {
       broadcastPacket();
     }
-  }, [broadcasting, song.id, measure, playing, autoScrolling, rate, loop, memberInfo, broadcastPacket]);
+  }, [broadcasting, song.id, measure, playing, silentPlaying, rate, loop, memberInfo, broadcastPacket]);
 
   // Periodic heartbeat while MD is broadcasting playback / autoscroll
   useEffect(() => {
@@ -1367,6 +1432,7 @@ export function Player({
                   {directorOpen && (
                     <DirectorPanel
                       songTitle={song.title}
+                      allSongs={allSongs}
                       measure={measure}
                       chartTempo={currentBpm}
                       leaderRole={memberInfo?.roleTitle || 'Music Director'}
@@ -1391,6 +1457,11 @@ export function Player({
                       heatmapMemberCount={problemData.memberCount}
                       isRecommended={isRecommended}
                       onToggleRecommended={() => void handleToggleRecommended()}
+                      canViewUsageStats={Boolean(memberInfo?.canViewUsageStats)}
+                      usageToken={memberInfo?.token}
+                      usageMemberId={memberInfo?.id}
+                      usageMemberName={memberInfo?.name}
+                      personalUsageRaw={readSettingAccount('score-part:usage-v1', null)}
                       mdMarks={mdData.marks}
                       songNote={mdData.songNote}
                       recaps={mdData.recaps}
@@ -1465,7 +1536,7 @@ export function Player({
         preload="metadata"
         onLoadedMetadata={loaded}
         onTimeUpdate={tick}
-        onPlay={() => { setPlaying(true); setAutoScrolling(false); }}
+        onPlay={() => { setPlaying(true); setSilentPlaying(false); }}
         onPause={() => { setPlaying(false); mixAudio.current?.pause(); }}
         onWaiting={() => { setLoading(true); mixAudio.current?.pause(); }}
         onCanPlay={() => setLoading(false)}
@@ -1519,6 +1590,7 @@ export function Player({
             onRemoveMdMark={handleRemoveMdMark}
             onNudgeMeasureTime={handleNudgeMeasureTime}
             loopMeasure={m => loopMeasureSpan(m, m)}
+            onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
           />
@@ -1549,6 +1621,7 @@ export function Player({
             onNudgeMeasureTime={handleNudgeMeasureTime}
             onSpotsChange={setLocalSpots}
             loopMeasure={m => loopMeasureSpan(m, m)}
+            onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
             currentTime={scoreTime}
@@ -1608,13 +1681,13 @@ export function Player({
         <div className="vu-transport-controls">
           <div className="vu-transport-left">
             {fullscreen && <span className="vu-fs-title">{song.title}{section ? ` · ${section}` : ''}</span>}
-            {!fullscreen && autoScrolling && (
-              <span className="vu-status-chip">Auto-scroll · {displayedBpm} BPM</span>
+            {!fullscreen && !musicOn && (
+              <span className="vu-status-chip"><VolumeX size={12} /> Silent · {displayedBpm} BPM</span>
             )}
-            {!fullscreen && !autoScrolling && metronomeOn && (
+            {!fullscreen && musicOn && metronomeOn && (
               <span className="vu-status-chip"><Volume2 size={12} /> {displayedBpm} BPM</span>
             )}
-            {!fullscreen && !autoScrolling && !metronomeOn && volumeBoost > 100 && (
+            {!fullscreen && musicOn && !metronomeOn && volumeBoost > 100 && (
               <span className="vu-status-chip"><Volume2 size={12} /> {volumeBoost}%</span>
             )}
           </div>
@@ -1634,13 +1707,12 @@ export function Player({
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
-            <button type="button" className="vu-autoscroll-btn"
-              aria-label={autoScrolling ? 'Stop auto-scroll' : 'Auto-scroll'}
-              title="Auto-scroll score in tempo without audio"
-              aria-pressed={autoScrolling}
-              onClick={toggleAutoScroll}>
-              <ScrollText size={15} />
-              <span>Auto-scroll</span>
+            <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
+              aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
+              title={musicOn ? 'Music on — click to switch to silent auto-scroll' : 'Music off (auto-scroll only) — click to turn music on'}
+              aria-pressed={musicOn}
+              onClick={toggleMusicOn}>
+              {musicOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
 
             <button type="button" aria-label="Practice settings" title="Speed, volume, looping, count in, metronome & bookmarks"
@@ -1662,15 +1734,15 @@ export function Player({
                 <div className="vu-setting-block">
                   <div className="vu-setting-row-head">
                     <span>Volume boost</span>
-                    <strong>{volumeBoost}%{volumeBoost > 100 ? ' · limited' : ''}</strong>
+                    <strong>{volumeBoost}%</strong>
                   </div>
                   <div className="vu-volume-boost-row">
                     <input
                       type="range"
                       aria-label="Volume boost percentage"
                       min={0}
-                      max={500}
-                      step={5}
+                      max={1000}
+                      step={10}
                       value={volumeBoost}
                       onChange={event => {
                         const val = Number(event.target.value);
@@ -1680,7 +1752,7 @@ export function Player({
                     />
                   </div>
                   <div className="vu-speed-pills">
-                    {[100, 200, 350, 500].map(preset => (
+                    {[100, 200, 350, 500, 800].map(preset => (
                       <button
                         key={preset}
                         type="button"
@@ -1709,6 +1781,9 @@ export function Player({
                 </div>
 
                 <div className="vu-setting-toggles">
+                  <button type="button" aria-pressed={musicOn} onClick={toggleMusicOn}>
+                    {musicOn ? 'Music on' : 'Music off'}
+                  </button>
                   <button type="button" aria-pressed={countIn} onClick={() => {
                     const next = !countIn;
                     setCountIn(next);
@@ -1721,10 +1796,6 @@ export function Player({
                     setMetronomeOn(next);
                     saveSetting('metronome', next);
                   }}>Metronome ({displayedBpm} BPM)</button>
-                  <button type="button" aria-pressed={autoScrolling} onClick={() => {
-                    setSettingsOpen(false);
-                    toggleAutoScroll();
-                  }}>Auto-scroll</button>
                 </div>
 
                 {mdData.marks.length > 0 && !isDirectorCapable && (

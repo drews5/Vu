@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 import {
-  Activity, CalendarCheck2, Check, FileText, Flame, Radio,
+  Activity, BarChart3, CalendarCheck2, Check, FileText, Flame, Radio,
   Repeat2, Send, Star, Trash2, Users, X,
 } from 'lucide-react';
 import type { ProblemMeasureStat } from '../memberHub/api';
+import { UsageStatsCard } from '../memberHub/UsageStatsCard';
+import type { Song } from './catalog';
 import {
   MD_MARK_OPTIONS, QUICK_CALLOUTS,
   type DynamicKind, type MdRecapEntry, type MeasureDynamicMark,
@@ -11,6 +13,7 @@ import {
 
 export function DirectorPanel({
   songTitle,
+  allSongs = [],
   measure,
   chartTempo,
   leaderRole,
@@ -23,6 +26,11 @@ export function DirectorPanel({
   heatmapMemberCount,
   isRecommended,
   onToggleRecommended,
+  canViewUsageStats = false,
+  usageToken,
+  usageMemberId,
+  usageMemberName,
+  personalUsageRaw,
   mdMarks,
   songNote,
   recaps,
@@ -40,6 +48,7 @@ export function DirectorPanel({
   onClose,
 }: {
   songTitle: string;
+  allSongs?: Song[];
   measure: number;
   chartTempo: number;
   leaderRole: string;
@@ -52,6 +61,11 @@ export function DirectorPanel({
   heatmapMemberCount: number;
   isRecommended?: boolean;
   onToggleRecommended?: () => void;
+  canViewUsageStats?: boolean;
+  usageToken?: string;
+  usageMemberId?: string;
+  usageMemberName?: string;
+  personalUsageRaw?: unknown;
   mdMarks: MeasureDynamicMark[];
   songNote: string;
   recaps: MdRecapEntry[];
@@ -68,7 +82,7 @@ export function DirectorPanel({
   onApplyTapSpeed: (ratio: number) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'live' | 'heatmap' | 'notes'>('live');
+  const [tab, setTab] = useState<'live' | 'heatmap' | 'notes' | 'usage'>('live');
   const [calloutText, setCalloutText] = useState('');
   const [stampOnCallout, setStampOnCallout] = useState(true);
   const [noteDraft, setNoteDraft] = useState(songNote);
@@ -146,14 +160,14 @@ export function DirectorPanel({
             onClick={onToggleRecommended}
           >
             <Star size={13} fill={isRecommended ? 'currentColor' : 'none'} />
-            <span>{isRecommended ? 'Hub MD pick' : 'Set as Hub pick'}</span>
+            <span>{isRecommended ? 'Member Hub pick' : 'Set as Member Hub pick'}</span>
           </button>
         )}
       </div>
 
       <div className="vu-mix-segmented vu-director-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}>
-          <Radio size={13} /> Cues &amp; Tempo
+          <Radio size={13} /> Cues
         </button>
         <button type="button" role="tab" aria-selected={tab === 'heatmap'} onClick={() => setTab('heatmap')}>
           <Flame size={13} /> Hotspots{problemMeasures.length ? ` (${problemMeasures.length})` : ''}
@@ -161,6 +175,11 @@ export function DirectorPanel({
         <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')}>
           <FileText size={13} /> Notes
         </button>
+        {canViewUsageStats && usageToken && (
+          <button type="button" role="tab" aria-selected={tab === 'usage'} onClick={() => setTab('usage')}>
+            <BarChart3 size={13} /> Stats
+          </button>
+        )}
       </div>
 
       {tab === 'live' ? (
@@ -276,6 +295,15 @@ export function DirectorPanel({
             <p className="vu-director-empty">No flags or spots marked on this song yet.</p>
           )}
         </div>
+      ) : tab === 'usage' && canViewUsageStats && usageToken ? (
+        <UsageStatsCard
+          compact
+          token={usageToken}
+          songs={allSongs}
+          memberId={usageMemberId || ''}
+          memberName={usageMemberName || 'Director'}
+          personalUsageRaw={personalUsageRaw}
+        />
       ) : (
         <div className="vu-director-section">
           <div className="vu-director-subbox">
