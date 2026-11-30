@@ -1,4 +1,5 @@
 {
+  "buildCommand": "npm run typecheck && npm install --no-save --package-lock=false linkedom@0.18.12 && node scripts/verify-musescore-upload.cjs && npm run build",
   "headers": [
     {
       "source": "/(.*)",
