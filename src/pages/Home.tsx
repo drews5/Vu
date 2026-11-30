@@ -1,9 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import fullLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
-import heroBackground from '../assets/hero-1600.webp';
-import heroBackgroundLarge from '../assets/hero-2400.webp';
+import heroBackground from '../assets/hero-desktop.webp';
 import heroBackgroundMobile from '../assets/hero-mobile.webp';
-import groupPhoto from '../assets/group-photo.webp';
+import weAreVocalUPhoto from '../assets/we-are-vocal-u.webp';
 
 import { Link } from 'react-router-dom';
 import { Instagram, Calendar, MapPin, ChevronDown, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
@@ -104,7 +103,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
         <img
           src={event.image}
           alt={event.title}
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+          className={`w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04] ${getEventImageFit(event.slug) !== 'contain' ? 'vu-photo' : ''}`}
           style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }}
           loading="lazy"
         />
@@ -437,14 +436,12 @@ export function Home() {
             <source media="(max-width: 767px)" srcSet={heroBackgroundMobile} />
             <img
               src={heroBackground}
-              srcSet={`${heroBackground} 1600w, ${heroBackgroundLarge} 2400w`}
-              sizes="100vw"
-              alt="All 16 members of Vocal U A Cappella posing together for the 2026–27 season"
-              className="h-full w-full object-cover"
+              alt="All 16 members of Vocal U A Cappella standing together for the 2026–27 season"
+              className="vu-photo h-full w-full object-cover"
               style={{
                 objectPosition: isMobile
                   ? (isHeroContained ? 'center 38%' : '52% 45%')
-                  : (isHeroContained ? 'center 56%' : 'center 70%'),
+                  : (isHeroContained ? '48% 53%' : '48% 52%'),
               }}
               decoding="async"
               {...({ fetchpriority: 'high' } as Record<string, string>)}
@@ -622,9 +619,9 @@ export function Home() {
           style={{ borderRadius: '16px' }}
         >
           <img
-            src={groupPhoto}
-            alt="All 16 current members of Vocal U posing together for the 2026–27 season"
-            className="w-full aspect-[1400/880] object-cover object-center"
+            src={weAreVocalUPhoto}
+            alt="All 16 members of Vocal U cheering and throwing autumn leaves together outdoors"
+            className="vu-photo w-full aspect-[3/2] object-cover object-center"
             loading="lazy"
           />
         </div>

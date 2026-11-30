@@ -334,14 +334,8 @@ body {
     box-shadow: none;
 }
 
-.vu-image-frame img {
-    transition: transform .3s ease-out;
-}
-
-@media (hover: hover) {
-    .vu-image-frame:hover img {
-        transform: scale(1.025);
-    }
+.vu-photo {
+    filter: contrast(1.07) saturate(1.13) brightness(1.015);
 }
 
 .vu-events-stage {

@@ -122,7 +122,7 @@ export function Members() {
             src={heroGroupPhoto}
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover object-center opacity-25"
+            className="vu-photo absolute inset-0 h-full w-full object-cover object-center opacity-25"
           />
           <div className="relative z-[3] px-4">
             <h1
@@ -174,7 +174,7 @@ export function Members() {
                         <img
                           src={portrait}
                           alt={`${name} portrait`}
-                          className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                          className="vu-photo h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
                           loading="lazy"
                         />
                       ) : (
@@ -276,7 +276,7 @@ export function Members() {
                 <img
                   src={photo.src}
                   alt={photo.alt}
-                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                  className="vu-photo h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   style={{ objectPosition: photo.objectPosition || 'center center' }}
                   loading="lazy"
                 />

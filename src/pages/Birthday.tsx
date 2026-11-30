@@ -93,7 +93,7 @@ export function Birthday() {
         </div>
         <figure className="birthday-photo">
           <BirthdayConfetti />
-          <img src={groupPhoto} alt="Vocal U smiling and walking together for the 2026–27 season" width={1400} height={933} fetchPriority="high" />
+          <img className="vu-photo" src={groupPhoto} alt="Vocal U smiling and walking together for the 2026–27 season" width={1400} height={933} fetchPriority="high" />
         </figure>
       </motion.section>
 

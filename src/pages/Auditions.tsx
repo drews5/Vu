@@ -45,7 +45,7 @@ export function Auditions() {
             src={newbiesPhoto}
             alt=""
             aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover opacity-20"
+            className="vu-photo absolute inset-0 h-full w-full object-cover opacity-20"
             style={{ objectPosition: 'center 25%' }}
           />
           <h1
@@ -129,7 +129,7 @@ export function Auditions() {
             <img
               src={newbiesPhoto}
               alt="Vocal U's nine newest Fall 2026 members posing together on steps"
-              className="w-full aspect-[4/5] object-cover"
+              className="vu-photo w-full aspect-[4/5] object-cover"
               style={{ objectPosition: 'center 25%' }}
               loading="lazy"
             />

@@ -414,7 +414,7 @@ export function Media() {
                             <img
                                 src={photo.src}
                                 alt={photo.alt}
-                                className="h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                                className="vu-photo h-full w-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
                                 loading="lazy"
                             />
                             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#132539]/80 via-[#132539]/35 to-transparent p-3 text-white">

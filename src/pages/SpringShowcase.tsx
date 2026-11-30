@@ -298,7 +298,7 @@ export function SpringShowcase() {
             <img
               src={event.imageUrl}
               alt={event.title}
-              className="absolute inset-0 h-full w-full object-cover"
+              className="vu-photo absolute inset-0 h-full w-full object-cover"
               style={{ objectPosition: 'center 40%' }}
             />
             {/* Elegant gradient blending into content */}

@@ -80,7 +80,7 @@ export function About() {
                         src={aboutGroupPhoto}
                         alt=""
                         aria-hidden="true"
-                        className="absolute inset-0 h-full w-full object-cover object-center opacity-25"
+                        className="vu-photo absolute inset-0 h-full w-full object-cover object-center opacity-25"
                     />
                     <h1 className="relative z-[3] text-white font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 80px)', letterSpacing: '0.05em' }}>
                         About Us
@@ -128,7 +128,7 @@ export function About() {
                             <img
                                 src={aboutGroupPhoto}
                                 alt="All 16 members of Vocal U walking and laughing together on a bridge during their Fall 2026 photoshoot"
-                                className="w-full aspect-[3/2] object-cover object-center"
+                                className="vu-photo w-full aspect-[3/2] object-cover object-center"
                                 loading="lazy"
                             />
                         </div>

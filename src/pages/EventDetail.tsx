@@ -336,7 +336,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                 <div className="lg:col-span-2 space-y-8">
                                     {event.imageUrl && (
                                         <motion.div variants={childVariants} className={`relative rounded-2xl overflow-hidden border border-gray-100 bg-[#27316B] ${showcase ? 'aspect-[4/5]' : 'aspect-video'}`}>
-                                            <img src={event.imageUrl} alt={showcase ? `${event.title} poster with the Vocal U group photo` : event.title} className="w-full h-full object-cover" style={{ filter: showcase ? undefined : 'saturate(1.1) contrast(1.1)', objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} />
+                                            <img src={event.imageUrl} alt={showcase ? `${event.title} poster with the Vocal U group photo` : event.title} className={`w-full h-full object-cover ${showcase || getEventImageFit(event.slug) === 'contain' ? '' : 'vu-photo'}`} style={{ objectFit: getEventImageFit(event.slug), objectPosition: getEventImagePosition(event.slug) }} />
                                             {isUpcoming && !showcase && (
                                                 <div className="absolute top-6 left-6">
                                                     <span className="bg-[#8FA8C8] text-white px-6 py-2 rounded-full text-xs tracking-widest" style={fontYearbook}>Upcoming</span>

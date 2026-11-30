@@ -85,7 +85,7 @@ export function PhotoLightbox({
               <img
                 src={currentPhoto.src}
                 alt={currentPhoto.alt}
-                className="max-h-[70svh] w-full object-contain"
+                className="vu-photo max-h-[70svh] w-full object-contain"
               />
               {hasMultiple && (
                 <>

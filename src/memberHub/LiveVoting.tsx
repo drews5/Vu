@@ -60,6 +60,7 @@ function Submissions({ state, host, run, busy }: { state: LiveState; host: boole
   const songs = state.mine ?? [];
   const [edit, setEdit] = useState<LiveSong | 'new' | null>(null);
   const [confirm, setConfirm] = useState<'start' | 'finish' | null>(null);
+  const [withdrawing, setWithdrawing] = useState('');
   return <div className="vu-hub-officers">
     <section className="vu-hub-card">
       <h2>{session.title}</h2>
@@ -68,10 +69,17 @@ function Submissions({ state, host, run, busy }: { state: LiveState; host: boole
         {songs.map(song => <li key={song.id} className="vu-live-submission">
           <div><strong>{song.title}</strong><p className="vu-hub-note">{song.artist} · {timeLabel(song.clipOne)} and {timeLabel(song.clipTwo)}</p></div>
           <div className="vu-hub-actions">
-            <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setEdit(song)}>Edit</button>
-            <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => {
-              if (window.confirm(`Withdraw “${song.title}”?`)) void run('withdraw', { sessionId: session.id, id: song.id }).then(ok => { if (ok) setEdit(null); });
-            }}>Withdraw</button>
+            <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => { setEdit(song); setWithdrawing(''); }}>Edit</button>
+            {withdrawing === song.id ? <>
+              <button type="button" className="vu-hub-button" disabled={busy} onClick={() => {
+                void run('withdraw', { sessionId: session.id, id: song.id }).then(ok => {
+                  if (ok) { setEdit(null); setWithdrawing(''); }
+                });
+              }}>Confirm withdraw</button>
+              <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setWithdrawing('')}>Keep</button>
+            </> : (
+              <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setWithdrawing(song.id)}>Withdraw</button>
+            )}
           </div>
         </li>)}
       </ul>}
@@ -113,6 +121,7 @@ function Scores({ totals }: { totals: Totals }) {
 function RoundSelection({ session, songs, run, busy }: { session: LiveSession; songs: LiveSong[]; run: Run; busy: boolean }) {
   const [checked, setChecked] = useState(() => songs.filter(song => song.pile === 'maybe').map(song => song.id));
   const [adding, setAdding] = useState(false);
+  const [confirmFinish, setConfirmFinish] = useState(false);
   return <>
     <h2>Round {session.round} complete</h2>
     <h3>Pick songs for the next round</h3>
@@ -133,9 +142,13 @@ function RoundSelection({ session, songs, run, busy }: { session: LiveSession; s
       <button className="vu-hub-button" disabled={busy || !checked.length} onClick={() => void run('round', {
         sessionId: session.id, ids: songs.filter(song => checked.includes(song.id)).map(song => song.id),
       })}>Start round {session.round + 1}</button>
-      <button className="vu-hub-secondary" disabled={busy} onClick={() => {
-        if (window.confirm('Finish live voting for this session?')) void run('finish', { sessionId: session.id });
-      }}>Finish voting</button>
+      {confirmFinish ? <>
+        <span>Finish live voting for this session?</span>
+        <button className="vu-hub-button" disabled={busy} onClick={() => void run('finish', { sessionId: session.id }).then(ok => { if (ok) setConfirmFinish(false); })}>Confirm finish</button>
+        <button className="vu-hub-secondary" disabled={busy} onClick={() => setConfirmFinish(false)}>Cancel</button>
+      </> : (
+        <button className="vu-hub-secondary" disabled={busy} onClick={() => setConfirmFinish(true)}>Finish voting</button>
+      )}
     </div>
   </>;
 }
