@@ -38,6 +38,7 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "events:upsert": "node scripts/upsert-upcoming-events.js",
+    "convert:musescore": "node scripts/convert-musescore.mjs",
     "audit": "npm audit --omit=dev"
   }
 }

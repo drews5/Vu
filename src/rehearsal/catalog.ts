@@ -122,3 +122,7 @@ export async function publishSong(song: Song) {
   });
   return result.song;
 }
+
+export async function deleteSong(id: string) {
+  await request('/songs/' + id, { method: 'DELETE' });
+}

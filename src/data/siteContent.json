@@ -7,13 +7,13 @@
   "faqs": [
     {
       "question": "What is Vocal U?",
-      "answer": "Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in 2011. We come from all different majors and backgrounds, but we're all a part of VU because we love music and the arts.",
+      "answer": "Vocal U is an all-gender a cappella group at the University of Minnesota, established in 2011. Built on music rooted in friendship, we come from all different majors and backgrounds and share a love for music and performance.",
       "path": "/about",
       "linkText": "About Us"
     },
     {
       "question": "What do you sing?",
-      "answer": "Our repertoire includes Dive, Shut Up and Drive, Back to Black, and Ribs. Each semester, we carry over half of our existing songs and choose new ones by a vote.",
+      "answer": "Our current repertoire includes Body, Dive, Back to Black, Crazy, Ego Death, Hypotheticals, Situations, Shut Up and Teeth, Underneath the Tree, and All For Us. Each semester, we carry over half of our existing songs and choose new ones by a group vote.",
       "path": "/about",
       "linkText": "Our Repertoire"
     },

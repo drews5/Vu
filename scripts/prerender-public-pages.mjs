@@ -71,27 +71,27 @@ const pages = [
   {
     path: '/',
     title: 'Vocal U A Cappella | University of Minnesota A Cappella Group',
-    description: 'Vocal U is a gender-inclusive a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
+    description: 'Vocal U is an all-gender a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
     heading: 'Vocal U A Cappella',
-    content: `<h2>We Are Vocal U</h2><p>Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in 2011. We are a registered student organization dedicated to spreading our music across the Twin Cities and beyond, and having a great time while doing it.</p>
-      <p>We come from all different majors and backgrounds, but we're all a part of VU because we love music and the arts. More than an a cappella group, Vocal U is a family. We support and push each other to be the best performers we can be, which translates to the stage.</p>
+    content: `<h2>We Are Vocal U</h2><p>Vocal U is an all-gender a cappella group at the University of Minnesota, established in 2011. Built on music rooted in friendship, we are a registered student organization dedicated to spreading our music across the Twin Cities and beyond, and having a great time while doing it.</p>
+      <p>We come from all different majors and backgrounds, but we're all a part of VU because we love music and the arts. More than an a cappella group, Vocal U is a community of friends who support and push each other to be the best performers we can be, which translates to the stage.</p>
       ${faqHtml}<h2>Get in Touch</h2><p>Reach out about booking and audition information, collaborations, or general inquiries.</p><p>${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p>`,
   },
   {
     path: '/about',
     title: 'About Vocal U | Vocal U A Cappella',
-    description: 'Learn about Vocal U, the University of Minnesota gender-inclusive a cappella group, including our mission, repertoire, and Twin Cities performances.',
+    description: 'Learn about Vocal U, the University of Minnesota all-gender a cappella group, including our mission, repertoire, and Twin Cities performances.',
     heading: 'About Vocal U',
-    content: `<h2>Our Mission</h2><p>Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.</p>
+    content: `<h2>Our Mission</h2><p>Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community — music rooted in friendship.</p>
       <p>We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our members, seek to build the University community at U of M events, and spread our harmonies in the surrounding communities, especially the University District and greater Twin Cities area. Our mission is to share the universal language of music through the unique form of a cappella, reaching as many people as we can.</p>
       <blockquote>A cappella is a way to unify a huge world of culture with the human voice. By arranging, practicing and performing, we are able to pay unique homage to some of today's greatest hits and yesterday's greatest memories.</blockquote>
       <p>Winner of the 2026 Tony Diggs Excellence Award for Event Planning.</p>
-      <h2>Our Repertoire</h2><p>Dive, Shut Up and Drive, Back to Black, Black Horse and the Cherry Tree, Die With A Smile, Disturbia, Green Light / Ribs, Let's Groove, Oscar Winning Tears, Phineas &amp; Ferb Medley, Teeth, Wings, and All For Us.</p>`,
+      <h2>Our Repertoire</h2><p>All For Us, Back to Black, Body, Crazy, Dive, Ego Death, Hypotheticals, Shut Up and Teeth, Situations, and Underneath the Tree.</p>`,
   },
   {
     path: '/members',
     title: 'Vocal U Members | Vocal U A Cappella',
-    description: 'Meet the current singers of Vocal U, the University of Minnesota gender-inclusive a cappella group.',
+    description: 'Meet the current singers of Vocal U, the University of Minnesota all-gender a cappella group.',
     heading: 'Our members',
     content: memberGroups.map(({ part, members }) =>
       `<section><h2>${escapeHtml(part)}</h2><ul>${members.map((name) => {
@@ -115,7 +115,7 @@ const pages = [
   {
     path: '/media',
     title: 'Vocal U Media | Vocal U A Cappella',
-    description: 'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota gender-inclusive a cappella group.',
+    description: 'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota all-gender a cappella group.',
     heading: 'Vocal U media',
     content: `<p>Watch Vocal U performances and follow recent updates from the group.</p><p>${link('https://www.youtube.com/@vocal-u', 'Vocal U on YouTube')} · ${link('https://www.instagram.com/vocal_u', 'Vocal U on Instagram')}</p>`,
   },

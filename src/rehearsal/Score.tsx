@@ -494,6 +494,7 @@ type ScoreProps = {
   onLoopRange?: (start: number, end: number) => void;
   follow: boolean;
   changeFollow: (next: boolean) => void;
+  onScrollChange?: (scrolled: boolean) => void;
   currentTime: number;
   duration: number;
 };
@@ -507,7 +508,7 @@ export function Score({
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
   onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange,
-  follow, changeFollow, currentTime, duration,
+  follow, changeFollow, onScrollChange, currentTime, duration,
 }: ScoreProps) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
   const scoreRootRef = useRef<HTMLElement>(null);
@@ -842,7 +843,9 @@ export function Score({
   });
 
   function onScroll() {
-    if (!viewport || follow) return;
+    if (!viewport) return;
+    onScrollChange?.(viewport.scrollTop > 12);
+    if (follow) return;
     const top = viewport.getBoundingClientRect().top + Math.min(140, viewport.clientHeight * 0.3);
     let closest = 1;
     for (const [number, element] of nodes.current) {

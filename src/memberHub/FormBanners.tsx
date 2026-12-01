@@ -6,16 +6,43 @@ import { merchIsOpen } from '../utils/merchSubmission';
 import { httpsLink, linkPreview, readFormBanners, type FormBanner } from './api';
 import { liveSource } from './liveApi';
 import { LiveVoting } from './LiveVoting';
+import { readMemberId } from './session';
+
+function doneFormsKey() {
+  const memberId = readMemberId();
+  return memberId ? `vu-forms-done:${memberId}` : 'vu-forms-done';
+}
+
+function readDoneForms(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(doneFormsKey()) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function setFormDoneState(formId: string, done: boolean) {
+  const next = readDoneForms();
+  if (done) next.add(formId);
+  else next.delete(formId);
+  try {
+    localStorage.setItem(doneFormsKey(), JSON.stringify([...next]));
+  } catch { /* Ignore storage errors. */ }
+  window.dispatchEvent(new Event('vu:forms-changed'));
+}
 
 export function OpenForms({ token, hidden = false }: { token: string; hidden?: boolean }) {
   const [forms, setForms] = useState<FormBanner[]>([]);
   const [songsOpen, setSongsOpen] = useState(false);
   const [merchOpen, setMerchOpen] = useState(merchIsOpen);
+  const [doneIds, setDoneIds] = useState<Set<string>>(readDoneForms);
 
   useEffect(() => {
     let active = true;
     function refresh() {
       setMerchOpen(merchIsOpen());
+      setDoneIds(readDoneForms());
       if (!token) return;
       void liveSource(token).read().then(data => {
         if (active) setSongsOpen(data.session?.phase === 'submissions' || data.session?.phase === 'live');
@@ -35,14 +62,39 @@ export function OpenForms({ token, hidden = false }: { token: string; hidden?: b
     };
   }, [token]);
 
-  if (hidden || (!merchOpen && !songsOpen && !forms.length)) return null;
+  const visibleSongs = songsOpen && !doneIds.has('__songs__');
+  const visibleMerch = merchOpen && !doneIds.has('__merch__');
+  const visibleForms = forms.filter(form => !doneIds.has(form.id));
+
+  if (hidden || (!visibleMerch && !visibleSongs && !visibleForms.length)) return null;
   return (
     <section className="vu-open-forms" aria-label="Open forms">
-      {songsOpen && <Link to="/s?view=forms">Song selection is open <strong>Open forms</strong></Link>}
-      {merchOpen && <Link to="/merch">Merch interest form is open <strong>Open form</strong></Link>}
-      {forms.map(form => {
+      {visibleSongs && (
+        <div className="vu-open-form-row">
+          <Link to="/s?view=forms">Song selection is open <strong>Open forms</strong></Link>
+          <button type="button" className="vu-open-form-done" title="Mark as done" onClick={() => setFormDoneState('__songs__', true)}>
+            <Check size={14} aria-hidden="true" /> Done
+          </button>
+        </div>
+      )}
+      {visibleMerch && (
+        <div className="vu-open-form-row">
+          <Link to="/merch">Merch interest form is open <strong>Open form</strong></Link>
+          <button type="button" className="vu-open-form-done" title="Mark as done" onClick={() => setFormDoneState('__merch__', true)}>
+            <Check size={14} aria-hidden="true" /> Done
+          </button>
+        </div>
+      )}
+      {visibleForms.map(form => {
         const url = httpsLink(form.url);
-        return url && <a key={form.id} href={url} target="_blank" rel="noreferrer">{form.label} <strong>Open form</strong></a>;
+        return url && (
+          <div key={form.id} className="vu-open-form-row">
+            <a href={url} target="_blank" rel="noreferrer">{form.label} <strong>Open form</strong></a>
+            <button type="button" className="vu-open-form-done" title="Mark as done" onClick={() => setFormDoneState(form.id, true)}>
+              <Check size={14} aria-hidden="true" /> Done
+            </button>
+          </div>
+        );
       })}
     </section>
   );
@@ -111,6 +163,13 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
   const [copiedId, setCopiedId] = useState('');
   const [livePhase, setLivePhase] = useState<string | null>(null);
   const [merchOpen] = useState(merchIsOpen);
+  const [doneIds, setDoneIds] = useState<Set<string>>(readDoneForms);
+
+  useEffect(() => {
+    const syncDone = () => setDoneIds(readDoneForms());
+    window.addEventListener('vu:forms-changed', syncDone);
+    return () => window.removeEventListener('vu:forms-changed', syncDone);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -185,10 +244,13 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
     } catch { /* User cancelled share sheet. */ }
   }
 
-  const openForms = forms.filter(form => form.open);
+  const openForms = forms.filter(form => form.open && !doneIds.has(form.id));
+  const completedForms = forms.filter(form => form.open && doneIds.has(form.id));
+  const showMerch = merchOpen && !doneIds.has('__merch__');
+  const merchCompleted = merchOpen && doneIds.has('__merch__');
   const closedForms = forms.filter(form => !form.open);
   const songSessionActive = livePhase === 'submissions' || livePhase === 'live';
-  const hasAnyOpen = openForms.length > 0 || merchOpen || songSessionActive;
+  const hasAnyOpen = openForms.length > 0 || showMerch || songSessionActive;
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
@@ -216,7 +278,7 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
 
         {loading ? (
           <p className="vu-hub-note" role="status">Loading forms…</p>
-        ) : (openForms.length > 0 || merchOpen) ? (
+        ) : (openForms.length > 0 || showMerch) ? (
           <ul className="vu-hub-form-list">
             {openForms.map(form => {
               const url = httpsLink(form.url);
@@ -232,36 +294,45 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
                       <span className="vu-hub-form-go">Open <ArrowUpRight size={15} aria-hidden="true" /></span>
                     </a>
                   </div>
-                  {officer && (
-                    <div className="vu-hub-form-tools">
-                      <button
-                        type="button"
-                        className="vu-hub-secondary"
-                        onClick={() => void copyShare(`msg-${form.id}`, `Hey everyone! Fill out ${form.label} here: ${url}`)}
-                      >
-                        {copiedId === `msg-${form.id}` ? <><Check size={14} aria-hidden="true" /> Copied message</> : <><Copy size={14} aria-hidden="true" /> Copy message</>}
-                      </button>
-                      <button
-                        type="button"
-                        className="vu-hub-secondary"
-                        onClick={() => void copyShare(`url-${form.id}`, url)}
-                      >
-                        {copiedId === `url-${form.id}` ? <><Check size={14} aria-hidden="true" /> Copied link</> : <><Copy size={14} aria-hidden="true" /> Copy link</>}
-                      </button>
-                      {canNativeShare && (
-                        <button type="button" className="vu-hub-secondary" onClick={() => void shareForm(form)}>
-                          <Share2 size={14} aria-hidden="true" /> Share
+                  <div className="vu-hub-form-tools">
+                    <button
+                      type="button"
+                      className="vu-hub-secondary"
+                      onClick={() => setFormDoneState(form.id, true)}
+                    >
+                      <Check size={14} aria-hidden="true" /> Mark done
+                    </button>
+                    {officer && (
+                      <>
+                        <button
+                          type="button"
+                          className="vu-hub-secondary"
+                          onClick={() => void copyShare(`msg-${form.id}`, `Hey everyone! Fill out ${form.label} here: ${url}`)}
+                        >
+                          {copiedId === `msg-${form.id}` ? <><Check size={14} aria-hidden="true" /> Copied message</> : <><Copy size={14} aria-hidden="true" /> Copy message</>}
                         </button>
-                      )}
-                      <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setEditing(form)}>Edit</button>
-                      <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => void save({ ...form, open: false })}>Close</button>
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          className="vu-hub-secondary"
+                          onClick={() => void copyShare(`url-${form.id}`, url)}
+                        >
+                          {copiedId === `url-${form.id}` ? <><Check size={14} aria-hidden="true" /> Copied link</> : <><Copy size={14} aria-hidden="true" /> Copy link</>}
+                        </button>
+                        {canNativeShare && (
+                          <button type="button" className="vu-hub-secondary" onClick={() => void shareForm(form)}>
+                            <Share2 size={14} aria-hidden="true" /> Share
+                          </button>
+                        )}
+                        <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setEditing(form)}>Edit</button>
+                        <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => void save({ ...form, open: false })}>Close</button>
+                      </>
+                    )}
+                  </div>
                 </li>
               );
             })}
 
-            {merchOpen && (
+            {showMerch && (
               <li className="vu-hub-form-item">
                 <div className="vu-hub-form-main">
                   <Link className="vu-hub-form-open-link" to="/merch">
@@ -272,15 +343,56 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
                     <span className="vu-hub-form-go">Open <ArrowUpRight size={15} aria-hidden="true" /></span>
                   </Link>
                 </div>
+                <div className="vu-hub-form-tools">
+                  <button
+                    type="button"
+                    className="vu-hub-secondary"
+                    onClick={() => setFormDoneState('__merch__', true)}
+                  >
+                    <Check size={14} aria-hidden="true" /> Mark done
+                  </button>
+                </div>
               </li>
             )}
           </ul>
         ) : hasAnyOpen ? (
           <p className="vu-hub-note">Song selection is open below.</p>
         ) : (
-          <p className="vu-hub-note">No forms are open right now.</p>
+          <p className="vu-hub-note">No forms to complete right now.</p>
         )}
       </section>
+
+      {(completedForms.length > 0 || merchCompleted) && (
+        <section className="vu-hub-card">
+          <div className="vu-hub-section-heading">
+            <h2>Completed</h2>
+          </div>
+          <ul className="vu-hub-list">
+            {completedForms.map(form => (
+              <li key={form.id} className="vu-hub-review-row">
+                <span>
+                  <strong>{form.label}</strong>
+                  <small>{linkPreview(form.url)}</small>
+                </span>
+                <div className="vu-hub-actions">
+                  <button type="button" className="vu-hub-secondary" onClick={() => setFormDoneState(form.id, false)}>Undo</button>
+                </div>
+              </li>
+            ))}
+            {merchCompleted && (
+              <li className="vu-hub-review-row">
+                <span>
+                  <strong>Merch interest form</strong>
+                  <small>vocalu.org/merch</small>
+                </span>
+                <div className="vu-hub-actions">
+                  <button type="button" className="vu-hub-secondary" onClick={() => setFormDoneState('__merch__', false)}>Undo</button>
+                </div>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
 
       {officer && closedForms.length > 0 && (
         <section className="vu-hub-card">

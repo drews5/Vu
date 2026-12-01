@@ -10,29 +10,61 @@ export function midiLabel(midi: number) {
   return pitchNames[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
 }
 
-export function startSustainedPitch(midi: number, context: AudioContext) {
-  const now = context.currentTime;
+/**
+ * Synthesizes an acoustic-piano-like voice using harmonic partials,
+ * a warm low-pass hammer transient, and natural string decay.
+ */
+function triggerPianoVoice(
+  midi: number,
+  context: AudioContext,
+  startTime: number,
+  duration: number,
+  peakGain = 0.22,
+  sustained = false,
+): () => void {
   const frequency = midiToFrequency(midi);
   const master = context.createGain();
-  const fundamental = context.createOscillator();
-  const harmonic = context.createOscillator();
-  const harmonicGain = context.createGain();
+  const filter = context.createBiquadFilter();
 
-  fundamental.type = 'sine';
-  fundamental.frequency.setValueAtTime(frequency, now);
-  harmonic.type = 'triangle';
-  harmonic.frequency.setValueAtTime(frequency * 2, now);
-  harmonicGain.gain.setValueAtTime(0.18, now);
+  filter.type = 'lowpass';
+  filter.Q.setValueAtTime(0.8, startTime);
+  const brightCutoff = Math.min(12000, Math.max(1400, frequency * 7));
+  const warmCutoff = Math.min(4500, Math.max(550, frequency * 2.4));
+  filter.frequency.setValueAtTime(brightCutoff, startTime);
+  filter.frequency.exponentialRampToValueAtTime(warmCutoff, startTime + 0.16);
 
-  master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(0.16, now + 0.035);
+  const partials: [ratio: number, amp: number, type: OscillatorType][] = [
+    [1, 1.0, 'triangle'],
+    [2, 0.42, 'sine'],
+    [3, 0.18, 'sine'],
+    [4, 0.08, 'sine'],
+  ];
 
-  fundamental.connect(master);
-  harmonic.connect(harmonicGain).connect(master);
+  const oscs: OscillatorNode[] = [];
+  for (const [ratio, amp, type] of partials) {
+    const osc = context.createOscillator();
+    const g = context.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(frequency * ratio, startTime);
+    g.gain.setValueAtTime(amp, startTime);
+    osc.connect(g).connect(filter);
+    osc.start(startTime);
+    if (!sustained) osc.stop(startTime + duration + 0.05);
+    oscs.push(osc);
+  }
+
+  master.gain.setValueAtTime(0.0001, startTime);
+  master.gain.linearRampToValueAtTime(peakGain, startTime + 0.008);
+  if (sustained) {
+    master.gain.exponentialRampToValueAtTime(peakGain * 0.55, startTime + 0.45);
+  } else {
+    const decayEnd = Math.max(startTime + 0.08, startTime + duration);
+    master.gain.exponentialRampToValueAtTime(Math.max(0.0001, peakGain * 0.25), startTime + Math.min(0.35, duration * 0.55));
+    master.gain.exponentialRampToValueAtTime(0.0001, decayEnd);
+  }
+
+  filter.connect(master);
   master.connect(context.destination);
-
-  fundamental.start(now);
-  harmonic.start(now);
 
   let stopped = false;
   return () => {
@@ -42,41 +74,18 @@ export function startSustainedPitch(midi: number, context: AudioContext) {
     try {
       master.gain.cancelScheduledValues(end);
       master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), end);
-      master.gain.exponentialRampToValueAtTime(0.0001, end + 0.07);
-      fundamental.stop(end + 0.08);
-      harmonic.stop(end + 0.08);
+      master.gain.exponentialRampToValueAtTime(0.0001, end + 0.12);
+      for (const osc of oscs) osc.stop(end + 0.14);
     } catch { /* Oscillator already stopped. */ }
   };
 }
 
-export function playPitch(midi: number, context: AudioContext, duration = 0.95) {
-  const now = context.currentTime;
-  const frequency = midiToFrequency(midi);
-  const master = context.createGain();
-  const fundamental = context.createOscillator();
-  const harmonic = context.createOscillator();
-  const harmonicGain = context.createGain();
+export function startSustainedPitch(midi: number, context: AudioContext) {
+  return triggerPianoVoice(midi, context, context.currentTime, 6, 0.22, true);
+}
 
-  fundamental.type = 'sine';
-  fundamental.frequency.setValueAtTime(frequency, now);
-  harmonic.type = 'triangle';
-  harmonic.frequency.setValueAtTime(frequency * 2, now);
-  harmonicGain.gain.setValueAtTime(0.18, now);
-
-  const holdUntil = Math.max(now + 0.1, now + duration - 0.25);
-  master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(0.16, now + 0.03);
-  master.gain.setValueAtTime(0.16, holdUntil);
-  master.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-
-  fundamental.connect(master);
-  harmonic.connect(harmonicGain).connect(master);
-  master.connect(context.destination);
-
-  fundamental.start(now);
-  harmonic.start(now);
-  fundamental.stop(now + duration + 0.02);
-  harmonic.stop(now + duration + 0.02);
+export function playPitch(midi: number, context: AudioContext, duration = 1.1) {
+  triggerPianoVoice(midi, context, context.currentTime, duration, 0.22, false);
 }
 
 export function playMetronomeClick(context: AudioContext, accent: boolean) {
@@ -101,37 +110,8 @@ export function playMeasureNotes(notes: ScoreNote[], bpm: number, context: Audio
 
   for (const [, beat, length, pitch] of sorted) {
     const noteStart = start + beat * secPerBeat;
-    const noteDur = Math.max(0.12, Math.min(2.4, length * secPerBeat * 0.92));
-    const freq = midiToFrequency(pitch);
-    const osc = context.createOscillator();
-    const harm = context.createOscillator();
-    const harmGain = context.createGain();
-    const gain = context.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, noteStart);
-    harm.type = 'triangle';
-    harm.frequency.setValueAtTime(freq * 2, noteStart);
-    harmGain.gain.setValueAtTime(0.16, noteStart);
-
-    gain.gain.setValueAtTime(0.0001, noteStart);
-    gain.gain.linearRampToValueAtTime(0.14, noteStart + 0.02);
-    gain.gain.setValueAtTime(0.14, Math.max(noteStart + 0.03, noteStart + noteDur - 0.05));
-    gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + noteDur);
-
-    osc.connect(gain);
-    harm.connect(harmGain).connect(gain);
-    gain.connect(context.destination);
-
-    osc.start(noteStart);
-    harm.start(noteStart);
-    osc.stop(noteStart + noteDur + 0.02);
-    harm.stop(noteStart + noteDur + 0.02);
-
-    stops.push(() => {
-      try { osc.stop(); } catch { /* Already stopped. */ }
-      try { harm.stop(); } catch { /* Already stopped. */ }
-    });
+    const noteDur = Math.max(0.16, Math.min(2.6, length * secPerBeat * 0.96));
+    stops.push(triggerPianoVoice(pitch, context, noteStart, noteDur, 0.18, false));
   }
 
   return () => {

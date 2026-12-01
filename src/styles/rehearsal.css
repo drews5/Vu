@@ -232,6 +232,16 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   background: white;
   position: relative;
   z-index: 22;
+  transition: opacity .18s ease, max-height .2s ease, padding .2s ease;
+}
+.vu-song-head.is-hidden {
+  max-height: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-bottom-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 .vu-song-main-row {
   display: flex;

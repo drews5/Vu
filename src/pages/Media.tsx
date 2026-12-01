@@ -212,7 +212,7 @@ const VideoCard = memo(function VideoCard({ item, isHighlighted = false, onOpen 
 
 export function Media() {
     const mediaDescription =
-        'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota gender-inclusive a cappella group.';
+        'Watch Vocal U performances on YouTube and browse recent Instagram posts from the University of Minnesota all-gender a cappella group.';
     const [videos, setVideos] = useState<YouTubeVideo[]>([]);
     const [instaPosts, setInstaPosts] = useState<InstaPost[]>([]);
     const [loading, setLoading] = useState(true);

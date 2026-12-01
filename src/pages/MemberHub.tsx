@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
+<<<<<<< HEAD
   ArrowUpRight, CalendarDays, ChevronDown, CircleUserRound, Clock,
   FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Music2,
   Pencil, Repeat2, ShieldCheck, UserCheck,
+=======
+  ArrowUpRight, CalendarDays, ChevronDown, Clock,
+  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Mic2,
+  Pencil, ShieldCheck, UserCheck,
+>>>>>>> 463d6556 (Update all-gender copy, Fall 2026 repertoire, MuseScore/piano conversion, song editing, auto-hide bar, and Member Hub UX)
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
 import { fetchSongs, readSetting, type Song } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
-import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
+import { nextTargetRehearsal, parseRehearsalTargets } from '../rehearsal/targets';
 import { DEFAULT_MD_PICK_SONG_ID, normalizeRecentSongs } from '../rehearsal/usage';
 import {
   HubError, endSession, httpsLink, linkPreview, passwordSignIn, readHub,
@@ -368,7 +374,6 @@ function Overview({
             <div>
               <h2 id="vu-next-rehearsal-heading">Next rehearsal</h2>
             </div>
-            <Link to="/s?view=rehearsals" className="vu-hub-inline-link">Full calendar</Link>
           </div>
 
           {nextRehearsal ? (
@@ -388,29 +393,6 @@ function Overview({
                   </p>
                 </div>
               </div>
-
-              {nextTargets.length > 0 && (
-                <div className="vu-hub-target-group" aria-label="Rehearsal target songs">
-                  <span className="vu-hub-sublabel">What to practice</span>
-                  <div className="vu-hub-target-chips">
-                    {nextTargets.map(target => (
-                      <div className="vu-hub-target-chip" key={target.id}>
-                        <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
-                          <span><strong>{target.songLabel}</strong> <small>{target.label}</small></span>
-                        </Link>
-                        <Link
-                          className="vu-hub-target-loop"
-                          to={targetPracticeUrl(target, true)}
-                          title={`Loop ${target.songLabel} (${target.label})`}
-                          aria-label={`Loop ${target.songLabel} ${target.label}`}
-                        >
-                          <Repeat2 size={14} aria-hidden="true" />
-                        </Link>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               {remainingTargetLines && (
                 <p className="vu-hub-targets-preview">{remainingTargetLines}</p>

@@ -64,7 +64,7 @@ export function Members() {
   );
 
   const membersDescription =
-    'Meet the current singers of Vocal U, the University of Minnesota gender-inclusive a cappella group.';
+    'Meet the current singers of Vocal U, the University of Minnesota all-gender a cappella group.';
   const membersSchema: SeoSchema[] = [
     {
       '@context': 'https://schema.org',

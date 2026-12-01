@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioLines, Bookmark, ChevronDown, Download, Expand, FileText,
-  Layers, MessageSquareQuote, Pause, Play, Radio, Repeat2, RotateCcw,
+  Layers, MessageSquareQuote, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
   RotateCw, Shrink, SlidersHorizontal, Volume2, VolumeX, X,
 } from 'lucide-react';
 import {
@@ -51,7 +51,7 @@ export type MemberDirectorInfo = {
 
 export function Player({
   song, allSongs = [], preferredPart, rememberPart, memberInfo,
-  onSelectSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
+  onSelectSong, onEditSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
 }: {
   song: Song;
   allSongs?: Song[];
@@ -59,6 +59,7 @@ export function Player({
   rememberPart: (part: string) => void;
   memberInfo?: MemberDirectorInfo;
   onSelectSong?: (songId: string) => void;
+  onEditSong?: () => void;
   onPostRecapToSchedule?: (text: string) => Promise<boolean>;
   fullscreen: boolean;
   toggleFullscreen: () => void;
@@ -168,6 +169,7 @@ export function Player({
   const [rawChart, setRawChart] = useState<Chart>();
   const [chartStatus, setChartStatus] = useState<'loading' | 'ready' | 'none'>('loading');
   const [view, setView] = useState<'sheet' | 'lyrics'>('sheet');
+  const [scoreScrolled, setScoreScrolled] = useState(false);
   const [preferPdfOverSvg, setPreferPdfOverSvg] = useState(false);
   const [follow, setFollow] = useState(true);
   const [countIn, setCountIn] = useState(() => readSettingAccount('count-in', false));
@@ -238,7 +240,7 @@ export function Player({
   const hasParts = Boolean(chart && Object.values(chart.notes).some(notes => notes.length));
   const notationParts = useMemo(() => chart?.parts.filter(name => chart.notes[name]?.length) ?? [], [chart]);
   const notationPart = chartPart(part ?? '', notationParts) || notationParts.find(name => /solo/i.test(name)) || notationParts[0];
-  const useSvgPartSheet = Boolean(hasParts && notationPart && (!chart?.systems.length || !preferPdfOverSvg) && !chart?.systems.length);
+  const useSvgPartSheet = Boolean(!score && hasParts && notationPart);
 
   const lyricSections = useMemo(() => chart ? buildSongLyrics(chart) : [], [chart]);
   const hasLyrics = lyricSections.length > 0;
@@ -255,6 +257,7 @@ export function Player({
     setRawChart(undefined);
     setChartStatus('loading');
     setView('sheet');
+    setScoreScrolled(false);
     setPreferPdfOverSvg(false);
     setFollow(true);
     setSilentPlaying(false);
@@ -1335,13 +1338,21 @@ export function Player({
   const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
   const displayedBpm = Math.round(currentBpm * rate * trackTempo);
 
+  const hideTopBar = fullscreen || playing || silentPlaying || scoreScrolled;
+
   return (
     <div className="vu-song">
       {!fullscreen && (
-        <header className="vu-song-head">
+        <header className={hideTopBar ? 'vu-song-head is-hidden' : 'vu-song-head'} aria-hidden={hideTopBar || undefined}>
           <div className="vu-song-main-row">
             <div className="vu-song-title-group">
               <h1>{song.title}</h1>
+              {onEditSong && (
+                <button type="button" className="vu-icon-btn" aria-label={`Edit ${song.title}`} title="Edit or delete song"
+                  onClick={onEditSong}>
+                  <Pencil size={15} />
+                </button>
+              )}
               {song.collection && song.collection !== 'Fall 2026' && (
                 <span className="vu-collection-badge">{song.collection}</span>
               )}
@@ -1663,7 +1674,7 @@ export function Player({
       )}
 
       {chart && view === 'lyrics' ? (
-        <PracticeGuide chart={chart} measure={measure} seek={seekScore} setLoop={practiceRange} />
+        <PracticeGuide chart={chart} measure={measure} seek={seekScore} setLoop={practiceRange} onScrollChange={setScoreScrolled} />
       ) : useSvgPartSheet && chart && notationPart ? (
         <Suspense fallback={<div className="vu-empty-score">Loading sheet music…</div>}>
           <PartScore
@@ -1692,6 +1703,7 @@ export function Player({
             onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
+            onScrollChange={setScoreScrolled}
           />
         </Suspense>
       ) : score ? (
@@ -1726,6 +1738,7 @@ export function Player({
             onLoopRange={loopMeasureSpan}
             follow={follow}
             changeFollow={setFollow}
+            onScrollChange={setScoreScrolled}
             currentTime={scoreTime}
             duration={duration}
           />

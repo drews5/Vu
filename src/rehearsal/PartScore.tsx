@@ -172,7 +172,7 @@ export function PartScore({
   songId, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
   heatmapOn, problemMeasures,
   isMoving, directorMode, seek, toggleMeasureBookmark, removeMeasureBookmark,
-  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange, follow, changeFollow,
+  onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange, follow, changeFollow, onScrollChange,
 }: {
   songId: string;
   chart: Chart;
@@ -199,6 +199,7 @@ export function PartScore({
   onLoopRange?: (start: number, end: number) => void;
   follow: boolean;
   changeFollow: (next: boolean) => void;
+  onScrollChange?: (scrolled: boolean) => void;
 }) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
   const scoreRootRef = useRef<HTMLElement>(null);
@@ -642,6 +643,7 @@ export function PartScore({
         className="vu-notation"
         ref={setViewport}
         data-dragging-loop={draggingLoop || undefined}
+        onScroll={event => onScrollChange?.(event.currentTarget.scrollTop > 12)}
         onWheel={event => { if (!event.ctrlKey && event.deltaY && follow) changeFollow(false); }}
         onTouchMove={() => { if (!draggingLoop && follow && (!drawTool || penDetected)) changeFollow(false); }}
       >

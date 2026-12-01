@@ -9,45 +9,49 @@ import aboutGroupPhoto from '../assets/about-group.webp';
 
 const repertoire = [
     { title: 'Back to Black', artist: 'Amy Winehouse' },
-    { title: 'Black Horse and the Cherry Tree', artist: 'KT Tunstall' },
-    { title: 'Die With A Smile', artist: 'Bruno Mars & Lady Gaga' },
-    { title: 'Disturbia', artist: 'Rihanna' },
+    { title: 'Body', artist: 'SYML' },
+    { title: 'Crazy', artist: 'Gnarls Barkley' },
     { title: 'Dive', artist: 'Olivia Dean' },
-    { title: 'Green Light / Ribs', artist: 'Lorde' },
-    { title: "Let's Groove", artist: 'Earth, Wind & Fire' },
-    { title: 'Oscar Winning Tears', artist: 'RAYE' },
-    { title: 'Out My Way', artist: 'Leroy Sanchez' },
-    { title: 'Phineas & Ferb Medley', artist: 'Dan Povenmire' },
-    { title: 'Santa Baby Tell Me', artist: 'Eartha Kitt & Ariana Grande' },
-    { title: 'Shut Up and Drive', artist: 'Rihanna' },
-    { title: 'Teeth', artist: '5 Seconds of Summer' },
-    { title: 'Wings', artist: 'Little Mix' },
-    { title: 'All For Us', artist: 'Labrinth', note: 'Alumni Song' },
+    { title: 'Ego Death', artist: 'John K' },
+    { title: 'Hypotheticals', artist: 'Lake Street Dive' },
+    { title: 'Shut Up and Teeth', artist: 'Rihanna & 5 Seconds of Summer', note: 'Medley' },
+    { title: 'Situations', artist: 'Nicolina' },
+    { title: 'Underneath the Tree', artist: 'Kelly Clarkson' },
+    { title: 'All For Us', artist: 'Labrinth & Zendaya', note: 'Alumni Song' },
 ];
-const SongCard = memo(function SongCard({
+const SongRow = memo(function SongRow({
     song,
+    index,
 }: {
     song: { title: string; artist: string; note?: string };
+    index: number;
 }) {
     return (
-        <motion.div className="vu-panel vu-song-card bg-white p-6 border border-[#8FA8C8] cursor-default group" style={{ borderRadius: '16px' }}>
-            <h3 className="text-[#2B4C6F] mb-1.5 group-hover:text-[#597AA2] transition-colors font-yearbook" style={{ ...fontYearbook, fontSize: '20px' }}>
-                {song.title}
-            </h3>
-            <p className="text-[#486488] font-medium" style={{ ...fontBody, fontSize: '15px' }}>
-                {song.artist}
-            </p>
+        <div className="flex items-baseline justify-between gap-4 py-3.5 px-2 border-b border-[#8FA8C8]/20 last:border-b-0">
+            <div className="flex items-baseline gap-3 min-w-0">
+                <span className="text-xs font-semibold tabular-nums text-[#8FA8C8] w-5 shrink-0" style={fontBody}>
+                    {String(index + 1).padStart(2, '0')}
+                </span>
+                <div className="min-w-0">
+                    <span className="text-[#2B4C6F] font-semibold text-base" style={fontBody}>
+                        {song.title}
+                    </span>
+                    <span className="text-[#486488] text-sm ml-2" style={fontBody}>
+                        — {song.artist}
+                    </span>
+                </div>
+            </div>
             {song.note && (
-                <p className="text-[#2B4C6F]/70 text-sm italic mt-1" style={fontBody}>
+                <span className="shrink-0 text-xs font-medium text-[#2B4C6F] bg-[#EDF2F8] px-2.5 py-0.5 rounded-full" style={fontBody}>
                     {song.note}
-                </p>
+                </span>
             )}
-        </motion.div>
+        </div>
     );
 });
 export function About() {
     const aboutDescription =
-        'Learn about Vocal U, the University of Minnesota gender-inclusive a cappella group, including our mission, repertoire, and Twin Cities performances.';
+        'Learn about Vocal U, the University of Minnesota all-gender a cappella group, including our mission, repertoire, and Twin Cities performances.';
 
     return (
         <PageTransition className="pb-8 md:pb-16">
@@ -85,7 +89,7 @@ export function About() {
                         About Us
                     </h1>
                     <p className="relative z-[3] mt-2 text-sm md:text-base text-white/90" style={fontBody}>
-                        University of Minnesota gender-inclusive a cappella since 2011.
+                        University of Minnesota all-gender a cappella since 2011 · Music rooted in friendship.
                     </p>
                 </div>
             </motion.section>
@@ -99,7 +103,7 @@ export function About() {
                         </h2>
                         <div className="space-y-4 text-[#2B4C6F] leading-relaxed" style={{ ...fontBody, fontSize: '17px', lineHeight: '1.7' }}>
                             <p>
-                                Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.
+                                Founded in 2011, Vocal U A Cappella is built on music rooted in friendship — fostering musical growth within our group while sharing our passion for the arts with the community.
                             </p>
                             <p>
                                 We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our
@@ -137,16 +141,32 @@ export function About() {
 
             {/* Our Repertoire */}
             <motion.section variants={childVariants} style={{ marginBottom: '25px' }}>
-                <h2 className="text-[#2B4C6F] mb-3 md:mb-4 px-2 md:px-0 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(32px, 6vw, 48px)' }}>
-                    Our Repertoire
-                </h2>
-                <p className="text-[#2B4C6F] mb-6 px-2 md:px-0 max-w-3xl" style={{ ...fontBody, fontSize: '17px', lineHeight: '1.7' }}>
-                    Each semester, Vocal U chooses half of our existing songs to carry over and selects new arrangements by a group vote.
-                </p>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3" style={{ gap: '20px' }}>
-                    {repertoire.map((song) => (
-                        <SongCard key={song.title} song={song} />
-                    ))}
+                <div className="vu-panel bg-white border border-[#8FA8C8]/25 p-6 md:p-10" style={{ borderRadius: '16px' }}>
+                    <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3 mb-6">
+                        <div>
+                            <h2 className="text-[#2B4C6F] mb-2 font-yearbook" style={{ ...fontYearbook, fontSize: 'clamp(32px, 6vw, 48px)' }}>
+                                Our Repertoire
+                            </h2>
+                            <p className="text-[#2B4C6F]/85 max-w-2xl" style={{ ...fontBody, fontSize: '16px', lineHeight: '1.65' }}>
+                                Each semester, Vocal U carries over half of our existing songs and selects new arrangements by a group vote.
+                            </p>
+                        </div>
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[#486488] shrink-0" style={fontBody}>
+                            Fall 2026 Setlist
+                        </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10">
+                        <div>
+                            {repertoire.slice(0, Math.ceil(repertoire.length / 2)).map((song, i) => (
+                                <SongRow key={song.title} song={song} index={i} />
+                            ))}
+                        </div>
+                        <div>
+                            {repertoire.slice(Math.ceil(repertoire.length / 2)).map((song, i) => (
+                                <SongRow key={song.title} song={song} index={i + Math.ceil(repertoire.length / 2)} />
+                            ))}
+                        </div>
+                    </div>
                 </div>
             </motion.section>
             <ExploreMore currentPath="/about" className="mt-20" />

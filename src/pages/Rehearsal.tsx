@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, Headphones, LockKeyhole,
-  PanelLeftClose, PanelLeftOpen, Plus, Repeat2, Search, Star,
+  CalendarDays, ChevronRight, Headphones, LockKeyhole, Music2,
+  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Repeat2, Search, Star,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
@@ -32,7 +32,7 @@ function todayCentral() {
 }
 
 function SongList({
-  songs, selected, canAddSong, openSong, openTarget, openUpload, close, loading, error, reload, upcoming,
+  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming,
 }: {
   songs: Song[];
   selected?: string;
@@ -40,6 +40,7 @@ function SongList({
   openSong: (id: string) => void;
   openTarget: (target: RehearsalTargetItem, autoLoop: boolean) => void;
   openUpload: () => void;
+  onEditSong?: (song: Song) => void;
   close: () => void;
   loading: boolean;
   error: string;
@@ -114,6 +115,12 @@ function SongList({
             <button type="button" aria-current={selected === song.id ? 'true' : undefined} onClick={() => openSong(song.id)}>
               <span>{song.title}</span>
             </button>
+            {canAddSong && onEditSong && (
+              <button className="vu-star-song" type="button" aria-label={`Edit ${song.title}`} title={`Edit ${song.title}`}
+                onClick={() => onEditSong(song)}>
+                <Pencil size={15} />
+              </button>
+            )}
             <button className="vu-star-song" type="button" aria-pressed={starred(song.id)}
               aria-label={`Star ${song.title}`} onClick={() => toggleStar(song.id)}>
               <Star size={17} fill={starred(song.id) ? 'currentColor' : 'none'} />
@@ -149,6 +156,7 @@ function Workspace({
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
   const [upload, setUpload] = useState(false);
+  const [editingSong, setEditingSong] = useState<Song | null>(null);
   const [mobileList, setMobileList] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => readSetting('sidebar-open', true));
   const savedPart = formatPartLabel(readSetting('part', '') || memberDefaultPart || 'Full');
@@ -362,7 +370,8 @@ function Workspace({
           canAddSong={canManageSongs}
           openSong={openSong}
           openTarget={openTarget}
-          openUpload={() => { setMobileList(false); setUpload(true); }}
+          openUpload={() => { setMobileList(false); setEditingSong(null); setUpload(true); }}
+          onEditSong={canManageSongs ? target => { setMobileList(false); setEditingSong(target); setUpload(true); } : undefined}
           close={closeLibrary}
           loading={loading}
           error={error}
@@ -383,6 +392,7 @@ function Workspace({
           }}
           memberInfo={memberInfo}
           onSelectSong={openSong}
+          onEditSong={canManageSongs ? () => { setEditingSong(song); setUpload(true); } : undefined}
           onPostRecapToSchedule={canManageSongs ? postRecapToSchedule : undefined}
           fullscreen={fullscreen}
           toggleFullscreen={toggleFullscreen}
@@ -402,11 +412,24 @@ function Workspace({
     </div>
 
     {canManageSongs && upload && <Suspense fallback={<p className="vu-upload-loading" role="status">Opening upload…</p>}>
-      <Upload collections={collections} close={() => setUpload(false)} published={newSong => {
-        setSongs(previous => [...previous.filter(item => item.id !== newSong.id), newSong].sort((a, b) => a.title.localeCompare(b.title)));
-        setUpload(false);
-        openSong(newSong.id);
-      }} />
+      <Upload
+        collections={collections}
+        song={editingSong ?? undefined}
+        close={() => { setUpload(false); setEditingSong(null); }}
+        published={newSong => {
+          setSongs(previous => [...previous.filter(item => item.id !== newSong.id), newSong].sort((a, b) => a.title.localeCompare(b.title)));
+          setUpload(false);
+          setEditingSong(null);
+          openSong(newSong.id);
+        }}
+        deleted={deletedId => {
+          const remaining = songs.filter(item => item.id !== deletedId);
+          setSongs(remaining);
+          setUpload(false);
+          setEditingSong(null);
+          if (song?.id === deletedId && remaining[0]) openSong(remaining[0].id);
+        }}
+      />
     </Suspense>}
   </>;
 }

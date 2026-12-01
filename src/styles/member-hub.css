@@ -268,7 +268,15 @@
   margin-bottom: 18px;
 }
 
-.vu-open-forms > a {
+.vu-open-form-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.vu-open-form-row > a {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -284,8 +292,28 @@
   text-decoration: none;
 }
 
-.vu-open-forms > a:hover {
+.vu-open-form-row > a:hover {
   background: #d7e4f4;
+}
+
+.vu-open-form-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid #c0d2e7;
+  background: white;
+  color: var(--hub-navy);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vu-open-form-done:hover {
+  background: var(--hub-powder);
 }
 
 .vu-open-forms strong {
@@ -788,39 +816,37 @@
 
 .vu-hub-quick-songs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: 10px;
 }
 
 .vu-hub-song-pills {
-  display: grid;
-  grid-auto-flow: column;
-  grid-template-rows: repeat(2, auto);
-  grid-auto-columns: fit-content(100%);
-  justify-items: start;
-  gap: 4px 8px;
-  padding: 4px;
-  margin-inline: -4px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
 }
 
 .vu-hub-song-pill {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  color: var(--hub-ink);
-  font-size: 0.81rem;
-  font-weight: 620;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1.5px solid #bfd1e6;
+  border-radius: 11px;
+  background: white;
+  color: var(--hub-navy);
+  font-size: 0.84rem;
+  font-weight: 650;
+  white-space: nowrap;
   text-decoration: none;
+  box-shadow: 0 1px 2px rgba(27, 47, 74, 0.05);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
 }
 
 .vu-hub-song-pill:hover {
   background: var(--hub-powder);
+  border-color: var(--hub-navy);
+  transform: translateY(-1px);
 }
 
 /* Next Event Card */

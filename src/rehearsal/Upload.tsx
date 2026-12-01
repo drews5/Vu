@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { Check, FileAudio, FileMusic, FileText, Plus, Upload as UploadIcon, X } from 'lucide-react';
+import { Check, FileAudio, FileMusic, FileText, Plus, Trash2, Upload as UploadIcon, X } from 'lucide-react';
 import { unzip } from 'fflate';
-import { inferLabel, publishSong, uploadFile, type MusicFile, type Song } from './catalog';
+import { deleteSong, fileUrl, inferLabel, publishSong, uploadFile, type MusicFile, type Song } from './catalog';
 
-type DraftFile = { file: File; item: MusicFile; saved: boolean };
+type DraftFile = { file?: File; item: MusicFile; saved: boolean };
 const extensions = ['mp3', 'm4a', 'wav', 'ogg', 'webm', 'flac', 'pdf', 'mscz', 'mscx'];
 const fileLimit = 25 * 1024 * 1024;
 const zipLimit = 150 * 1024 * 1024;
@@ -38,6 +38,10 @@ function collectZip(file: File): Promise<File[]> {
 function Preview({ draft }: { draft: DraftFile }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
+    if (!draft.file) {
+      setUrl(fileUrl(draft.item.key));
+      return;
+    }
     const object = URL.createObjectURL(new Blob([draft.file], { type: draft.item.kind === 'score' ? 'application/pdf' : draft.file.type }));
     setUrl(object);
     return () => URL.revokeObjectURL(object);
@@ -48,20 +52,25 @@ function Preview({ draft }: { draft: DraftFile }) {
     <audio controls preload="metadata" src={url} aria-label={'Preview ' + draft.item.label} />;
 }
 
-export function Upload({ collections, close, published }: {
+export function Upload({ collections, song: initialSong, close, published, deleted }: {
   collections: string[];
+  song?: Song;
   close: () => void;
   published: (song: Song) => void;
+  deleted?: (id: string) => void;
 }) {
-  const [id] = useState(() => crypto.randomUUID());
-  const [title, setTitle] = useState('');
-  const [collection, setCollection] = useState(collections[0] || 'Fall 2026');
-  const [files, setFiles] = useState<DraftFile[]>([]);
+  const [id] = useState(() => initialSong?.id ?? crypto.randomUUID());
+  const [title, setTitle] = useState(initialSong?.title ?? '');
+  const [collection, setCollection] = useState(initialSong?.collection ?? collections[0] ?? 'Fall 2026');
+  const [files, setFiles] = useState<DraftFile[]>(() =>
+    initialSong ? initialSong.files.map(item => ({ item, saved: true })) : [],
+  );
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<string>();
-  const [busy, setBusy] = useState<'reading' | 'generating' | 'publishing'>();
+  const [busy, setBusy] = useState<'reading' | 'generating' | 'publishing' | 'deleting'>();
   const [generationProgress, setGenerationProgress] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploaded, setUploaded] = useState(0);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -108,7 +117,7 @@ export function Upload({ collections, close, published }: {
         added.push({ file, saved: false, item: { key, name, kind, label: label.slice(0, 75), tempo } });
       }
       const draft = [...files, ...added];
-      const totalBytes = draft.reduce((total, item) => total + item.file.size, 0);
+      const totalBytes = draft.reduce((total, item) => total + (item.file?.size ?? 0), 0);
       if (draft.length > 48 || totalBytes > zipLimit) {
         throw new Error('A song can have up to 48 files and 150 MB total.');
       }
@@ -170,10 +179,10 @@ export function Upload({ collections, close, published }: {
     const done = new Set(files.filter(draft => draft.saved).map(draft => draft.item.key));
     setUploaded(done.size);
     try {
-      const pending = files.filter(draft => !draft.saved);
+      const pending = files.filter(draft => !draft.saved && draft.file);
       for (let index = 0; index < pending.length; index += 3) {
         const batch = await Promise.allSettled(pending.slice(index, index + 3).map(async draft => {
-          await uploadFile(draft.item.key, draft.file);
+          await uploadFile(draft.item.key, draft.file!);
           done.add(draft.item.key);
           setUploaded(done.size);
         }));
@@ -190,6 +199,22 @@ export function Upload({ collections, close, published }: {
     }
   }
 
+  async function removeSong() {
+    if (!initialSong || !deleted || busy) return;
+    if (!confirmDelete) { setConfirmDelete(true); return; }
+    setBusy('deleting');
+    setError('');
+    try {
+      await deleteSong(initialSong.id);
+      deleted(initialSong.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not delete the song. Try again.');
+      setConfirmDelete(false);
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
   return (
     <dialog className="vu-upload" ref={dialog} aria-labelledby="vu-upload-title" onCancel={event => {
       event.preventDefault();
@@ -197,7 +222,7 @@ export function Upload({ collections, close, published }: {
     }}>
       <form onSubmit={event => { event.preventDefault(); void publish(); }}>
         <header>
-          <h2 id="vu-upload-title">Add a song</h2>
+          <h2 id="vu-upload-title">{initialSong ? 'Edit song' : 'Add a song'}</h2>
           <button type="button" className="vu-icon" aria-label="Close upload" onClick={close} disabled={Boolean(busy)}><X size={22} /></button>
         </header>
         <div className="vu-upload-body">
@@ -229,7 +254,7 @@ export function Upload({ collections, close, published }: {
               return <div className="vu-upload-entry" key={item.key}>
                 <div className="vu-upload-file">
                   <Icon size={18} />
-                  <div className="vu-upload-filename"><span title={item.name}>{item.name}</span><small>{draft.saved ? 'Uploaded' : (draft.file.size / 1024 / 1024).toFixed(1) + ' MB'}</small></div>
+                  <div className="vu-upload-filename"><span title={item.name}>{item.name}</span><small>{draft.saved ? 'Uploaded' : ((draft.file?.size ?? 0) / 1024 / 1024).toFixed(1) + ' MB'}</small></div>
                   <input value={item.label} onChange={event => change(item.key, { label: event.target.value })} required
                     maxLength={75} aria-label={'Label for ' + item.name} disabled={Boolean(busy)} />
                   {item.kind !== 'source' && <button type="button" className="vu-text-button" aria-expanded={preview === item.key}
@@ -245,9 +270,26 @@ export function Upload({ collections, close, published }: {
         </div>
         <footer>
           {busy === 'publishing' ? <div className="vu-upload-progress" role="status">
-            <progress max={files.length} value={uploaded} /> <span>{uploaded === files.length ? 'Publishing…' : uploaded + ' of ' + files.length + ' uploaded'}</span>
-          </div> : <button type="button" className="vu-outline" onClick={close} disabled={Boolean(busy)}>Cancel</button>}
-          <button type="submit" className="vu-primary" disabled={!valid || Boolean(busy)}><Check size={17} /> Publish song</button>
+            <progress max={files.length} value={uploaded} /> <span>{uploaded === files.length ? 'Saving…' : uploaded + ' of ' + files.length + ' uploaded'}</span>
+          </div> : busy === 'deleting' ? <div className="vu-upload-progress" role="status">
+            <span>Deleting song…</span>
+          </div> : (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button type="button" className="vu-outline" onClick={close} disabled={Boolean(busy)}>Cancel</button>
+              {initialSong && deleted && (
+                <button
+                  type="button"
+                  className="vu-outline"
+                  style={confirmDelete ? { borderColor: '#dc2626', color: '#dc2626', background: '#fef2f2' } : { color: '#b91c1c' }}
+                  onClick={() => void removeSong()}
+                  disabled={Boolean(busy)}
+                >
+                  <Trash2 size={15} /> {confirmDelete ? 'Confirm delete' : 'Delete song'}
+                </button>
+              )}
+            </div>
+          )}
+          <button type="submit" className="vu-primary" disabled={!valid || Boolean(busy)}><Check size={17} /> {initialSong ? 'Save changes' : 'Publish song'}</button>
         </footer>
       </form>
     </dialog>

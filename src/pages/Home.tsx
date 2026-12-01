@@ -177,7 +177,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
 
 export function Home() {
   const homeDescription =
-    'Official site for Vocal U, the University of Minnesota gender-inclusive a cappella group. Explore performances, members, media, auditions, and ways to support the group.';
+    'Official site for Vocal U, the University of Minnesota all-gender a cappella group. Explore performances, members, media, auditions, and ways to support the group.';
   const [items, setItems] = useState<FeaturedEvent[]>(() =>
     localEventsCatalog.map((row) => formatFeaturedEvent(row))
   );
@@ -406,7 +406,7 @@ export function Home() {
         title="Vocal U A Cappella | University of Minnesota A Cappella Group"
         description={homeDescription}
         path="/"
-        keywords={['Vocal U Minneapolis', 'UMN gender-inclusive a cappella', 'Twin Cities vocal group']}
+        keywords={['Vocal U Minneapolis', 'UMN all-gender a cappella', 'Twin Cities vocal group']}
         schema={homeSchema}
       />
 
@@ -561,14 +561,14 @@ export function Home() {
             style={{ ...fontBody, fontSize: '17px', fontWeight: '400', lineHeight: '1.7' }}
           >
             <p>
-              Vocal U is a gender-inclusive a cappella group at the University of Minnesota, established in
-              2011. We are a registered student organization dedicated to spreading our music across the
-              Twin Cities and beyond, and having a great time while doing it.
+              Vocal U is an all-gender a cappella group at the University of Minnesota, established in
+              2011. Built on music rooted in friendship, we are a registered student organization dedicated
+              to spreading our music across the Twin Cities and beyond while having a great time doing it.
             </p>
             <p>
-              We come from all different majors and backgrounds, but we're all a part of VU because we love
-              music and the arts. More than an a cappella group, Vocal U is a family. We support and push
-              each other to be the best performers we can be, which translates to the stage.
+              We come from all different majors and backgrounds, united by our love for music and each
+              other. More than an a cappella group, Vocal U is a close-knit community that supports and
+              pushes every member to be their best, and that connection carries straight onto the stage.
             </p>
           </div>
 

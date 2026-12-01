@@ -4,12 +4,13 @@ import { getLoopRange, type Chart } from './chart';
 import { buildSongLyrics } from './lyrics';
 
 export function PracticeGuide({
-  chart, measure, seek, setLoop,
+  chart, measure, seek, setLoop, onScrollChange,
 }: {
   chart: Chart;
   measure: number;
   seek: (time: number) => void;
   setLoop: (start: number, end: number) => void;
+  onScrollChange?: (scrolled: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
   const [auto, setAuto] = useState(true);
@@ -66,6 +67,7 @@ export function PracticeGuide({
       </div>
 
       <div className="vu-lyrics-scroll" ref={scrollArea}
+        onScroll={event => onScrollChange?.(event.currentTarget.scrollTop > 12)}
         onWheel={() => setAuto(false)}
         onTouchMove={() => setAuto(false)}>
         <div className="vu-lyrics-sheet">

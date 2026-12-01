@@ -23,7 +23,7 @@ export const siteConfig = {
   siteName: 'Vocal U A Cappella',
   siteUrl: 'https://www.vocalu.org',
   defaultDescription:
-    'Vocal U is a gender-inclusive a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
+    'Vocal U is an all-gender a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
   defaultKeywords: [
     'Vocal U',
     'Vocal U A Cappella',
