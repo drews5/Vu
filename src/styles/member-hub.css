@@ -1659,11 +1659,10 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
 .vu-live-audio-stage {
   position: relative;
   width: min(100%, 740px);
-  border-radius: 16px;
+  border-radius: 12px;
   overflow: hidden;
-  background: linear-gradient(160deg, #1b324f 0%, #244063 55%, #162840 100%);
-  border: 1px solid rgba(143, 168, 200, 0.35);
-  box-shadow: 0 12px 30px -16px rgba(17, 36, 58, 0.55);
+  background: var(--hub-desk);
+  border: 1px solid var(--hub-line);
 }
 .vu-live-video-hidden {
   position: absolute;
@@ -1676,96 +1675,46 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
 .vu-live-audio-overlay {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 18px 14px;
-  color: white;
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  color: var(--hub-ink);
 }
 .vu-live-audio-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-.vu-live-audio-art {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  color: #dce9f9;
-}
-.vu-live-audio-art[data-playing="true"] svg {
-  animation: vu-spin 4s linear infinite;
-}
-@keyframes vu-spin {
-  to { transform: rotate(360deg); }
-}
-.vu-live-audio-meta {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 1px;
-}
-.vu-live-audio-meta strong {
-  font-size: 1.02rem;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.vu-live-audio-meta span {
-  font-size: 0.82rem;
-  color: rgba(255, 255, 255, 0.72);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .vu-live-audio-badge {
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 680;
-  padding: 4px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  color: #e6effa;
-  flex-shrink: 0;
+  color: var(--hub-navy);
 }
-.vu-live-lyrics-box {
-  height: 220px;
-  overflow-y: auto;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(11, 22, 37, 0.42);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  scrollbar-width: thin;
-}
-.vu-live-lyrics-lines {
-  display: grid;
-  gap: 4px;
-}
-.vu-live-lyric-group {
-  display: grid;
-  gap: 4px;
-}
-.vu-live-clip-tag {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(163, 184, 211, 0.35);
-  background: rgba(143, 168, 200, 0.16);
-  color: #cfe0f5;
+.vu-live-clip-jumps { display: flex; gap: 6px; flex-wrap: wrap; }
+.vu-live-jump-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hub-line);
+  background: white;
+  color: var(--hub-navy);
   font: inherit;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 0.78rem;
+  font-weight: 620;
   cursor: pointer;
 }
-.vu-live-clip-tag:hover { background: rgba(143, 168, 200, 0.3); color: white; }
+.vu-live-jump-btn:hover:not(:disabled) { background: var(--hub-powder); border-color: var(--hub-blue); }
+.vu-live-lyrics-box {
+  height: 210px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: white;
+  border: 1px solid var(--hub-line);
+  scrollbar-width: thin;
+}
+.vu-live-lyrics-lines { display: grid; gap: 2px; }
 .vu-live-lyric-line {
   display: flex;
   align-items: baseline;
@@ -1774,65 +1723,63 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
   text-align: left;
   padding: 6px 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 7px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.62);
+  color: var(--hub-muted);
   font: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 0.96rem;
+  font-weight: 560;
+  line-height: 1.38;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
 }
 .vu-live-lyric-line:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.92);
+  background: var(--hub-desk);
+  color: var(--hub-ink);
 }
 .vu-live-lyric-line[data-active="true"] {
-  background: rgba(143, 168, 200, 0.24);
-  color: #ffffff;
-  font-weight: 750;
+  background: var(--hub-powder);
+  color: var(--hub-navy);
+  font-weight: 720;
 }
 .vu-live-lyric-time {
   font-size: 0.74rem;
   font-variant-numeric: tabular-nums;
-  color: rgba(207, 224, 245, 0.68);
+  color: var(--hub-muted);
   flex-shrink: 0;
 }
+.vu-live-lyric-static {
+  padding: 3px 8px;
+  color: var(--hub-ink);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
 .vu-live-lyrics-empty {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
+  margin: 0;
+  padding: 20px 10px;
   text-align: center;
-  color: rgba(255, 255, 255, 0.74);
-  font-size: 0.88rem;
+  color: var(--hub-muted);
+  font-size: 0.86rem;
 }
-.vu-live-lyrics-empty p { margin: 0; }
-.vu-live-clip-jumps { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.vu-live-audio-controls {
-  display: grid;
-  gap: 10px;
-}
+.vu-live-audio-controls { display: grid; gap: 8px; }
 .vu-live-scrub-row {
   display: flex;
   align-items: center;
   gap: 10px;
 }
 .vu-live-time {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--hub-muted);
   min-width: 34px;
 }
 .vu-live-scrub-track {
   position: relative;
   flex: 1;
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.2);
+  background: #d7e2ef;
+  cursor: pointer;
+  touch-action: none;
 }
 .vu-live-scrub-fill {
   position: absolute;
@@ -1840,83 +1787,61 @@ button.vu-calendar-day:hover { border-color: #7b9bbf; }
   top: 0;
   bottom: 0;
   border-radius: 999px;
-  background: #a3c4ea;
+  background: var(--hub-navy);
   pointer-events: none;
 }
 .vu-live-scrub-marker {
   position: absolute;
   top: -2px;
   width: 3px;
-  height: 10px;
+  height: 12px;
   border-radius: 2px;
-  background: #fbbf24;
+  background: #d97706;
   transform: translateX(-50%);
   pointer-events: none;
 }
-.vu-live-scrub-track input[type="range"] {
+.vu-live-scrub-thumb {
   position: absolute;
-  inset: -8px 0;
-  width: 100%;
-  height: 22px;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--hub-navy);
+  border: 2px solid white;
+  box-shadow: 0 1px 4px rgba(27, 47, 74, 0.35);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
-.vu-live-transport-row {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
-}
-.vu-live-transport-left, .vu-live-transport-center, .vu-live-transport-right {
+.vu-live-transport-center {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 8px;
 }
-.vu-live-transport-center { justify-content: center; }
-.vu-live-transport-right { justify-content: flex-end; }
-.vu-live-jump-btn, .vu-live-sequence-btn {
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 650;
-  cursor: pointer;
-}
-.vu-live-sequence-btn {
-  background: white;
-  color: var(--hub-navy);
-  border-color: white;
-}
-.vu-live-jump-btn:hover { background: rgba(255, 255, 255, 0.2); }
-.vu-live-sequence-btn:hover { background: #e8f0fa; }
 .vu-live-icon-ctl {
   width: 34px;
   height: 34px;
   border-radius: 999px;
-  border: 0;
-  background: rgba(255, 255, 255, 0.12);
-  color: white;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.vu-live-icon-ctl:hover { background: rgba(255, 255, 255, 0.22); }
-.vu-live-play-ctl {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 0;
+  border: 1px solid var(--hub-line);
   background: white;
   color: var(--hub-navy);
   display: grid;
   place-items: center;
   cursor: pointer;
 }
-.vu-live-play-ctl:hover { transform: scale(1.04); }
+.vu-live-icon-ctl:hover:not(:disabled) { background: var(--hub-powder); }
+.vu-live-play-ctl {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--hub-navy);
+  color: white;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.vu-live-play-ctl:hover:not(:disabled) { background: #233d59; }
 .vu-live-lyrics { margin: 0; padding: 11px 14px; background: #eef3fa; border-radius: 9px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: clamp(1rem, 2.1vw, 1.15rem); }
 .vu-live-choices, .vu-live-scores, .vu-live-piles { display: grid; gap: 10px; margin-top: 12px; }
 .vu-live-choices, .vu-live-scores { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 660px; }

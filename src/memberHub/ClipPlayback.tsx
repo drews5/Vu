@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Disc3, Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
+import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
 import { timeLabel, type LiveSong } from './liveApi';
 
 type Player = {
-  loadVideoById: (settings: { videoId: string; startSeconds: number; endSeconds?: number }) => void;
+  loadVideoById: (settings: { videoId: string; startSeconds: number }) => void;
   seekTo: (seconds: number, allowSeekAhead: boolean) => void;
   getCurrentTime: () => number;
   getDuration: () => number;
@@ -26,45 +26,50 @@ let iframeApi: Promise<YouTube> | undefined;
 
 type LyricLine = {
   id: string;
-  clip: 1 | 2;
-  time: number;
+  time: number | null;
   text: string;
 };
 
 const CLIP_DURATION = 15;
 
-function parseTimestampPrefix(line: string): { time: number; text: string } | null {
-  const match = line.match(/^\[?(\d{1,2}):(\d{2})\]?\s+(.*)$/);
-  if (!match) return null;
-  const minutes = Number(match[1]);
-  const seconds = Number(match[2]);
-  if (seconds >= 60) return null;
-  return { time: minutes * 60 + seconds, text: match[3].trim() };
+function parseLrc(lrc: string): LyricLine[] {
+  const lines: LyricLine[] = [];
+  for (const rawLine of lrc.split(/\r?\n/)) {
+    const match = rawLine.match(/^\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/);
+    if (!match) continue;
+    const text = match[4].trim();
+    if (!text) continue;
+    const mins = Number(match[1]);
+    const secs = Number(match[2]);
+    const frac = match[3] ? Number('0.' + match[3]) : 0;
+    lines.push({
+      id: `${lines.length}-${mins}:${secs}`,
+      time: mins * 60 + secs + frac,
+      text,
+    });
+  }
+  return lines;
 }
 
-function buildClipLyrics(raw: string, clipStart: number, clip: 1 | 2): LyricLine[] {
-  const lines = raw
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean);
-  if (!lines.length) return [];
-
-  const parsed = lines.map(parseTimestampPrefix);
-  if (parsed.every(Boolean)) {
-    return parsed.map((entry, idx) => ({
-      id: `${clip}-${idx}`,
-      clip,
-      time: entry!.time,
-      text: entry!.text,
-    }));
+async function fetchSyncedLyrics(title: string, artist: string, signal: AbortSignal): Promise<LyricLine[]> {
+  const params = new URLSearchParams({ track_name: title.trim(), artist_name: artist.trim() });
+  const response = await fetch(`https://lrclib.net/api/search?${params.toString()}`, { signal });
+  if (!response.ok) return [];
+  const results = (await response.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string }>;
+  const synced = results.find(item => item.syncedLyrics?.trim());
+  if (synced?.syncedLyrics) {
+    const parsed = parseLrc(synced.syncedLyrics);
+    if (parsed.length) return parsed;
   }
-
-  return lines.map((text, idx) => ({
-    id: `${clip}-${idx}`,
-    clip,
-    time: Math.round(clipStart + (idx * CLIP_DURATION) / lines.length),
-    text: parsed[idx]?.text ?? text,
-  }));
+  const plain = results.find(item => item.plainLyrics?.trim());
+  if (plain?.plainLyrics) {
+    return plain.plainLyrics
+      .split(/\r?\n/)
+      .map(t => t.trim())
+      .filter(Boolean)
+      .map((text, idx) => ({ id: `plain-${idx}`, time: null, text }));
+  }
+  return [];
 }
 
 function loadPlayer() {
@@ -107,42 +112,77 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
   const player = useRef<Player>();
   const lyricListRef = useRef<HTMLDivElement>(null);
   const activeLyricRef = useRef<HTMLButtonElement>(null);
+  const scrubTrackRef = useRef<HTMLDivElement>(null);
 
   const [ready, setReady] = useState(Boolean(demo));
   const [status, setStatus] = useState('');
   const [index, setIndex] = useState<number | null>(null);
+  const [clipsDone, setClipsDone] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(song.clipOne);
+  const [scrubTime, setScrubTime] = useState<number | null>(null);
   const [duration, setDuration] = useState(() => Math.max(song.clipTwo + 30, 180));
-  const [scrubbing, setScrubbing] = useState(false);
+  const [lyrics, setLyrics] = useState<LyricLine[]>([]);
+  const [lyricsLoading, setLyricsLoading] = useState(true);
 
   const sequence = useRef<{ index: number; start: number; played: boolean }>();
+  const autoStartedRef = useRef(false);
+  const scrubbingRef = useRef(false);
   const after = useRef(onComplete);
   after.current = onComplete;
+  const onStartRef = useRef(onStart);
+  onStartRef.current = onStart;
   const callbacks = useRef({ advance: () => {} });
 
-  const allLyrics = useMemo<LyricLine[]>(() => [
-    ...buildClipLyrics(song.lyricsOne, song.clipOne, 1),
-    ...buildClipLyrics(song.lyricsTwo, song.clipTwo, 2),
-  ], [song.lyricsOne, song.clipOne, song.lyricsTwo, song.clipTwo]);
+  // Fetch synced lyrics automatically from LRCLIB
+  useEffect(() => {
+    const controller = new AbortController();
+    setLyricsLoading(true);
+    setLyrics([]);
+    fetchSyncedLyrics(song.title, song.artist, controller.signal)
+      .then(lines => {
+        if (controller.signal.aborted) return;
+        if (lines.length) {
+          setLyrics(lines);
+        } else {
+          // Fallback to any submitted clip lyrics if LRCLIB had none
+          const fallback: LyricLine[] = [
+            ...song.lyricsOne.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map((text, i) => ({
+              id: `f1-${i}`, time: i === 0 ? song.clipOne : null, text,
+            })),
+            ...song.lyricsTwo.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map((text, i) => ({
+              id: `f2-${i}`, time: i === 0 ? song.clipTwo : null, text,
+            })),
+          ];
+          setLyrics(fallback);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setLyricsLoading(false);
+      });
+    return () => controller.abort();
+  }, [song.title, song.artist, song.lyricsOne, song.lyricsTwo, song.clipOne, song.clipTwo]);
+
+  const displayTime = scrubTime ?? currentTime;
 
   const activeLyricId = useMemo(() => {
-    if (!allLyrics.length) return null;
-    const sorted = [...allLyrics].sort((a, b) => a.time - b.time);
+    const timed = lyrics.filter((line): line is LyricLine & { time: number } => line.time !== null);
+    if (!timed.length) return null;
     let current: LyricLine | undefined;
-    for (const line of sorted) {
-      if (line.time <= currentTime + 0.35) current = line;
+    for (const line of timed) {
+      if (line.time <= displayTime + 0.3) current = line;
       else break;
     }
     return current?.id ?? null;
-  }, [allLyrics, currentTime]);
+  }, [lyrics, displayTime]);
 
   useEffect(() => {
-    if (!activeLyricId || !activeLyricRef.current || !lyricListRef.current) return;
+    if (!activeLyricId || !activeLyricRef.current || !lyricListRef.current || scrubbingRef.current) return;
     const row = activeLyricRef.current.getBoundingClientRect();
     const box = lyricListRef.current.getBoundingClientRect();
-    if (row.top < box.top + 16 || row.bottom > box.bottom - 16) {
+    if (row.top < box.top + 14 || row.bottom > box.bottom - 14) {
       activeLyricRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   }, [activeLyricId]);
@@ -151,11 +191,13 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     const start = clip === 0 ? song.clipOne : song.clipTwo;
     sequence.current = { index: clip, start, played: false };
     setIndex(clip);
+    setClipsDone(false);
     setCurrentTime(start);
     setBlocked(false);
     setStatus('');
     if (!demo) {
-      player.current?.loadVideoById({ videoId: song.videoId, startSeconds: start, endSeconds: start + CLIP_DURATION });
+      player.current?.loadVideoById({ videoId: song.videoId, startSeconds: start });
+      player.current?.playVideo();
     } else {
       setPlaying(true);
     }
@@ -167,6 +209,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     if (active.index === 0) { runClip(1); return; }
     sequence.current = undefined;
     setIndex(null);
+    setClipsDone(true);
     setPlaying(false);
     player.current?.pauseVideo();
     after.current();
@@ -191,6 +234,13 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
             const total = event.target.getDuration();
             if (Number.isFinite(total) && total > 0) setDuration(total);
             setReady(true);
+            // Autoplay both clips immediately on load
+            if (!autoStartedRef.current) {
+              autoStartedRef.current = true;
+              void (started ? Promise.resolve(true) : onStartRef.current()).then(ok => {
+                if (ok && current) runClip(0);
+              });
+            }
           },
           onStateChange(event) {
             if (!current) return;
@@ -206,7 +256,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
             if (event.data === 0 && clip.played) {
               if (event.target.getCurrentTime() < clip.start + CLIP_DURATION - 0.5) {
                 sequence.current = undefined;
-                setStatus('This clip ended early. Check the timestamp or open voting manually.');
+                setStatus('This clip ended early. Scrub below or open voting when ready.');
                 setIndex(null);
               } else callbacks.current.advance();
             }
@@ -216,7 +266,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
             sequence.current = undefined;
             setIndex(null);
             setPlaying(false);
-            setStatus('YouTube can’t play this video here. Try it in YouTube or open voting manually.');
+            setStatus('YouTube can’t play this video here. Open voting when ready.');
           },
           onAutoplayBlocked() { if (current && sequence.current) setBlocked(true); },
         },
@@ -224,9 +274,9 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     }).catch(error => { if (current) setStatus(error.message); });
 
     const timer = window.setInterval(() => {
-      if (!player.current) return;
+      if (!player.current || scrubbingRef.current) return;
       const t = player.current.getCurrentTime();
-      if (Number.isFinite(t) && !scrubbing) setCurrentTime(t);
+      if (Number.isFinite(t)) setCurrentTime(t);
       const total = player.current.getDuration();
       if (Number.isFinite(total) && total > 0) setDuration(total);
       const clip = sequence.current;
@@ -235,7 +285,17 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
       }
     }, 150);
     return () => { current = false; window.clearInterval(timer); instance?.destroy(); player.current = undefined; };
-  }, [song.videoId, demo, scrubbing]);
+  }, [song.videoId, demo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!demo) return;
+    if (!autoStartedRef.current) {
+      autoStartedRef.current = true;
+      void (started ? Promise.resolve(true) : onStartRef.current()).then(ok => {
+        if (ok) runClip(0);
+      });
+    }
+  }, [demo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!demo || index === null) return;
@@ -243,15 +303,17 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     return () => window.clearTimeout(timer);
   }, [demo, index]);
 
-  async function start() {
+  async function replayClips() {
     if (await onStart()) runClip(0);
   }
 
   function seekToTime(seconds: number, autoPlay = true) {
-    const clamped = Math.max(0, Math.min(duration || 600, seconds));
-    // Exit 15s auto-cutoff sequence so user can freely scrub/listen to any part
+    const maxSec = duration > 0 ? duration : 600;
+    const clamped = Math.max(0, Math.min(maxSec, seconds));
+    // Exit auto-cutoff clip sequence so scrubbing/listening works across the whole song
     sequence.current = undefined;
     setIndex(null);
+    setClipsDone(false);
     setCurrentTime(clamped);
     setBlocked(false);
     if (demo) {
@@ -269,148 +331,146 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
       return;
     }
     if (!player.current) return;
-    if (playing) {
-      player.current.pauseVideo();
-    } else {
-      player.current.playVideo();
-    }
+    if (playing) player.current.pauseVideo();
+    else player.current.playVideo();
+  }
+
+  function timeFromClientX(clientX: number) {
+    const track = scrubTrackRef.current;
+    if (!track || !duration) return currentTime;
+    const rect = track.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    return ratio * duration;
+  }
+
+  function startScrub(event: React.PointerEvent<HTMLDivElement>) {
+    if (!ready) return;
+    event.preventDefault();
+    scrubbingRef.current = true;
+    const initial = timeFromClientX(event.clientX);
+    setScrubTime(initial);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      setScrubTime(timeFromClientX(moveEvent.clientX));
+    };
+    const onUp = (upEvent: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      scrubbingRef.current = false;
+      const finalTime = timeFromClientX(upEvent.clientX);
+      setScrubTime(null);
+      seekToTime(finalTime, true);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
 
   const clip1Pct = duration > 0 ? Math.min(100, Math.max(0, (song.clipOne / duration) * 100)) : 0;
   const clip2Pct = duration > 0 ? Math.min(100, Math.max(0, (song.clipTwo / duration) * 100)) : 0;
-  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
+  const progressPct = duration > 0 ? Math.min(100, Math.max(0, (displayTime / duration) * 100)) : 0;
 
   return (
     <div className="vu-live-playback">
       <div className="vu-live-audio-stage">
-        {/* Keep YouTube player mounted and active underneath so audio loads & plays without visual distraction */}
         {!demo && <div className="vu-live-video-hidden" ref={mount} aria-hidden="true" />}
 
         <div className="vu-live-audio-overlay">
           <div className="vu-live-audio-header">
-            <div className="vu-live-audio-art" data-playing={playing || undefined} aria-hidden="true">
-              <Disc3 size={24} />
-            </div>
-            <div className="vu-live-audio-meta">
-              <strong>{song.title}</strong>
-              <span>{song.artist}</span>
-            </div>
             <span className="vu-live-audio-badge">
-              {index !== null ? `Clip ${index + 1} of 2` : playing ? 'Playing audio' : 'Audio only'}
+              {index !== null ? `Playing Clip ${index + 1} of 2` : clipsDone ? 'Clips finished · scrub or open voting' : playing ? 'Playing audio' : 'Audio player'}
             </span>
+            <div className="vu-live-clip-jumps">
+              <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipOne)}>
+                Clip 1 ({timeLabel(song.clipOne)})
+              </button>
+              <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipTwo)}>
+                Clip 2 ({timeLabel(song.clipTwo)})
+              </button>
+              {index === null && (
+                <button type="button" className="vu-live-jump-btn" disabled={!ready} onClick={() => void replayClips()}>
+                  Replay both clips
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="vu-live-lyrics-box" ref={lyricListRef} aria-label="Song lyrics">
-            {allLyrics.length > 0 ? (
+            {lyricsLoading ? (
+              <p className="vu-live-lyrics-empty">Loading lyrics…</p>
+            ) : lyrics.length > 0 ? (
               <div className="vu-live-lyrics-lines">
-                {allLyrics.map((line, i) => {
-                  const prevClip = i > 0 ? allLyrics[i - 1].clip : null;
-                  const showDivider = prevClip !== line.clip;
+                {lyrics.map(line => {
                   const isActive = activeLyricId === line.id;
-                  return (
-                    <div key={line.id} className="vu-live-lyric-group">
-                      {showDivider && (
-                        <button
-                          type="button"
-                          className="vu-live-clip-tag"
-                          onClick={() => seekToTime(line.clip === 1 ? song.clipOne : song.clipTwo)}
-                        >
-                          Clip {line.clip} · {timeLabel(line.clip === 1 ? song.clipOne : song.clipTwo)}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        ref={isActive ? activeLyricRef : undefined}
-                        className="vu-live-lyric-line"
-                        data-active={isActive || undefined}
-                        onClick={() => seekToTime(line.time)}
-                        title={`Jump to ${timeLabel(line.time)}`}
-                      >
-                        <span className="vu-live-lyric-time">{timeLabel(line.time)}</span>
-                        <span>{line.text}</span>
-                      </button>
-                    </div>
+                  return line.time !== null ? (
+                    <button
+                      key={line.id}
+                      type="button"
+                      ref={isActive ? activeLyricRef : undefined}
+                      className="vu-live-lyric-line"
+                      data-active={isActive || undefined}
+                      onClick={() => seekToTime(line.time!)}
+                    >
+                      <span className="vu-live-lyric-time">{timeLabel(Math.floor(line.time))}</span>
+                      <span>{line.text}</span>
+                    </button>
+                  ) : (
+                    <div key={line.id} className="vu-live-lyric-static">{line.text}</div>
                   );
                 })}
               </div>
             ) : (
-              <div className="vu-live-lyrics-empty">
-                <p>No lyrics submitted for this song. Jump to a clip or scrub below:</p>
-                <div className="vu-live-clip-jumps">
-                  <button type="button" className="vu-live-clip-tag" onClick={() => seekToTime(song.clipOne)}>
-                    Clip 1 · {timeLabel(song.clipOne)}
-                  </button>
-                  <button type="button" className="vu-live-clip-tag" onClick={() => seekToTime(song.clipTwo)}>
-                    Clip 2 · {timeLabel(song.clipTwo)}
-                  </button>
-                </div>
-              </div>
+              <p className="vu-live-lyrics-empty">No synced lyrics found for this song. Use the scrub bar or clip buttons below.</p>
             )}
           </div>
 
           <div className="vu-live-audio-controls">
             <div className="vu-live-scrub-row">
-              <span className="vu-live-time">{timeLabel(Math.floor(currentTime))}</span>
-              <div className="vu-live-scrub-track">
+              <span className="vu-live-time">{timeLabel(Math.floor(displayTime))}</span>
+              <div
+                className="vu-live-scrub-track"
+                ref={scrubTrackRef}
+                role="slider"
+                tabIndex={0}
+                aria-label="Seek song position"
+                aria-valuemin={0}
+                aria-valuemax={Math.floor(duration)}
+                aria-valuenow={Math.floor(displayTime)}
+                onPointerDown={startScrub}
+                onKeyDown={event => {
+                  if (event.key === 'ArrowLeft') { event.preventDefault(); seekToTime(currentTime - 5, playing); }
+                  if (event.key === 'ArrowRight') { event.preventDefault(); seekToTime(currentTime + 5, playing); }
+                }}
+              >
                 <div className="vu-live-scrub-fill" style={{ width: `${progressPct}%` }} />
                 <span className="vu-live-scrub-marker" style={{ left: `${clip1Pct}%` }} title={`Clip 1 (${timeLabel(song.clipOne)})`} />
                 <span className="vu-live-scrub-marker" style={{ left: `${clip2Pct}%` }} title={`Clip 2 (${timeLabel(song.clipTwo)})`} />
-                <input
-                  type="range"
-                  aria-label="Seek song position"
-                  min={0}
-                  max={Math.max(1, Math.floor(duration))}
-                  step={1}
-                  value={Math.min(Math.floor(duration), Math.floor(currentTime))}
-                  onPointerDown={() => setScrubbing(true)}
-                  onPointerUp={() => setScrubbing(false)}
-                  onChange={event => {
-                    const next = Number(event.target.value);
-                    setCurrentTime(next);
-                    seekToTime(next, playing);
-                  }}
-                />
+                <span className="vu-live-scrub-thumb" style={{ left: `${progressPct}%` }} />
               </div>
               <span className="vu-live-time">{timeLabel(Math.floor(duration))}</span>
             </div>
 
-            <div className="vu-live-transport-row">
-              <div className="vu-live-transport-left">
-                <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipOne)} title={`Jump to Clip 1 (${timeLabel(song.clipOne)})`}>
-                  Clip 1
+            <div className="vu-live-transport-center">
+              <button type="button" className="vu-live-icon-ctl" aria-label="Back 5 seconds" disabled={!ready} onClick={() => seekToTime(currentTime - 5, playing)}>
+                <RotateCcw size={15} />
+              </button>
+              <button type="button" className="vu-live-play-ctl" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={togglePlayPause}>
+                {playing ? <Pause size={17} /> : <Play size={17} />}
+              </button>
+              <button type="button" className="vu-live-icon-ctl" aria-label="Forward 5 seconds" disabled={!ready} onClick={() => seekToTime(currentTime + 5, playing)}>
+                <RotateCw size={15} />
+              </button>
+              {blocked && (
+                <button type="button" className="vu-hub-button" onClick={() => player.current?.playVideo()}>
+                  Start audio
                 </button>
-                <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipTwo)} title={`Jump to Clip 2 (${timeLabel(song.clipTwo)})`}>
-                  Clip 2
-                </button>
-              </div>
-              <div className="vu-live-transport-center">
-                <button type="button" className="vu-live-icon-ctl" aria-label="Back 5 seconds" disabled={!ready} onClick={() => seekToTime(currentTime - 5, playing)}>
-                  <RotateCcw size={16} />
-                </button>
-                <button type="button" className="vu-live-play-ctl" aria-label={playing ? 'Pause' : 'Play'} disabled={!ready} onClick={togglePlayPause}>
-                  {playing ? <Pause size={18} /> : <Play size={18} />}
-                </button>
-                <button type="button" className="vu-live-icon-ctl" aria-label="Forward 5 seconds" disabled={!ready} onClick={() => seekToTime(currentTime + 5, playing)}>
-                  <RotateCw size={16} />
-                </button>
-              </div>
-              <div className="vu-live-transport-right">
-                {index === null && (
-                  <button className="vu-live-sequence-btn" type="button" disabled={!ready} onClick={() => void start()}>
-                    {started ? 'Replay clips' : demo ? 'Simulate clips' : 'Play both clips'}
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {index !== null && blocked && (
-        <div className="vu-hub-actions">
-          <button type="button" className="vu-hub-button" onClick={() => player.current?.playVideo()}>Resume playback</button>
-        </div>
-      )}
       {status && <p className="vu-hub-error" role="alert">{status}</p>}
     </div>
   );

@@ -39,14 +39,6 @@ function SongForm({ sessionId, song, run, busy, close, add }: {
     </div>
     <p className="vu-hub-note">Each clip plays for 15 seconds.</p>
     <label>Why this song? (optional)<textarea name="pitch" maxLength={400} rows={3} defaultValue={song?.pitch} /></label>
-    <details className="vu-live-extra">
-      <summary>Clip lyrics (optional)</summary>
-      <p className="vu-hub-note">Add lyrics for each clip if the YouTube captions don’t have them.</p>
-      <div className="vu-hub-fields">
-        <label>Clip 1 lyrics<textarea name="lyrics1" rows={3} maxLength={500} defaultValue={song?.lyricsOne} /></label>
-        <label>Clip 2 lyrics<textarea name="lyrics2" rows={3} maxLength={500} defaultValue={song?.lyricsTwo} /></label>
-      </div>
-    </details>
     {error && <p className="vu-hub-error" role="alert">{error}</p>}
     <div className="vu-hub-actions">
       <button className="vu-hub-button" disabled={busy}>{song ? 'Save changes' : 'Add song'}</button>
@@ -166,7 +158,7 @@ function Tally({ item, session, run, busy }: { item: LiveItem; session: LiveSess
     <h3>Sort this song</h3>
     <div className="vu-live-choices">
       {choices.map(choice => <button className="vu-hub-secondary" data-choice={choice} key={choice} aria-pressed={item.decision === choice}
-        disabled={busy} onClick={() => void run('assign', { ...context, choice })}>{label(choice)} pile</button>)}
+        disabled={busy} onClick={() => void run('assign', { ...context, choice })}>{label(choice)}</button>)}
     </div>
     <button className="vu-hub-button vu-live-top" disabled={busy || !item.decision} onClick={() => void run('advance', context)}>
       {item.position === item.queueSize ? 'Finish round' : 'Next song'}
@@ -202,8 +194,8 @@ function RehearsalVote({ state, hostMode, run, busy, remaining, demo }: {
     {item.song.pitch && <p className="vu-live-pitch">{item.song.pitch}</p>}
     {host && (item.phase === 'queued' || item.phase === 'listening') && <>
       <ClipPlayback key={item.id} song={item.song} started={item.phase === 'listening'} demo={demo}
-        onStart={() => run('play', context)} onComplete={() => void run('open', context)} />
-      <button className="vu-hub-secondary vu-live-top" disabled={busy} onClick={() => void run('open', context)}>Open voting manually</button>
+        onStart={() => run('play', context)} onComplete={() => {}} />
+      <button className="vu-hub-button vu-live-top" disabled={busy} onClick={() => void run('open', context)}>Open voting</button>
     </>}
     {!host && (item.phase === 'queued' || item.phase === 'listening') && <div className="vu-live-top">
       <p>{item.phase === 'listening' ? 'Listen on the host’s screen. Voting opens after both clips.' : 'Waiting for the host to play the clips.'}</p>
@@ -324,7 +316,7 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false, h
     {state && session?.phase === 'live' && <RehearsalVote state={state} hostMode={officer}
       run={run} busy={busy} remaining={remaining} demo={demo} />}
     {state && session?.phase === 'finished' && officer && <section className="vu-hub-card">
-      <h3>Final piles</h3>
+      <h3>Results</h3>
       <div className="vu-live-piles">{choices.map(choice => <div key={choice}><h4>{label(choice)}</h4>
         {(state.songs ?? []).filter(song => song.pile === choice).map(song => <p key={song.id}>{song.title}</p>)}
       </div>)}</div>
