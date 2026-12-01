@@ -1,5 +1,5 @@
 import type { Rehearsal } from '../memberHub/api';
-import { formatTime, type Song } from './catalog';
+import { formatTime, songSlug, type Song } from './catalog';
 
 export type PracticeBookmark = {
   time: number;
@@ -117,7 +117,7 @@ export function parseRehearsalTargets(rehearsal: Rehearsal | undefined, songs: S
 
 export function targetPracticeUrl(target: RehearsalTargetItem, autoLoop = false): string {
   if (!target.song) return '/rehearsal';
-  const params = new URLSearchParams({ song: target.song.id });
+  const params = new URLSearchParams({ song: songSlug(target.song.title) || target.song.id });
   if (target.startMeasure) params.set('m', String(target.startMeasure));
   if (target.endMeasure) params.set('end', String(target.endMeasure));
   if (autoLoop) params.set('loop', '1');

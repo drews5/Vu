@@ -205,7 +205,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
     setBusy('deleting');
     setError('');
     try {
-      await deleteSong(initialSong.id);
+      await deleteSong(initialSong);
       deleted(initialSong.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not delete the song. Try again.');

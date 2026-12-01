@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowUpRight, CalendarDays, ChevronDown, CircleUserRound, Clock,
-  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Music2,
-  Pencil, ShieldCheck, UserCheck,
+  ArrowUpRight, CalendarDays, Clock,
+  FileText, Headphones, LayoutGrid, LockKeyhole, MapPin, Music2,
+  Pencil, ShieldCheck,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
-import { fetchSongs, readSetting, type Song } from '../rehearsal/catalog';
+import { fetchSongs, readSetting, songPracticeUrl, type Song } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets } from '../rehearsal/targets';
 import { DEFAULT_MD_PICK_SONG_ID, normalizeRecentSongs } from '../rehearsal/usage';
@@ -24,6 +24,7 @@ import { HubDemos } from '../memberHub/Demos';
 import { mergeQuickLinks, Officers, ResourceForm, type QuickLinkEntry } from '../memberHub/Officers';
 import { FormsView, OpenForms } from '../memberHub/FormBanners';
 import { UsageStatsCard } from '../memberHub/UsageStatsCard';
+import { AccountMenu } from '../memberHub/AccountMenu';
 import { fetchUpcomingHubEvents, getLocalUpcomingEvents, type HubEvent } from '../memberHub/upcomingEvents';
 import '../styles/member-hub.css';
 
@@ -301,7 +302,7 @@ function Overview({
           {(resumeSong || recommendedSong) && (
             <div className="vu-hub-featured-songs">
               {resumeSong && (
-                <Link to={`/rehearsal?song=${encodeURIComponent(resumeSong.id)}`} className="vu-hub-resume-card">
+                <Link to={songPracticeUrl(resumeSong)} className="vu-hub-resume-card">
                   <div className="vu-hub-resume-copy">
                     <span className="vu-hub-sublabel">{lastSongId ? 'Continue practicing' : 'Start practicing'}</span>
                     <strong>{resumeSong.title}</strong>
@@ -312,7 +313,7 @@ function Overview({
 
               {recommendedSong && (
                 <div className="vu-hub-md-pick-wrap">
-                  <Link to={`/rehearsal?song=${encodeURIComponent(recommendedSong.id)}`} className="vu-hub-md-pick-card">
+                  <Link to={songPracticeUrl(recommendedSong)} className="vu-hub-md-pick-card">
                     <div className="vu-hub-md-pick-copy">
                       <span className="vu-hub-sublabel">Music director pick</span>
                       <strong>{recommendedSong.title}</strong>
@@ -354,7 +355,7 @@ function Overview({
               <span id="vu-hub-all-songs-label" className="vu-hub-sublabel">All songs</span>
               <nav className="vu-hub-song-pills" aria-labelledby="vu-hub-all-songs-label">
                 {songs.map(song => (
-                  <Link key={song.id} to={`/rehearsal?song=${encodeURIComponent(song.id)}`} className="vu-hub-song-pill">
+                  <Link key={song.id} to={songPracticeUrl(song)} className="vu-hub-song-pill">
                     <span>{song.title}</span>
                   </Link>
                 ))}
@@ -538,9 +539,7 @@ export function MemberHub() {
   const [mdRecommended, setMdRecommended] = useState<RecommendedSongInfo | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
-  const [accountOpen, setAccountOpen] = useState(false);
   const working = useRef(false);
-  const accountMenu = useRef<HTMLDivElement>(null);
 
   const staff = hub?.member.role === 'officer';
   const memberView = Boolean(hub?.member.memberView);
@@ -638,23 +637,6 @@ export function MemberHub() {
     };
   }, [hub?.member.id, code, syncCompanionData]);
 
-  // Dismiss account popover on outside tap or Escape
-  useEffect(() => {
-    if (!accountOpen) return;
-    function onPointer(event: MouseEvent) {
-      if (accountMenu.current && !accountMenu.current.contains(event.target as Node)) setAccountOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setAccountOpen(false);
-    }
-    window.addEventListener('mousedown', onPointer);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onPointer);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [accountOpen]);
-
   function begin() {
     if (working.current) return false;
     working.current = true;
@@ -684,7 +666,6 @@ export function MemberHub() {
   }
 
   function signOut() {
-    setAccountOpen(false);
     void endSession(code).catch(() => {});
     saveMemberSession('');
     setCode('');
@@ -718,7 +699,6 @@ export function MemberHub() {
       const enabled = !memberView;
       await setMemberView(code, enabled);
       setHub(current => current && ({ ...current, member: { ...current.member, memberView: enabled } }));
-      setAccountOpen(false);
     } catch (problem) { handleError(problem); }
     finally { finish(); }
   }
@@ -767,11 +747,11 @@ export function MemberHub() {
   if (rehearsalAppSignIn) {
     return (
       <div className="vu-hub vu-hub-rehearsal-signin">
-        <Seo title="Rehearsal Room | Vocal U" description="Member sign-in for the Vocal U Rehearsal Room." path="/s" image={null} noindex />
+        <Seo title="Practice | Vocal U" description="Member sign-in for Vocal U Practice." path="/s" image={null} noindex />
         <div className="vu-hub-container">
           <div className="vu-hub-guest-hero">
             <img src="/favicon.png" width={40} height={40} alt="Vocal U" />
-            <h1>Rehearsal Room</h1>
+            <h1>Practice</h1>
           </div>
           {error && <div className="vu-hub-banner" role="alert">{error}</div>}
           {signInPanel}
@@ -806,45 +786,22 @@ export function MemberHub() {
               {officer && <Link to="/s?view=officers" aria-current={view === 'officers' ? 'page' : undefined}>Officers</Link>}
               {officer && <Link to="/s?view=demos" aria-current={view === 'demos' ? 'page' : undefined}>Demos</Link>}
               <Link to="/rehearsal" className="vu-hub-nav-rehearse">
-                <Headphones size={14} aria-hidden="true" /> Rehearsal Room
+                <Headphones size={14} aria-hidden="true" /> Practice
               </Link>
             </nav>
           )}
 
           <div className="vu-hub-top-right">
             {hub && (
-              <div className="vu-account-wrap" ref={accountMenu}>
-                <button
-                  type="button"
-                  className="vu-account-pill"
-                  aria-label="Account menu"
-                  aria-expanded={accountOpen}
-                  aria-haspopup="menu"
-                  onClick={() => setAccountOpen(open => !open)}
-                >
-                  <CircleUserRound size={21} aria-hidden="true" />
-                  <ChevronDown size={14} aria-hidden="true" />
-                </button>
-                {accountOpen && (
-                  <div className="vu-account-popover" role="menu">
-                    <div className="vu-account-info">
-                      <strong>{hub.member.name}</strong>
-                      <span>{staff ? 'Officer' : 'Member'}{detectedPart ? ` · ${detectedPart}` : ''}</span>
-                    </div>
-                    {staff && (
-                      <button type="button" className="vu-account-item" role="menuitemcheckbox" aria-checked={memberView}
-                        disabled={busy} onClick={() => void toggleMemberView()}>
-                        <UserCheck size={15} aria-hidden="true" />
-                        <span>{memberView ? 'Exit member preview' : 'Preview as member'}</span>
-                      </button>
-                    )}
-                    <button type="button" className="vu-account-item is-danger" role="menuitem" disabled={busy} onClick={signOut}>
-                      <LogOut size={15} aria-hidden="true" />
-                      <span>Sign out</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+              <AccountMenu
+                name={hub.member.name}
+                staff={staff}
+                detectedPart={detectedPart}
+                memberView={memberView}
+                busy={busy}
+                onToggleMemberView={() => void toggleMemberView()}
+                onSignOut={signOut}
+              />
             )}
           </div>
         </div>

@@ -48,10 +48,10 @@ export function UsageStatsCard({
   const inactiveCount = Math.max(0, data.byMember.length - practicedMembers.length);
 
   return (
-    <section className={compact ? 'vu-usage-panel is-compact' : 'vu-hub-card vu-usage-card'} aria-label="Rehearsal room usage stats">
+    <section className={compact ? 'vu-usage-panel is-compact' : 'vu-hub-card vu-usage-card'} aria-label="Practice usage stats">
       <div className="vu-hub-card-head">
         <div>
-          <h2>{compact ? 'Usage stats' : 'Rehearsal room usage'}</h2>
+          <h2>{compact ? 'Usage stats' : 'Practice usage'}</h2>
         </div>
         <div className="vu-usage-tabs" role="tablist" aria-label="Usage breakdown">
           <button type="button" role="tab" aria-selected={tab === 'songs'} onClick={() => setTab('songs')}>By song</button>

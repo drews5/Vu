@@ -27,6 +27,21 @@ export function formatPartLabel(label?: string): string {
   return label;
 }
 
+export function songSlug(title: string): string {
+  return title.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+export function findSongByParam(songs: Song[], param: string | null | undefined): Song | undefined {
+  if (!param) return undefined;
+  const slug = songSlug(param);
+  return songs.find(song => song.id === param)
+    ?? (slug ? songs.find(song => songSlug(song.title) === slug) : undefined);
+}
+
+export function songPracticeUrl(song: Song): string {
+  return `/rehearsal?song=${encodeURIComponent(songSlug(song.title) || song.id)}`;
+}
+
 export const alumniSong: Song = {
   id: 'all-for-us-alumni',
   title: 'All For Us',
@@ -107,7 +122,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export async function fetchSongs(signal?: AbortSignal) {
   const result = await request<{ songs: Song[] }>('/songs', { signal });
-  return result.songs.sort((a, b) => a.title.localeCompare(b.title));
+  return result.songs
+    .filter(song => song.collection !== '__deleted__')
+    .sort((a, b) => a.title.localeCompare(b.title));
 }
 
 export function uploadFile(key: string, file: File) {
@@ -123,6 +140,11 @@ export async function publishSong(song: Song) {
   return result.song;
 }
 
-export async function deleteSong(id: string) {
-  await request('/songs/' + id, { method: 'DELETE' });
+export async function deleteSong(song: Song) {
+  // Media worker CORS allows GET/HEAD/PUT/OPTIONS, so soft-delete via PUT
+  await request('/songs/' + song.id, {
+    method: 'PUT',
+    body: JSON.stringify({ ...song, collection: '__deleted__' }),
+    headers: { 'Content-Type': 'application/json' },
+  });
 }

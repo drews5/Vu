@@ -189,7 +189,7 @@ export function Rehearsals({
             <a className="vu-hub-secondary" href="https://docs.google.com/document/d/1QkHRktAzkO4Z6T9qjxq0HkXpqjGz_lR0dCdra5MXSTM/edit" target="_blank" rel="noreferrer">
               <ExternalLink size={14} aria-hidden="true" /> Calendar doc
             </a>
-            <Link to="/rehearsal" className="vu-hub-button">Rehearsal Room</Link>
+            <Link to="/rehearsal" className="vu-hub-button">Practice</Link>
           </div>
         )}
         {edit && !editing && (

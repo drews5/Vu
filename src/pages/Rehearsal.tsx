@@ -6,8 +6,9 @@ import {
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
-import { alumniSong, fetchSongs, formatPartLabel, type Song } from '../rehearsal/catalog';
-import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type Rehearsal as RehearsalEvent } from '../memberHub/api';
+import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, songSlug, type Song } from '../rehearsal/catalog';
+import { endSession, HubError, readHub, readPracticeData, readRehearsals, readRoster, setMemberView as updateMemberView, type Rehearsal as RehearsalEvent } from '../memberHub/api';
+import { AccountMenu } from '../memberHub/AccountMenu';
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
 import { Player, type MemberDirectorInfo } from '../rehearsal/Player';
@@ -139,12 +140,17 @@ function SongList({
 }
 
 function Workspace({
-  alumni, token, memberDefaultPart, memberInfo, fullscreen, toggleFullscreen,
+  alumni, token, memberDefaultPart, memberInfo, accountStaff = false, memberView = false,
+  onToggleMemberView, onSignOut, fullscreen, toggleFullscreen,
 }: {
   alumni: boolean;
   token?: string;
   memberDefaultPart?: string;
   memberInfo?: MemberDirectorInfo;
+  accountStaff?: boolean;
+  memberView?: boolean;
+  onToggleMemberView?: () => void;
+  onSignOut?: () => void;
   fullscreen: boolean;
   toggleFullscreen: () => void;
 }) {
@@ -216,7 +222,7 @@ function Workspace({
   }, [mobileList]);
 
   const requested = params.get('song') ?? readSetting('last-song', '');
-  const song = alumni ? alumniSong : songs.find(item => item.id === requested) ?? songs[0];
+  const song = alumni ? alumniSong : findSongByParam(songs, requested) ?? songs[0];
   const collections = ['Fall 2026', ...new Set(songs.map(item => item.collection).filter(name => name !== 'Fall 2026'))];
   const upcoming = useMemo(() => nextTargetRehearsal(rehearsals, todayCentral()), [rehearsals]);
   const consumedUrlTarget = useRef('');
@@ -224,7 +230,7 @@ function Workspace({
   useEffect(() => {
     if (alumni || !song) return;
     const urlSong = params.get('song');
-    if (urlSong && urlSong !== song.id) return;
+    if (urlSong && urlSong !== song.id && songSlug(urlSong) !== songSlug(song.title)) return;
     const m = Number(params.get('m'));
     const end = Number(params.get('end'));
     const loop = params.get('loop') === '1';
@@ -243,8 +249,10 @@ function Workspace({
   }, [alumni, params, song]);
 
   function openSong(id: string) {
-    saveSetting('last-song', id);
-    setParams({ song: id }, { replace: false });
+    const target = songs.find(item => item.id === id) ?? findSongByParam(songs, id);
+    const paramValue = target ? (songSlug(target.title) || target.id) : id;
+    saveSetting('last-song', target?.id ?? id);
+    setParams({ song: paramValue }, { replace: false });
     if (mobileList) listButton.current?.focus();
     setMobileList(false);
   }
@@ -337,7 +345,7 @@ function Workspace({
           )}
           <Link to={alumni ? '/media' : '/s'} aria-label={alumni ? 'Back to Vocal U Media' : 'Back to Member Hub'} className="vu-rehearsal-brand">
             <img src="/favicon.png" alt="Vocal U" width={30} height={30} />
-            <span>Rehearsal Room</span>
+            <span>Practice</span>
           </Link>
         </div>
         <div className="vu-bar-right">
@@ -349,6 +357,16 @@ function Workspace({
                 <span>Schedule</span>
               </Link>
               <Link to="/s" className="vu-outline vu-hub-back-link"><span>Member Hub</span></Link>
+              {memberInfo && onSignOut && (
+                <AccountMenu
+                  name={memberInfo.name}
+                  staff={accountStaff}
+                  detectedPart={preferredPart}
+                  memberView={memberView}
+                  onToggleMemberView={onToggleMemberView}
+                  onSignOut={onSignOut}
+                />
+              )}
             </>
           )}
         </div>
@@ -402,7 +420,7 @@ function Workspace({
       ) : (
         <div className="vu-empty-song">
           <Headphones size={28} />
-          <h1>Rehearsal Room</h1>
+          <h1>Practice</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
             loading ? <p role="status">Loading songs…</p> :
             canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button> :
@@ -437,11 +455,13 @@ function Workspace({
 export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const { search } = useLocation();
   const [standalone] = useState(isStandaloneApp);
-  const [token] = useState(readMemberSession);
+  const [token, setToken] = useState(readMemberSession);
   const [loadingPractice, setLoadingPractice] = useState(Boolean(token) && !alumni);
   const [practice, setPractice] = useState<ReturnType<typeof createPracticeSettings> | null>(null);
   const [memberDefaultPart, setMemberDefaultPart] = useState<string>();
   const [memberInfo, setMemberInfo] = useState<MemberDirectorInfo>();
+  const [accountStaff, setAccountStaff] = useState(false);
+  const [memberView, setMemberView] = useState(false);
   const [practiceError, setPracticeError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -479,6 +499,8 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       const canDirect = !memberPreview && (defaultMd || isOfficer);
       const canSeeUsage = !memberPreview && isUsageStatsRole(memberName);
       const canUpload = isPresident || (!memberPreview && (defaultMd || isOfficer));
+      setAccountStaff(isOfficer);
+      setMemberView(memberPreview);
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
@@ -587,12 +609,31 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     }
   }, [fullscreen, standalone]);
 
+  const handleToggleMemberView = useCallback(async () => {
+    if (!token) return;
+    const next = !memberView;
+    try {
+      await updateMemberView(token, next);
+      setMemberView(next);
+      setRetry(value => value + 1);
+    } catch { /* Ignore preview toggle errors. */ }
+  }, [token, memberView]);
+
+  const handleSignOut = useCallback(() => {
+    if (token) void endSession(token).catch(() => {});
+    saveMemberSession('');
+    setToken('');
+    setPractice(null);
+  }, [token]);
+
   return <div className="vu-rehearsal" data-fullscreen={fullscreen} data-standalone={standalone} ref={rootRef}>
-    <Seo title={alumni ? 'All For Us | Vocal U' : 'Rehearsal | Vocal U'} path={alumni ? '/alumni/all-for-us' : '/rehearsal'}
-      description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U rehearsal tracks and sheet music.'} noindex />
+    <Seo title={alumni ? 'All For Us | Vocal U' : 'Practice | Vocal U'} path={alumni ? '/alumni/all-for-us' : '/rehearsal'}
+      description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U practice tracks and sheet music.'} noindex />
     {alumni ? <Workspace alumni fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       : practice ? <PracticeSettings.Provider value={practice}>
         <Workspace alumni={alumni} token={token} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
+          accountStaff={accountStaff} memberView={memberView}
+          onToggleMemberView={() => void handleToggleMemberView()} onSignOut={handleSignOut}
           fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       </PracticeSettings.Provider>
       : loadingPractice ? <div className="vu-empty-song" role="status">Opening practice…</div>
