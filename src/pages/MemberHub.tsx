@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
+import { isStandaloneApp } from '../utils/standaloneApp';
 import { fetchSongs, readSetting, type Song } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
@@ -551,6 +552,7 @@ export function MemberHub() {
   const { state } = useLocation();
   const rehearsalSearch = state?.rehearsalSearch;
   const forRehearsal = typeof rehearsalSearch === 'string' && (rehearsalSearch === '' || rehearsalSearch.startsWith('?'));
+  const rehearsalAppSignIn = forRehearsal && isStandaloneApp();
   const [code, setCode] = useState(readMemberSession);
   const [hub, setHub] = useState<HubState | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
@@ -586,12 +588,13 @@ export function MemberHub() {
   }, []);
 
   useEffect(() => {
+    if (rehearsalAppSignIn) return;
     const controller = new AbortController();
     fetchUpcomingHubEvents(controller.signal).then(list => {
       if (!controller.signal.aborted) setEvents(list);
     }).catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [rehearsalAppSignIn]);
 
   useEffect(() => {
     const remembered = readMemberSession();
@@ -783,6 +786,22 @@ export function MemberHub() {
 
   if (forRehearsal && hub) {
     return <Navigate to={{ pathname: '/rehearsal', search: rehearsalSearch }} replace />;
+  }
+
+  if (rehearsalAppSignIn) {
+    return (
+      <div className="vu-hub vu-hub-rehearsal-signin">
+        <Seo title="Rehearsal Room | Vocal U" description="Member sign-in for the Vocal U Rehearsal Room." path="/s" image={null} noindex />
+        <div className="vu-hub-container">
+          <div className="vu-hub-guest-hero">
+            <img src="/favicon.png" width={40} height={40} alt="Vocal U" />
+            <h1>Rehearsal Room</h1>
+          </div>
+          {error && <div className="vu-hub-banner" role="alert">{error}</div>}
+          {signInPanel}
+        </div>
+      </div>
+    );
   }
 
   const rawSavedPart = hub && typeof practice?.settings?.part === 'string' ? practice.settings.part : '';

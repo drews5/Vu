@@ -18,7 +18,7 @@
   isolation: isolate;
   font-family: var(--font-body);
 }
-.vu-rehearsal[data-fullscreen=true] {
+.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true]) {
   position: fixed;
   top: var(--rehearsal-view-top, 0px);
   left: var(--rehearsal-view-left, 0px);
@@ -28,7 +28,10 @@
   overflow: hidden;
   z-index: 999;
 }
-html:has(.vu-rehearsal[data-fullscreen=true]) { overflow: hidden; }
+.vu-rehearsal[data-standalone=true] {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { overflow: hidden; }
 .vu-rehearsal:is(:fullscreen, :-webkit-full-screen) {
   inset: 0;
   width: 100%;

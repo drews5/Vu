@@ -6,6 +6,7 @@ import { Footer } from './components/Footer';
 import { GlobalHaptics } from './components/GlobalHaptics';
 import { HelmetProvider } from 'react-helmet-async';
 import { springShowcasePath } from './utils/eventRoutes';
+import { isStandaloneApp } from './utils/standaloneApp';
 import currentShowcase from './data/currentShowcase.json';
 
 const Analytics = lazy(() => import('@vercel/analytics/react').then((m) => ({ default: m.Analytics })));
@@ -86,7 +87,9 @@ function ProductionInstrumentation() {
 
 function AppContent() {
   const location = useLocation();
-  const path = location.pathname.replace(/\/$/, '');
+  const [homeLaunchKey] = useState(() => location.pathname === '/' && isStandaloneApp() ? location.key : null);
+  const launchRehearsal = location.pathname === '/' && homeLaunchKey === location.key;
+  const path = launchRehearsal ? '/rehearsal' : location.pathname.replace(/\/$/, '');
   const hideHeaderFooter = ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
 
   return (
@@ -100,7 +103,7 @@ function AppContent() {
           <Suspense fallback={<PageLoader />}>
             <AnimatePresence mode="wait">
               <Routes location={location} key={location.pathname}>
-                <Route path="/" element={<Home />} />
+                <Route path="/" element={launchRehearsal ? <Navigate to="/rehearsal" replace /> : <Home />} />
                 <Route path="/about" element={<About />} />
                 <Route path="/members" element={<Members />} />
                 <Route path="/media" element={<Media />} />

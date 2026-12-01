@@ -295,6 +295,14 @@
 }
 
 /* Guest Layout */
+.vu-hub-rehearsal-signin {
+  display: grid;
+  align-items: safe center;
+  padding-block: 24px;
+}
+
+.vu-hub-rehearsal-signin .vu-hub-container { max-width: 440px; }
+
 .vu-hub-guest-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);

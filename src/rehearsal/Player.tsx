@@ -271,6 +271,7 @@ export function Player({
     saveSettingAccount('recent-songs', nextRecent);
     saveSettingAccount('score-part:recent-songs', nextRecent);
     if (memberInfo?.token) {
+      saveSettingAccount('last-song', song.id);
       recordPersonalUsage(song.id, 0, musicOn ? 'audio' : 'scroll', formatPartLabel(partTrack?.label), true, memberInfo.name, memberInfo.token, saveSettingAccount);
     }
 
@@ -455,9 +456,16 @@ export function Player({
 
   useEffect(() => {
     const persist = () => saveSettingAccount('time:' + song.id, lastPosition.current);
+    const persistWhenHidden = () => { if (document.hidden) persist(); };
     const interval = window.setInterval(persist, 1500);
+    document.addEventListener('visibilitychange', persistWhenHidden);
     window.addEventListener('pagehide', persist);
-    return () => { clearInterval(interval); window.removeEventListener('pagehide', persist); persist(); };
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', persistWhenHidden);
+      window.removeEventListener('pagehide', persist);
+      persist();
+    };
   }, [song.id, saveSettingAccount]);
 
   // Collect active rehearsal time while audio plays or silent auto-scroll runs

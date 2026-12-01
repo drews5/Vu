@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
+import { isStandaloneApp } from '../utils/standaloneApp';
 import { alumniSong, fetchSongs, formatPartLabel, type Song } from '../rehearsal/catalog';
 import { HubError, readHub, readPracticeData, readRehearsals, readRoster, type Rehearsal as RehearsalEvent } from '../memberHub/api';
 import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
@@ -412,6 +413,7 @@ function Workspace({
 
 export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const { search } = useLocation();
+  const [standalone] = useState(isStandaloneApp);
   const [token] = useState(readMemberSession);
   const [loadingPractice, setLoadingPractice] = useState(Boolean(token) && !alumni);
   const [practice, setPractice] = useState<ReturnType<typeof createPracticeSettings> | null>(null);
@@ -422,6 +424,16 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const wasNativeFullscreen = useRef(false);
+  const fillsWindow = standalone || fullscreen;
+
+  useLayoutEffect(() => {
+    if (!standalone) return;
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (!viewport) return;
+    const original = viewport.content;
+    viewport.content = `${original}, viewport-fit=cover`;
+    return () => { viewport.content = original; };
+  }, [standalone]);
 
   useEffect(() => {
     if (alumni || !token) return;
@@ -499,7 +511,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   useLayoutEffect(() => {
     const host = rootRef.current;
     const viewport = window.visualViewport;
-    if (!fullscreen || !host || !viewport) return;
+    if (!fillsWindow || !host || !viewport) return;
 
     const fitViewport = () => {
       host.style.setProperty('--rehearsal-view-left', `${viewport.offsetLeft}px`);
@@ -519,9 +531,13 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       host.style.removeProperty('--rehearsal-view-width');
       host.style.removeProperty('--rehearsal-view-height');
     };
-  }, [fullscreen]);
+  }, [fillsWindow]);
 
   const toggleFullscreen = useCallback(async () => {
+    if (standalone) {
+      setFullscreen(expanded => !expanded);
+      return;
+    }
     const host = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
     if (!host) return;
     if (!fullscreen) {
@@ -546,9 +562,9 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
         } catch { setFullscreen(fullscreenElement() === host); }
       }
     }
-  }, [fullscreen]);
+  }, [fullscreen, standalone]);
 
-  return <div className="vu-rehearsal" data-fullscreen={fullscreen} ref={rootRef}>
+  return <div className="vu-rehearsal" data-fullscreen={fullscreen} data-standalone={standalone} ref={rootRef}>
     <Seo title={alumni ? 'All For Us | Vocal U' : 'Rehearsal | Vocal U'} path={alumni ? '/alumni/all-for-us' : '/rehearsal'}
       description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U rehearsal tracks and sheet music.'} noindex />
     {alumni ? <Workspace alumni fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
@@ -556,7 +572,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
         <Workspace alumni={alumni} token={token} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
           fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       </PracticeSettings.Provider>
-      : loadingPractice ? <p className="vu-upload-loading" role="status">Opening practice…</p>
+      : loadingPractice ? <div className="vu-empty-song" role="status">Opening practice…</div>
       : practiceError ? <div className="vu-rehearsal-gate"><section className="vu-gate-card">
         <p>Couldn’t load your practice settings.</p><button type="button" className="vu-primary" onClick={() => setRetry(value => value + 1)}>Retry</button>
       </section></div>
