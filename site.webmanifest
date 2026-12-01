@@ -1,13 +1,20 @@
 {
-  "name": "Vocal U A Cappella",
+  "id": "/",
+  "name": "Vocal U Rehearsal",
   "short_name": "Vocal U",
-  "description": "Gender-inclusive a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.",
-  "start_url": "/",
+  "description": "Practice Vocal U arrangements with scores, voice-part tracks, and measure loops.",
+  "start_url": "/rehearsal",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
-  "theme_color": "#8FA8C8",
+  "theme_color": "#ffffff",
   "icons": [
+    {
+      "src": "/rehearsal-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/favicon.png",
       "sizes": "512x512",
