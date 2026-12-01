@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  CalendarDays, ChevronRight, Headphones, LockKeyhole, Music2,
+  CalendarDays, Headphones, LockKeyhole,
   PanelLeftClose, PanelLeftOpen, Pencil, Plus, Repeat2, Search, Star,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';

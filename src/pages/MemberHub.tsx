@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
-<<<<<<< HEAD
   ArrowUpRight, CalendarDays, ChevronDown, CircleUserRound, Clock,
   FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Music2,
-  Pencil, Repeat2, ShieldCheck, UserCheck,
-=======
-  ArrowUpRight, CalendarDays, ChevronDown, Clock,
-  FileText, Headphones, LayoutGrid, LockKeyhole, LogOut, MapPin, Mic2,
   Pencil, ShieldCheck, UserCheck,
->>>>>>> 463d6556 (Update all-gender copy, Fall 2026 repertoire, MuseScore/piano conversion, song editing, auto-hide bar, and Member Hub UX)
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
