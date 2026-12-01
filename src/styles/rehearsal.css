@@ -13,18 +13,26 @@
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  min-height: 460px;
+  min-height: 0;
   margin-inline: -12px;
   isolation: isolate;
   font-family: var(--font-body);
 }
 .vu-rehearsal[data-fullscreen=true] {
   position: fixed;
-  inset: 0;
+  top: var(--rehearsal-view-top, 0px);
+  left: var(--rehearsal-view-left, 0px);
   margin: 0 !important;
-  width: 100vw;
-  height: 100dvh;
+  width: var(--rehearsal-view-width, 100vw);
+  height: var(--rehearsal-view-height, 100dvh);
+  overflow: hidden;
   z-index: 999;
+}
+html:has(.vu-rehearsal[data-fullscreen=true]) { overflow: hidden; }
+.vu-rehearsal:is(:fullscreen, :-webkit-full-screen) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .vu-rehearsal :is(h1, h2) {
   font-family: 'Yearbook Solid', 'Graduate', 'Georgia', serif;
@@ -772,22 +780,9 @@
 
 .vu-measure-pill-wrap {
   position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
   z-index: 15;
   width: max-content;
-  max-width: min(440px, calc(100% - 16px));
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-.vu-measure-pill-wrap.is-floating {
-  bottom: auto;
-  transform: none;
   max-width: calc(100% - 16px);
-  align-items: flex-start;
 }
 .vu-measure-pill-inner {
   display: flex;
@@ -1406,7 +1401,6 @@
   .vu-transport-controls { gap: 4px; }
   .vu-play-group, .vu-play-tools { gap: 5px; }
   .vu-corner-measure-wrap { bottom: 8px; right: 8px; }
-  .vu-measure-pill-wrap:not(.is-anchored) { bottom: 44px; font-size: 0.74rem; }
   .vu-status-chip { display: none; }
   .vu-upload-meta { grid-template-columns: minmax(0, 1fr) minmax(118px, 36%); }
   .vu-upload input:not([type=file]), .vu-gate-card input, .vu-measure-note-form input, .vu-corner-measure-edit input { font-size: 16px; }

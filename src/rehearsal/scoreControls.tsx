@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { Eraser, Highlighter, PenLine, Pencil, Trash2, Undo2, X } from 'lucide-react';
 import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { MeasurePill } from './MeasurePill';
@@ -244,11 +244,25 @@ export function CornerDrawControl({
   );
 }
 
+type MeasureAnchor = { x: number; y: number };
+export type MeasureSelection = { measure: number; anchor?: MeasureAnchor };
+
+export function measureTapAnchor(event: MouseEvent<HTMLElement>): MeasureAnchor | undefined {
+  const isTouch = 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch';
+  if (!event.detail || (!isTouch && !window.matchMedia('(pointer: coarse)').matches)) return;
+  const rect = event.currentTarget.closest('[data-measure]')?.getBoundingClientRect();
+  if (!rect?.width || !rect.height) return;
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
 export function FloatingMeasureOverlay({
   scoreRootRef,
   scrollContainer,
   hasMeasureGrid = true,
-  selectedMeasure,
+  selection,
   flag,
   mdMark,
   isMoving,
@@ -266,7 +280,7 @@ export function FloatingMeasureOverlay({
   scoreRootRef: RefObject<HTMLElement | null>;
   scrollContainer: HTMLElement | null;
   hasMeasureGrid?: boolean;
-  selectedMeasure?: number;
+  selection?: MeasureSelection;
   flag?: PracticeBookmark;
   mdMark?: MeasureDynamicMark;
   isMoving: boolean;
@@ -282,64 +296,58 @@ export function FloatingMeasureOverlay({
   onClose: () => void;
 }) {
   const pillWrapRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ left: number; top: number; visible: boolean }>({
-    left: 0,
-    top: 0,
-    visible: false,
-  });
+  const [coords, setCoords] = useState<{ left: number; top: number } | null>(null);
+  const selectedMeasure = selection?.measure;
+  const anchor = selection?.anchor;
 
   const recompute = useCallback(() => {
     const root = scoreRootRef.current;
-    if (selectedMeasure === undefined || !root) {
-      setCoords(c => (c.visible ? { ...c, visible: false } : c));
+    const wrap = pillWrapRef.current;
+    if (selectedMeasure === undefined || !root || !wrap) {
+      setCoords(null);
       return;
     }
 
     const rootRect = root.getBoundingClientRect();
-    const wrap = pillWrapRef.current;
-    const pillW = wrap?.offsetWidth || 220;
-    const pillH = wrap?.offsetHeight || 42;
-    const targetEl = root.querySelector<HTMLElement>(`[data-measure="${selectedMeasure}"]`);
-
-    if (!targetEl) {
-      if (hasMeasureGrid) {
-        // Target page unmounted because user scrolled > 1 page away
-        setCoords(c => (c.visible ? { ...c, visible: false } : c));
-        return;
-      }
-      const left = Math.max(8, (rootRect.width - pillW) / 2);
-      const top = Math.max(46, rootRect.height - pillH - 46);
-      setCoords({ left, top, visible: true });
+    const scrollRect = scrollContainer?.getBoundingClientRect() ?? rootRect;
+    const visual = window.visualViewport;
+    const visibleLeft = Math.max(rootRect.left, scrollRect.left, visual?.offsetLeft ?? 0);
+    const visibleRight = Math.min(rootRect.right, scrollRect.right, visual ? visual.offsetLeft + visual.width : window.innerWidth);
+    const visibleTop = Math.max(rootRect.top, scrollRect.top, visual?.offsetTop ?? 0);
+    const visibleBottom = Math.min(rootRect.bottom, scrollRect.bottom, visual ? visual.offsetTop + visual.height : window.innerHeight);
+    const targetRect = root.querySelector(`[data-measure="${selectedMeasure}"]`)?.getBoundingClientRect();
+    if ((!targetRect && hasMeasureGrid) || visibleBottom <= visibleTop || visibleRight <= visibleLeft) {
+      setCoords(null);
       return;
     }
 
-    const targetRect = targetEl.getBoundingClientRect();
-    // Hide only when scrolled a whole page/viewport away (~85% of container height off-screen)
-    const threshold = rootRect.height * 0.85;
-    if (targetRect.bottom < rootRect.top - threshold || targetRect.top > rootRect.bottom + threshold) {
-      setCoords(c => (c.visible ? { ...c, visible: false } : c));
+    const anchorX = targetRect ? targetRect.left + targetRect.width * (anchor?.x ?? 0.5) : (visibleLeft + visibleRight) / 2;
+    const anchorY = targetRect && anchor ? targetRect.top + targetRect.height * anchor.y : undefined;
+    const targetTop = anchorY ?? targetRect?.top ?? visibleBottom;
+    const targetBottom = anchorY ?? targetRect?.bottom ?? visibleBottom;
+    const editing = wrap.contains(document.activeElement);
+    if (!editing && targetRect && (
+      targetRect.right <= visibleLeft || targetRect.left >= visibleRight ||
+      targetBottom < visibleTop || targetTop > visibleBottom
+    )) {
+      setCoords(null);
       return;
     }
 
-    const minX = 8;
-    const maxX = Math.max(8, rootRect.width - pillW - 8);
-    const centerX = targetRect.left + targetRect.width / 2 - rootRect.left;
-    const left = Math.max(minX, Math.min(maxX, centerX - pillW / 2));
-
-    const bottomSafe = 46;
-    const topSafe = 44;
-    const maxY = Math.max(topSafe, rootRect.height - pillH - bottomSafe);
-    const belowY = targetRect.bottom - rootRect.top + 6;
-    const aboveY = targetRect.top - rootRect.top - pillH - 6;
-
-    let top = belowY;
-    if (belowY > maxY && aboveY >= topSafe) {
-      top = aboveY;
-    }
-    top = Math.max(topSafe, Math.min(maxY, top));
-
-    setCoords({ left, top, visible: true });
-  }, [scoreRootRef, selectedMeasure, hasMeasureGrid]);
+    const pillW = wrap.offsetWidth;
+    const pillH = wrap.offsetHeight;
+    const minX = visibleLeft + 8;
+    const maxX = Math.max(minX, visibleRight - pillW - 8);
+    const maxY = Math.max(visibleTop + 8, visibleBottom - pillH - 8);
+    const minY = Math.min(maxY, Math.max(rootRect.top + 44, visibleTop + 8));
+    const gap = anchor ? 12 : 6;
+    const below = targetBottom + gap;
+    const above = targetTop - pillH - gap;
+    const targetY = below > maxY && above >= minY ? above : below;
+    const left = Math.max(minX, Math.min(maxX, anchorX - pillW / 2)) - rootRect.left;
+    const top = Math.max(minY, Math.min(maxY, targetY)) - rootRect.top;
+    setCoords(current => current?.left === left && current?.top === top ? current : { left, top });
+  }, [scoreRootRef, scrollContainer, selectedMeasure, anchor, hasMeasureGrid]);
 
   useLayoutEffect(() => {
     recompute();
@@ -361,14 +369,20 @@ export function FloatingMeasureOverlay({
     const observer = new ResizeObserver(schedule);
     if (root) observer.observe(root);
     if (pillWrapRef.current) observer.observe(pillWrapRef.current);
+    if (scrollContainer?.firstElementChild) observer.observe(scrollContainer.firstElementChild);
+    const visual = window.visualViewport;
     scrollContainer?.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule, { passive: true });
+    visual?.addEventListener('resize', schedule);
+    visual?.addEventListener('scroll', schedule);
     schedule();
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
       scrollContainer?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      visual?.removeEventListener('resize', schedule);
+      visual?.removeEventListener('scroll', schedule);
     };
   }, [selectedMeasure, scoreRootRef, scrollContainer, recompute]);
 
@@ -421,12 +435,11 @@ export function FloatingMeasureOverlay({
   return (
     <div
       ref={pillWrapRef}
-      className="vu-measure-pill-wrap is-floating"
+      className="vu-measure-pill-wrap"
       style={{
-        left: `${coords.left}px`,
-        top: `${coords.top}px`,
-        opacity: coords.visible ? 1 : 0,
-        pointerEvents: coords.visible ? 'auto' : 'none',
+        left: coords?.left,
+        top: coords?.top,
+        visibility: coords ? 'visible' : 'hidden',
       }}
     >
       <MeasurePill

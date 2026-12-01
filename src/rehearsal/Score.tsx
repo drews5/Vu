@@ -11,7 +11,7 @@ import {
 } from './director';
 import {
   CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
-  HIGHLIGHT_COLORS, PEN_COLORS, useMeasureDragLoop,
+  HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
 import { usePracticeSettings } from './settings';
 import type { PracticeBookmark } from './targets';
@@ -72,7 +72,7 @@ type PageProps = {
   onAddStroke: (stroke: DrawStroke) => void;
   onEraseAt: (page: number, x: number, y: number) => void;
   onMeasurePointerDown: (measure: number, event: React.PointerEvent<HTMLElement>) => void;
-  onMeasureClick: (measure: number) => void;
+  onMeasureClick: (measure: number, anchor: MeasureSelection['anchor']) => void;
   onMeasureDoubleClick: (measure: number, pageNum: number, x: number, y: number) => void;
   onPinNoteAt: (pageNum: number, x: number, y: number) => void;
   onSpotClick: (id: string) => void;
@@ -414,7 +414,7 @@ const ScorePage = memo(function ScorePage({
                 onClick={event => {
                   if (pinNoteMode || effectiveDrawMode) return;
                   event.stopPropagation();
-                  onMeasureClick(measure);
+                  onMeasureClick(measure, measureTapAnchor(event));
                 }}
                 onDoubleClick={event => {
                   if (drawTool) return;
@@ -518,7 +518,8 @@ export function Score({
   const [zoom, setZoom] = useState(100);
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
-  const [selectedMeasure, setSelectedMeasure] = useState<number>();
+  const [selection, setSelection] = useState<MeasureSelection>();
+  const selectedMeasure = selection?.measure;
   const [pinNoteMode, setPinNoteMode] = useState(false);
 
   const [drawOpen, setDrawOpen] = useState(false);
@@ -854,13 +855,13 @@ export function Score({
   const onCompleteLoopMeasureRef = useRef(onCompleteLoopMeasure);
   onCompleteLoopMeasureRef.current = onCompleteLoopMeasure;
 
-  const selectMeasureSingle = useCallback((number: number) => {
+  const selectMeasureSingle = useCallback((number: number, anchor?: MeasureSelection['anchor']) => {
     if (onCompleteLoopMeasureRef.current?.(number)) {
-      setSelectedMeasure(undefined);
+      setSelection(undefined);
       setPinNoteMode(false);
       return;
     }
-    setSelectedMeasure(number);
+    setSelection({ measure: number, anchor });
     setPinNoteMode(false);
     if (!isMovingRef.current) {
       seekPlayheadRef.current(number);
@@ -877,15 +878,15 @@ export function Score({
     disabled: pinNoteMode || Boolean(drawTool && !penDetected),
     onTapMeasure: selectMeasureSingle,
     onLoopRange: (start, end) => {
-      setSelectedMeasure(undefined);
+      setSelection(undefined);
       setPinNoteMode(false);
       onLoopRange?.(start, end);
     },
   });
 
-  const handleMeasureClick = useCallback((number: number) => {
+  const handleMeasureClick = useCallback((number: number, anchor: MeasureSelection['anchor']) => {
     if (consumeSuppressedClick()) return;
-    selectMeasureSingle(number);
+    selectMeasureSingle(number, anchor);
   }, [consumeSuppressedClick, selectMeasureSingle]);
 
   const toggleNoteSpot = useCallback((pageNum: number, x: number, y: number) => {
@@ -907,7 +908,7 @@ export function Score({
     if (number > 0) {
       if (isMovingRef.current || selectedMeasureRef.current !== number) {
         seekPlayheadRef.current(number);
-        setSelectedMeasure(number);
+        setSelection(current => current?.measure === number ? current : { measure: number });
         return;
       }
     }
@@ -1066,7 +1067,7 @@ export function Score({
         directorMode={directorMode}
         isMoving={isMoving}
         onSelectAndScroll={parsed => {
-          setSelectedMeasure(parsed);
+          setSelection({ measure: parsed });
           if (!isMoving) seekPlayhead(parsed);
           else {
             changeFollow(false);
@@ -1119,7 +1120,7 @@ export function Score({
         scoreRootRef={scoreRootRef}
         scrollContainer={viewport}
         hasMeasureGrid={Boolean(chart?.systems.length)}
-        selectedMeasure={selectedMeasure}
+        selection={selection}
         flag={selectedFlag}
         mdMark={selectedMdMark}
         isMoving={isMoving}
@@ -1133,10 +1134,10 @@ export function Score({
         onRemoveMdMark={onRemoveMdMark}
         onLoop={m => {
           loopMeasure(m);
-          setSelectedMeasure(undefined);
+          setSelection(undefined);
           setPinNoteMode(false);
         }}
-        onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
+        onClose={() => { setSelection(undefined); setPinNoteMode(false); }}
       />
 
       <div

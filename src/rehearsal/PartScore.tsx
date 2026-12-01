@@ -10,7 +10,7 @@ import {
 } from './director';
 import {
   CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
-  HIGHLIGHT_COLORS, PEN_COLORS, useMeasureDragLoop,
+  HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
 import { usePracticeSettings } from './settings';
 import type { PracticeBookmark } from './targets';
@@ -49,7 +49,7 @@ type SvgMeasureProps = {
   highlightedNoteIndex?: number;
   pinNoteMode: boolean;
   onMeasurePointerDown: (measure: number, event: React.PointerEvent<HTMLElement>) => void;
-  onSelectMeasure: (measure: number) => void;
+  onSelectMeasure: (measure: number, anchor: MeasureSelection['anchor']) => void;
   onDoubleClickMeasure: (measure: number) => void;
   onToggleNote: (measure: number, noteIndex: number) => void;
 };
@@ -150,7 +150,7 @@ function SvgMeasure({
       <button type="button" className="vu-svg-measure-btn" aria-current={active ? 'true' : undefined}
         aria-label={'Measure ' + number + (flag?.note ? ': ' + flag.note : '') + (mdMark ? ` · MD ${mdMark.label}` : '')}
         onPointerDown={event => onMeasurePointerDown(number, event)}
-        onClick={() => onSelectMeasure(number)}
+        onClick={event => onSelectMeasure(number, measureTapAnchor(event))}
         onDoubleClick={() => onDoubleClickMeasure(number)}>
         <div className="vu-svg-measure-num">
           <span>{number}</span>
@@ -207,7 +207,8 @@ export function PartScore({
   const [zoom, setZoom] = useState(100);
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
-  const [selectedMeasure, setSelectedMeasure] = useState<number>();
+  const [selection, setSelection] = useState<MeasureSelection>();
+  const selectedMeasure = selection?.measure;
   const [pinNoteMode, setPinNoteMode] = useState(false);
 
   const [drawOpen, setDrawOpen] = useState(false);
@@ -332,13 +333,13 @@ export function PartScore({
     scrollToMeasureCell(measure, false);
   }, [measure, follow, scrollToMeasureCell]);
 
-  const selectMeasureSingle = useCallback((number: number) => {
+  const selectMeasureSingle = useCallback((number: number, anchor?: MeasureSelection['anchor']) => {
     if (onCompleteLoopMeasure?.(number)) {
-      setSelectedMeasure(undefined);
+      setSelection(undefined);
       setPinNoteMode(false);
       return;
     }
-    setSelectedMeasure(number);
+    setSelection({ measure: number, anchor });
     setPinNoteMode(false);
     if (!isMovingRef.current) {
       seek(chart.times[number - 1]);
@@ -355,20 +356,20 @@ export function PartScore({
     disabled: pinNoteMode || Boolean(drawTool && !penDetected),
     onTapMeasure: selectMeasureSingle,
     onLoopRange: (start, end) => {
-      setSelectedMeasure(undefined);
+      setSelection(undefined);
       setPinNoteMode(false);
       onLoopRange?.(start, end);
     },
   });
 
-  const handleSelectMeasure = useCallback((number: number) => {
+  const handleSelectMeasure = useCallback((number: number, anchor: MeasureSelection['anchor']) => {
     if (consumeSuppressedClick()) return;
-    selectMeasureSingle(number);
+    selectMeasureSingle(number, anchor);
   }, [consumeSuppressedClick, selectMeasureSingle]);
 
   const handleDoubleClickMeasure = useCallback((number: number) => {
     seek(chart.times[number - 1]);
-    setSelectedMeasure(number);
+    setSelection(current => current?.measure === number ? current : { measure: number });
   }, [chart.times, seek]);
 
   const handleToggleNote = useCallback((barNumber: number, noteIndex: number) => {
@@ -564,7 +565,7 @@ export function PartScore({
         directorMode={directorMode}
         isMoving={isMoving}
         onSelectAndScroll={parsed => {
-          setSelectedMeasure(parsed);
+          setSelection({ measure: parsed });
           if (!isMoving) seek(chart.times[parsed - 1]);
           else {
             changeFollow(false);
@@ -617,7 +618,7 @@ export function PartScore({
         scoreRootRef={scoreRootRef}
         scrollContainer={viewport}
         hasMeasureGrid={count > 0}
-        selectedMeasure={selectedMeasure}
+        selection={selection}
         flag={selectedFlag}
         mdMark={selectedMdMark}
         isMoving={isMoving}
@@ -631,10 +632,10 @@ export function PartScore({
         onRemoveMdMark={onRemoveMdMark}
         onLoop={m => {
           loopMeasure(m);
-          setSelectedMeasure(undefined);
+          setSelection(undefined);
           setPinNoteMode(false);
         }}
-        onClose={() => { setSelectedMeasure(undefined); setPinNoteMode(false); }}
+        onClose={() => { setSelection(undefined); setPinNoteMode(false); }}
       />
 
       <div

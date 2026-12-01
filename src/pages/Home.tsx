@@ -478,23 +478,28 @@ export function Home() {
               style={{ bottom: isHeroContained ? (isMobile ? '18px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
             >
               {showcaseIsUpcoming && (
-                <Link
-                  to={currentShowcase.path}
-                  className="vu-home-hero-action vu-home-hero-action-primary pointer-events-auto"
+                <motion.div
+                  whileHover={{ scale: 1.04, y: -2 }}
+                  whileTap={{ scale: 0.97 }}
+                  className="pointer-events-auto"
                 >
-                  <Calendar size={18} aria-hidden="true" />
-                  Winter Showcase · Dec 5
-                </Link>
+                  <Link to={currentShowcase.path} className="vu-home-hero-action vu-home-hero-action-primary">
+                    <Calendar size={18} aria-hidden="true" />
+                    Winter Showcase · Dec 5
+                  </Link>
+                </motion.div>
               )}
-              <a
+              <motion.a
                 href="https://www.instagram.com/vocal_u/"
                 target="_blank"
                 rel="noopener noreferrer"
+                whileHover={{ scale: 1.04, y: -2 }}
+                whileTap={{ scale: 0.97 }}
                 className="vu-home-hero-action pointer-events-auto"
               >
                 <Instagram size={18} aria-hidden="true" />
-                Instagram
-              </a>
+                Visit our Instagram
+              </motion.a>
             </div>
           </div>
 

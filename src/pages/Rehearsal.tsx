@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays, Headphones, LockKeyhole,
   PanelLeftClose, PanelLeftOpen, Plus, Repeat2, Search, Star,
@@ -15,6 +15,15 @@ import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } 
 import '../styles/rehearsal.css';
 
 const Upload = lazy(() => import('../rehearsal/Upload').then(module => ({ default: module.Upload })));
+
+type FullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => void;
+};
+
+function fullscreenElement() {
+  return document.fullscreenElement ?? (document as FullscreenDocument).webkitFullscreenElement;
+}
 
 const rehearsalDateFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 function todayCentral() {
@@ -412,6 +421,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const wasNativeFullscreen = useRef(false);
 
   useEffect(() => {
     if (alumni || !token) return;
@@ -468,36 +478,72 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   }, [practice]);
 
   useEffect(() => {
-    function onFsChange() {
-      const active = Boolean(document.fullscreenElement);
-      setFullscreen(active);
-      if (!active) {
+    function onFullscreenChange() {
+      if (rootRef.current && fullscreenElement() === rootRef.current) {
+        wasNativeFullscreen.current = true;
+        setFullscreen(true);
+      } else if (wasNativeFullscreen.current) {
+        wasNativeFullscreen.current = false;
+        setFullscreen(false);
         try { screen.orientation?.unlock?.(); } catch { /* Ignore unsupported browsers. */ }
       }
     }
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+    };
   }, []);
 
+  useLayoutEffect(() => {
+    const host = rootRef.current;
+    const viewport = window.visualViewport;
+    if (!fullscreen || !host || !viewport) return;
+
+    const fitViewport = () => {
+      host.style.setProperty('--rehearsal-view-left', `${viewport.offsetLeft}px`);
+      host.style.setProperty('--rehearsal-view-top', `${viewport.offsetTop}px`);
+      host.style.setProperty('--rehearsal-view-width', `${viewport.width}px`);
+      host.style.setProperty('--rehearsal-view-height', `${viewport.height}px`);
+    };
+
+    fitViewport();
+    viewport.addEventListener('resize', fitViewport);
+    viewport.addEventListener('scroll', fitViewport);
+    return () => {
+      viewport.removeEventListener('resize', fitViewport);
+      viewport.removeEventListener('scroll', fitViewport);
+      host.style.removeProperty('--rehearsal-view-left');
+      host.style.removeProperty('--rehearsal-view-top');
+      host.style.removeProperty('--rehearsal-view-width');
+      host.style.removeProperty('--rehearsal-view-height');
+    };
+  }, [fullscreen]);
+
   const toggleFullscreen = useCallback(async () => {
-    const host = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> }) | null;
+    const host = rootRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (!host) return;
     if (!fullscreen) {
       setFullscreen(true);
       try {
-        if (host?.requestFullscreen) await host.requestFullscreen();
-        else if (host?.webkitRequestFullscreen) await host.webkitRequestFullscreen();
-      } catch { /* Fallback to CSS fullscreen mode. */ }
-      if (window.innerWidth < 900 || navigator.maxTouchPoints > 0) {
+        if (host.requestFullscreen) await host.requestFullscreen({ navigationUI: 'hide' });
+        else host.webkitRequestFullscreen?.();
+      } catch { /* Keep the score expanded when native fullscreen is unavailable. */ }
+      if (fullscreenElement() === host && (window.innerWidth < 900 || navigator.maxTouchPoints > 0)) {
         try {
-          const orient = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
-          await orient?.lock?.('landscape');
-        } catch { /* Orientation lock may not be permitted in desktop/iOS Safari. */ }
+          const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
+          await orientation?.lock?.('landscape');
+        } catch { /* Some browsers only allow manual rotation. */ }
       }
     } else {
       setFullscreen(false);
-      try { screen.orientation?.unlock?.(); } catch { /* Ignore */ }
-      if (document.fullscreenElement) {
-        await document.exitFullscreen().catch(() => {});
+      try { screen.orientation?.unlock?.(); } catch { /* Ignore unsupported browsers. */ }
+      if (fullscreenElement() === host) {
+        try {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else (document as FullscreenDocument).webkitExitFullscreen?.();
+        } catch { setFullscreen(fullscreenElement() === host); }
       }
     }
   }, [fullscreen]);

@@ -293,24 +293,31 @@ body {
     justify-content: center;
     gap: 8px;
     min-height: 44px;
-    padding: 8px 16px;
-    border: 1px solid white;
-    border-radius: 10px;
-    background: #f4f7fb;
+    padding: 8px clamp(14px, 2.4vw, 32px);
+    border: 1px solid rgba(255, 255, 255, .85);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, .95);
     color: #2b4c6f;
-    font-size: .875rem;
-    font-weight: 600;
-    transition: background-color .18s ease-out;
+    font-family: var(--font-yearbook-stack);
+    font-size: clamp(.8125rem, 3.6vw, 1.125rem);
+    letter-spacing: .04em;
+    white-space: nowrap;
+    transition: background-color .18s ease-out, color .18s ease-out;
 }
 
-.vu-home-hero-action:hover { background: #e5edf7; }
+.vu-home-hero-action svg { flex-shrink: 0; }
+
+.vu-home-hero-action:hover { background: #cbdcf1; }
 
 .vu-home-hero-action-primary {
+    background: #8fa8c8;
+    color: #172f49;
+}
+
+.vu-home-hero-action-primary:hover {
     background: #2b4c6f;
     color: white;
 }
-
-.vu-home-hero-action-primary:hover { background: #1e3854; }
 
 .vu-home-hero-action:focus-visible {
     outline: 2px solid white;
