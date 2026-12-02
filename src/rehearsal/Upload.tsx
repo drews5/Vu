@@ -67,6 +67,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
   );
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [sections, setSections] = useState<[number, string][]>([]);
   const [preview, setPreview] = useState<string>();
   const [busy, setBusy] = useState<'reading' | 'generating' | 'publishing' | 'deleting'>();
   const [generationProgress, setGenerationProgress] = useState('');
@@ -139,12 +140,17 @@ export function Upload({ collections, song: initialSong, close, published, delet
           availableFiles: 48 - draft.length,
         }, setGenerationProgress);
         foundTitle = generated.title || foundTitle;
+        setSections(generated.sections);
         for (const { file, kind, label } of generated.files) {
           const key = id + '/' + crypto.randomUUID() + '.' + extension(file.name);
           draft.push({ file, saved: false, item: { key, name: file.name, kind, label, tempo: 1 } });
         }
         notices.push(generated.scoreWarning || 'Practice files are ready to preview and publish.');
         if (generated.linearPlayback) notices.push('Tracks play the written measures once through.');
+      } else if (museScore) {
+        const { readMuseScore } = await import('./museScore');
+        const parsed = await readMuseScore(museScore.name, await museScore.arrayBuffer());
+        setSections(parsed.chart.sections);
       }
       if (!added.length && !skipped) setError('No supported files found.');
       if (skipped) notices.push(skipped + ' file' + (skipped === 1 ? ' was' : 's were') + ' skipped. Check file types and the 25 MB limit.');
@@ -252,6 +258,12 @@ export function Upload({ collections, song: initialSong, close, published, delet
           {busy === 'reading' && <p role="status">Reading files…</p>}
           {busy === 'generating' && <p role="status">{generationProgress}</p>}
           {notice && <p className="vu-form-note" role="status">{notice}</p>}
+          {sections.length > 1 && files.some(row => row.item.kind === 'source') && (
+            <details className="vu-form-note" open>
+              <summary>Song breakdown · {sections.length} sections</summary>
+              <ul>{sections.map(([measure, label]) => <li key={measure}>{label} · m. {measure}</li>)}</ul>
+            </details>
+          )}
           {files.length > 0 && <div className="vu-upload-files">
             <div className="vu-upload-list-head"><strong>Files</strong><span>{files.length}</span></div>
             {files.map(draft => {
