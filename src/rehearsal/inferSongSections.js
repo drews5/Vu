@@ -102,10 +102,10 @@ export function inferSongSections(chart, explicit = []) {
     if(lastLyric>=0&&count-lastLyric-1>=4&&[...result.keys()].every(k=>Math.abs(k-lastLyric-1)>=3))add(lastLyric+1,'Closing');
   }
   if(!result.has(0))add(0,'Opening');
-  for(const [measure,label] of marks){
+  for(const [measure] of marks){
     const at=measure-1;
     for(const i of [...result.keys()])if(i!==0&&Math.abs(i-at)<=2)result.delete(i);
-    result.set(at,label);
   }
+  for(const [measure,label] of marks)result.set(measure-1,label);
   return [...result].sort((a,b)=>a[0]-b[0]).map(([i,label])=>[i+1,label]);
 }
