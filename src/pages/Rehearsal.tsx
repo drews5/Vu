@@ -176,16 +176,31 @@ function Workspace({
   }>();
   const listButton = useRef<HTMLButtonElement>(null);
 
-  const canManageSongs = !alumni && Boolean(memberInfo?.canUploadSongs || memberInfo?.directorCapable);
+  const effectiveMemberInfo = useMemo(() => memberInfo && (memberView ? {
+    ...memberInfo,
+    roleTitle: undefined,
+    directorCapable: false,
+    defaultDirectorOn: false,
+    canUploadSongs: false,
+    canViewUsageStats: false,
+  } : memberInfo), [memberInfo, memberView]);
+  const canManageSongs = !alumni && !memberView && Boolean(effectiveMemberInfo?.canUploadSongs || effectiveMemberInfo?.directorCapable);
 
   useEffect(() => {
-    if (canManageSongs && params.get('upload') === '1') {
-      setUpload(true);
+    if (!canManageSongs) {
+      setUpload(false);
+      setEditingSong(null);
+    }
+  }, [canManageSongs]);
+
+  useEffect(() => {
+    if (params.get('upload') === '1' && (canManageSongs || memberView)) {
+      if (canManageSongs) setUpload(true);
       const next = new URLSearchParams(params);
       next.delete('upload');
       setParams(next, { replace: true });
     }
-  }, [canManageSongs, params, setParams]);
+  }, [canManageSongs, memberView, params, setParams]);
 
   useEffect(() => {
     if (alumni) return;
@@ -281,7 +296,7 @@ function Workspace({
   }, [params, setParams]);
 
   const postRecapToSchedule = useCallback(async (recapText: string) => {
-    if (!token || alumni) return false;
+    if (!token || alumni || !canManageSongs) return false;
     const targetRehearsal = upcoming ?? rehearsals[0];
     if (!targetRehearsal) return false;
     try {
@@ -302,7 +317,7 @@ function Workspace({
     } catch {
       return false;
     }
-  }, [token, alumni, upcoming, rehearsals]);
+  }, [token, alumni, canManageSongs, upcoming, rehearsals]);
 
   function toggleLibrary() {
     if (window.innerWidth <= 900) {
@@ -408,7 +423,7 @@ function Workspace({
             setPreferredPart(clean);
             saveSetting('part', clean);
           }}
-          memberInfo={memberInfo}
+          memberInfo={effectiveMemberInfo}
           onSelectSong={openSong}
           onEditSong={canManageSongs ? () => { setEditingSong(song); setUpload(true); } : undefined}
           onPostRecapToSchedule={canManageSongs ? postRecapToSchedule : undefined}
@@ -495,17 +510,19 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       const defaultMd = isMusicDirectorRole(memberName);
       const isPresident = isPresidentRole(memberName) || Boolean(hub?.member.canManageRoster) || Boolean((member as { officer?: boolean } | undefined)?.officer);
       const isOfficer = hub?.member.role === 'officer' || isPresident;
+      // If the Hub role/preview state cannot be loaded, never grant officer tools.
       const memberPreview = Boolean(hub?.member.memberView);
-      const canDirect = !memberPreview && (defaultMd || isOfficer);
-      const canSeeUsage = !memberPreview && isUsageStatsRole(memberName);
-      const canUpload = isPresident || (!memberPreview && (defaultMd || isOfficer));
-      setAccountStaff(isOfficer);
+      const canUseOfficerTools = Boolean(hub) && !memberPreview;
+      const canDirect = canUseOfficerTools && (defaultMd || isOfficer);
+      const canSeeUsage = canUseOfficerTools && isUsageStatsRole(memberName);
+      const canUpload = canUseOfficerTools && (defaultMd || isOfficer);
+      setAccountStaff(Boolean(hub) && isOfficer);
       setMemberView(memberPreview);
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
         name: memberName,
-        roleTitle: officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined),
+        roleTitle: canUseOfficerTools ? (officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined)) : undefined,
         directorCapable: canDirect,
         defaultDirectorOn: canDirect && defaultMd,
         canUploadSongs: canUpload,
@@ -515,6 +532,8 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       setPractice(createPracticeSettings(token, profile));
     }).catch(problem => {
       if (!active) return;
+      setMemberInfo(undefined);
+      setAccountStaff(false);
       if (problem instanceof HubError && problem.code === 'PT401') saveMemberSession('');
       else {
         const id = readMemberId();
