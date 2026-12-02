@@ -1,3 +1,6 @@
+import { loadSupabase } from '../utils/loadSupabase';
+import { readMemberSession } from '../memberHub/session';
+
 export type MusicFile = {
   key: string;
   name: string;
@@ -121,9 +124,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export async function fetchSongs(signal?: AbortSignal) {
-  const result = await request<{ songs: Song[] }>('/songs', { signal });
+  const token = readMemberSession();
+  const [result, removed] = await Promise.all([
+    request<{ songs: Song[] }>('/songs', { signal }),
+    removedSongIds(token),
+  ]);
+  const hidden = new Set(removed);
   return result.songs
-    .filter(song => song.collection !== '__deleted__')
+    .filter(song => song.collection !== '__deleted__' && !hidden.has(song.id))
     .sort((a, b) => a.title.localeCompare(b.title));
 }
 
@@ -140,11 +148,17 @@ export async function publishSong(song: Song) {
   return result.song;
 }
 
-export async function deleteSong(song: Song) {
-  // Media worker CORS allows GET/HEAD/PUT/OPTIONS, so soft-delete via PUT
-  await request('/songs/' + song.id, {
-    method: 'PUT',
-    body: JSON.stringify({ ...song, collection: '__deleted__' }),
-    headers: { 'Content-Type': 'application/json' },
+async function removedSongIds(token: string, songId?: string): Promise<string[]> {
+  if (!token) throw new Error('Sign in again to continue.');
+  const client = await loadSupabase();
+  const { data, error } = await client.rpc('vu_hub_removed_practice_songs', {
+    p_token: token, p_song: songId ?? null,
   });
+  if (error) throw new Error(error.message || 'Could not update the song library.');
+  if (!Array.isArray(data)) throw new Error('Invalid song library response.');
+  return data as string[];
+}
+
+export async function deleteSong(song: Song) {
+  await removedSongIds(readMemberSession(), song.id);
 }
