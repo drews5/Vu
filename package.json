@@ -32,13 +32,14 @@
   },
   "scripts": {
     "dev": "vite",
-    "prebuild": "node scripts/restore-practice-media.mjs && node scripts/generate-sitemap.mjs",
+    "prebuild": "node scripts/restore-practice-media.mjs && node scripts/generate-sitemap.mjs && node scripts/install-musescore-engine.mjs",
     "build": "vite build",
     "postbuild": "node scripts/prerender-public-pages.mjs",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "events:upsert": "node scripts/upsert-upcoming-events.js",
     "convert:musescore": "node scripts/convert-musescore.mjs",
-    "audit": "npm audit --omit=dev"
+    "audit": "npm audit --omit=dev",
+    "setup:musescore": "node scripts/install-musescore-engine.mjs"
   }
 }
