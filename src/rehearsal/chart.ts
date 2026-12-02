@@ -89,9 +89,10 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
   const normalizedTitle = song.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const source = song.files.find(file => file.kind === 'source');
   const generatedScore = Boolean(source && score?.name.endsWith(rehearsalScoreSuffix));
+  const nativeScore = Boolean(source && score?.name.endsWith(' - MuseScore.pdf'));
   const name = song.id === 'all-for-us-alumni'
     ? 'all-for-us'
-    : catalogCharts[song.id] ?? (generatedScore ? undefined : titleCharts[normalizedTitle]);
+    : catalogCharts[song.id] ?? (source ? undefined : titleCharts[normalizedTitle]);
   const builtin = name ? await files['./data/' + name + '.json']?.() : undefined;
   if (builtin && (!score || score.name === builtin.default.file || score.label !== 'Alternate score')) {
     return { ...builtin.default, sections: formatChartSections(builtin.default.sections) };
@@ -107,7 +108,7 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
         if (!response.ok) throw new Error('Score source could not load');
         return response.arrayBuffer();
       }),
-      !generatedScore && audio ? fileUrl(audio.key) : undefined,
+      !generatedScore && !nativeScore && audio ? fileUrl(audio.key) : undefined,
       score?.name ?? source.name,
     ).catch(() => undefined);
     if (generatedScore && sourceChart && score) {
