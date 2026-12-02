@@ -1,2 +1,0 @@
-MuseScore 4.7.4 via webmscore, GPL-3.0. Corresponding source: https://github.com/OurTextScores/OTS_WebEditor/tree/3ec0452e12952d59308feb3c1da0553ee17fbcbe
-Local modification: set MSCORE_BASEURL to MSCORE_SCRIPT_URL inside the worker; see scripts/install-musescore-engine.mjs in https://github.com/drews5/Vu.
