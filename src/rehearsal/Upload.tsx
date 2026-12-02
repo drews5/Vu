@@ -116,7 +116,12 @@ export function Upload({ collections, song: initialSong, close, published, delet
         }
         added.push({ file, saved: false, item: { key, name, kind, label: label.slice(0, 75), tempo } });
       }
-      const draft = [...files, ...added];
+      // Prefer a supplied original PDF over any legacy approximate engraving.
+      const draft = [...files, ...added].filter(item => !(added.some(entry => entry.item.kind === 'score') && item.item.name.endsWith(' - Rehearsal score.pdf')));
+      const firstScore = draft.find(item => item.item.kind === 'score');
+      if (firstScore && !draft.some(item => item.item.kind === 'score' && item.item.label === 'Full score')) {
+        firstScore.item = { ...firstScore.item, label: 'Full score' };
+      }
       const totalBytes = draft.reduce((total, item) => total + (item.file?.size ?? 0), 0);
       if (draft.length > 48 || totalBytes > zipLimit) {
         throw new Error('A song can have up to 48 files and 150 MB total.');
@@ -138,7 +143,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           const key = id + '/' + crypto.randomUUID() + '.' + extension(file.name);
           draft.push({ file, saved: false, item: { key, name: file.name, kind, label, tempo: 1 } });
         }
-        notices.push('Practice files are ready to preview and publish.');
+        notices.push(generated.scoreWarning || 'Practice files are ready to preview and publish.');
         if (generated.linearPlayback) notices.push('Tracks play the written measures once through.');
       }
       if (!added.length && !skipped) setError('No supported files found.');
@@ -170,7 +175,8 @@ export function Upload({ collections, song: initialSong, close, published, delet
   }
 
   const valid = title.trim() && collection.trim() && files.every(draft => draft.item.label.trim()) &&
-    files.some(draft => draft.item.kind === 'audio');
+    files.some(draft => draft.item.kind === 'audio') &&
+    (!files.some(draft => draft.item.kind === 'source') || files.some(draft => draft.item.kind === 'score' && !draft.item.name.endsWith(' - Rehearsal score.pdf')));
 
   async function publish() {
     if (!valid || busy) return;
@@ -235,7 +241,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           <div className="vu-drop" data-active={dragging} onDrop={drop}
             onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}>
             <div className="vu-drop-icon"><UploadIcon size={23} /></div>
-            <div><strong>Drop a MuseScore file</strong><p>.mscz or .mscx makes a score, a full mix, and individual tracks. Audio, PDFs, ZIPs, and folders also work.</p></div>
+            <div><strong>Drop a MuseScore file</strong><p>.mscz or .mscx generates a MuseScore PDF and practice tracks. You can also include your original exported PDF, audio, ZIPs, or folders.</p></div>
             <div className="vu-drop-actions">
               <button type="button" className="vu-outline" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}><Plus size={16} /> Files</button>
               <button type="button" className="vu-outline" onClick={() => folderInput.current?.click()} disabled={Boolean(busy)}>Folder</button>
