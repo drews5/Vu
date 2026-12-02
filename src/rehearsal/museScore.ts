@@ -1,5 +1,6 @@
 import { strFromU8, unzip } from 'fflate';
 import type { Chart, ScoreNote } from './chart';
+import { inferSongSections } from './inferSongSections.js';
 
 const scoreLimit = 25 * 1024 * 1024;
 const beatsByType: Record<string, number> = { longa: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: .5, '16th': .25, '32nd': .125, '64th': .0625, '128th': .03125, '256th': .015625 };
@@ -105,7 +106,7 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
 
   const beats: number[] = [];
   const meters: MuseScorePractice['meters'] = [];
-  const sections: Chart['sections'] = [[1, 'Opening']];
+  const sections: Chart['sections'] = [];
   const repeatStarts = new Set<number>();
   const repeatEnds = new Set<number>();
   const tempoChanges: Map<number, number>[] = [];
@@ -121,9 +122,10 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
     meters.push(meter);
     beats.push(length);
     tempoChanges.push(new Map());
-    const mark = measure.querySelector('RehearsalMark > text')?.textContent?.trim();
-    if (mark && index) sections.push([index + 1, mark]);
-    else if (mark) sections[0][1] = mark;
+    const markings = allMeasures.flatMap(staff => Array.from(staff[index].querySelectorAll('RehearsalMark > text, StaffText > text, SystemText > text')));
+    const sectionText = /^(?:intro(?:duction)?|opening|opener|verse|pre[- ]?chorus|chorus|refrain|bridge|interlude|instrumental|breakdown|outro|closing|closer|coda|tag|ending|hook|post[- ]?chorus)(?:\s*\d+|\s+[a-z]|\s*[:.-].*|\s*)$/i;
+    const mark = markings.find(node => sectionText.test(node.textContent?.trim() ?? '')) ?? markings.find(node => node.parentElement?.tagName === 'RehearsalMark');
+    if (mark?.textContent?.trim()) sections.push([index + 1, mark.textContent.trim()]);
     if (child(measure, 'startRepeat')) repeatStarts.add(index + 1);
     if (child(measure, 'endRepeat')) repeatEnds.add(index + 1);
   }
@@ -249,11 +251,13 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
 
   const meta = children(score, 'metaTag').find(node => node.getAttribute('name') === 'workTitle')?.textContent?.trim();
   const title = meta && !/^untitled(?: score)?$/i.test(meta) ? meta : name.replace(/\.msc[xz]$/i, '').replace(/_/g, ' ');
+  const parts = [...new Set(staffParts.map(part => part.label))];
+  const inferredSections = inferSongSections({ parts, times, tempos, lyrics, notes }, sections);
   return {
     title, beats, meters, repeatStarts, repeatEnds,
     hasJumps: Boolean(score.querySelector('Jump, Volta, Spanner[type="Volta"]')),
     playback,
-    chart: { file: name, parts: [...new Set(staffParts.map(part => part.label))], times, tempos, sections, systems: [], lyrics, notes, tracks: {}, quality: 'estimated' },
+    chart: { file: name, parts, times, tempos, sections: inferredSections, systems: [], lyrics, notes, tracks: {}, quality: 'estimated' },
   };
 }
 
