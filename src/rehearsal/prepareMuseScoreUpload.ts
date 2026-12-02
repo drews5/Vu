@@ -94,6 +94,7 @@ export async function prepareMuseScoreUpload(
   return {
     files,
     title: practice.title,
+    sections: practice.chart.sections,
     scoreWarning,
     linearPlayback: practice.repeatEnds.size > 0 || practice.hasJumps,
   };
