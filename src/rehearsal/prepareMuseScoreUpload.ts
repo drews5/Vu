@@ -1,10 +1,30 @@
 import { readMuseScore } from './museScore';
-import { renderRehearsalScore } from './rehearsalScorePdf';
-import { rehearsalScoreSuffix } from './rehearsalScoreLayout';
 import type { PracticeAudioRequest } from './practiceAudio';
 import type { MusicFile } from './catalog';
 
 type GeneratedFile = { file: File; kind: MusicFile['kind']; label: string };
+type MuseScoreEngine = {
+  ready: Promise<void>;
+  load(format: 'mscz' | 'mscx', bytes: Uint8Array): Promise<{
+    savePdf(): Promise<Uint8Array>;
+    destroy(soft?: boolean): void;
+  }>;
+};
+
+async function exportMuseScorePdf(source: File): Promise<Blob> {
+  const url = new URL('/musescore-engine/webmscore.mjs', window.location.origin).href;
+  const { default: engine } = await import(/* @vite-ignore */ url) as { default: MuseScoreEngine };
+  await engine.ready;
+  const score = await engine.load(/\.mscx$/i.test(source.name) ? 'mscx' : 'mscz', new Uint8Array(await source.arrayBuffer()));
+  try {
+    const bytes = await score.savePdf();
+    if (new TextDecoder().decode(bytes.slice(0, 5)) !== '%PDF-') throw new Error('Invalid MuseScore PDF');
+    return new Blob([new Uint8Array(bytes)], { type: 'application/pdf' });
+  } finally {
+    score.destroy(false);
+  }
+}
+
 type WorkerResult = { label: string; audio: ArrayBuffer } | { error: string } | { done: true };
 
 async function generateAudio(request: PracticeAudioRequest, baseName: string, report: (message: string) => void) {
@@ -52,13 +72,18 @@ export async function prepareMuseScoreUpload(
   const baseName = practice.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g, ' ').trim().slice(0, 86) || 'Rehearsal';
   const files: GeneratedFile[] = [];
   let budget = options.availableBytes;
+  let scoreWarning = '';
   if (options.needsScore) {
-    const pdf = await renderRehearsalScore(practice, (page, total) => report('Preparing score page ' + page + ' of ' + total + '.'));
-    if (pdf.size > options.maximumFileBytes || pdf.size >= budget) {
-      throw new Error('The generated PDF exceeds the song’s upload limits.');
+    report('Engraving the original score with MuseScore 4.');
+    try {
+      const pdf = await exportMuseScorePdf(source);
+      if (pdf.size > options.maximumFileBytes || pdf.size >= budget) throw new Error('PDF exceeds upload limits');
+      files.push({ file: new File([pdf], baseName + ' - MuseScore.pdf', { type: 'application/pdf' }), kind: 'score', label: 'Full score' });
+      budget -= pdf.size;
+    } catch (error) {
+      console.warn('MuseScore PDF export failed', error);
+      scoreWarning = 'The MuseScore PDF could not be generated. Add the matching PDF exported from MuseScore before publishing.';
     }
-    files.push({ file: new File([pdf], baseName + rehearsalScoreSuffix, { type: 'application/pdf' }), kind: 'score', label: 'Full score' });
-    budget -= pdf.size;
   }
   const perTrack = Math.min(options.maximumFileBytes, Math.floor(budget / (partCount + 1)));
   const sampleRate = Math.min(22050, Math.floor((perTrack - 46) / (2 * seconds)));
@@ -69,6 +94,7 @@ export async function prepareMuseScoreUpload(
   return {
     files,
     title: practice.title,
+    scoreWarning,
     linearPlayback: practice.repeatEnds.size > 0 || practice.hasJumps,
   };
 }
