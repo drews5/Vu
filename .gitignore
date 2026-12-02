@@ -29,3 +29,6 @@ yarn-error.log*
 
 # Reconstructed at build time from rehearsal-source/ chunks
 /public/practice/all-for-us/*.mp3
+
+# Pinned engraving engine reconstructed during build
+/public/musescore-engine/
