@@ -154,7 +154,8 @@ export function Player({
   const [livePeerReports, setLivePeerReports] = useState<Record<string, { measures: number[]; spots: ProblemSpotCoord[] }>>({});
 
   // Live MD Broadcast / Member Sync state
-  const [broadcasting, setBroadcasting] = useState(false);
+  const [broadcastEnabled, setBroadcasting] = useState(false);
+  const broadcasting = activeDirectorMode && broadcastEnabled;
   const [syncWithMd, setSyncWithMd] = useState(() => readSetting('sync-with-md', false));
   const [liveLeader, setLiveLeader] = useState<{ name: string; role: string; songId?: string; measure?: number } | null>(null);
   const [listenerCount, setListenerCount] = useState(0);
@@ -312,8 +313,10 @@ export function Player({
       setDirectorOpen(false);
       setBroadcasting(false);
       setHeatmapOn(false);
-    } else if (memberInfo?.defaultDirectorOn) {
-      setDirectorMode(readSetting('director-mode', true));
+      setRemoteHeatmap(null);
+      setLivePeerReports({});
+    } else {
+      setDirectorMode(readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)));
     }
   }, [isDirectorCapable, memberInfo?.defaultDirectorOn]);
 
@@ -1227,7 +1230,7 @@ export function Player({
     if (!channel || !memberInfo?.id) return;
     void channel.track({
       name: memberInfo.name,
-      role: memberInfo.roleTitle || 'Music Director',
+      role: memberInfo.roleTitle || 'Member',
       broadcasting,
       songId: song.id,
     }).catch(() => {});
