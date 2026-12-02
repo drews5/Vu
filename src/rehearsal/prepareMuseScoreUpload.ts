@@ -1,5 +1,6 @@
 import { readMuseScore } from './museScore';
 import type { PracticeAudioRequest } from './practiceAudio';
+import { loadPianoSamples } from './pianoSamples';
 import type { MusicFile } from './catalog';
 
 type GeneratedFile = { file: File; kind: MusicFile['kind']; label: string };
@@ -46,8 +47,8 @@ async function generateAudio(request: PracticeAudioRequest, baseName: string, re
           report('Created ' + files.length + ' of ' + total + ' practice tracks.');
         }
       };
-      report('Creating ' + total + ' practice tracks.');
-      worker.postMessage(request);
+      report('Rendering ' + total + ' acoustic piano practice tracks.');
+      worker.postMessage(request, request.samples.map(sample => sample.data.buffer as ArrayBuffer));
     });
   } finally {
     worker.terminate();
@@ -67,7 +68,7 @@ export async function prepareMuseScoreUpload(
   if (partCount + 1 + Number(options.needsScore) > options.availableFiles) {
     throw new Error('The generated score and tracks exceed the song’s 48-file limit.');
   }
-  const seconds = practice.chart.times.at(-1)! + .12;
+  const seconds = practice.chart.times.at(-1)! + .32;
   if (seconds <= 0 || !Number.isFinite(seconds)) throw new Error('The score does not have a valid duration.');
   const baseName = practice.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g, ' ').trim().slice(0, 86) || 'Rehearsal';
   const files: GeneratedFile[] = [];
@@ -86,11 +87,13 @@ export async function prepareMuseScoreUpload(
     }
   }
   const perTrack = Math.min(options.maximumFileBytes, Math.floor(budget / (partCount + 1)));
-  const sampleRate = Math.min(22050, Math.floor((perTrack - 46) / (2 * seconds)));
+  const sampleRate = Math.min(44100, Math.floor((perTrack - 46) / (2 * seconds)));
   if (sampleRate < 12000) {
     throw new Error('This score is too long for the song’s upload limits. Try splitting it into shorter scores.');
   }
-  files.push(...await generateAudio({ tracks, seconds, sampleRate }, baseName, report));
+  report('Loading acoustic grand piano samples.');
+  const samples = await loadPianoSamples(tracks, sampleRate, report);
+  files.push(...await generateAudio({ tracks, seconds, sampleRate, samples }, baseName, report));
   return {
     files,
     title: practice.title,
