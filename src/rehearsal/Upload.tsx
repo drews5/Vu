@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Check, FileAudio, FileMusic, FileText, Plus, Trash2, Upload as UploadIcon, X } from 'lucide-react';
 import { unzip } from 'fflate';
+import { formatChartSections } from './chart';
 import { deleteSong, fileUrl, inferLabel, publishSong, uploadFile, type MusicFile, type Song } from './catalog';
 
 type DraftFile = { file?: File; item: MusicFile; saved: boolean };
@@ -140,7 +141,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           availableFiles: 48 - draft.length,
         }, setGenerationProgress);
         foundTitle = generated.title || foundTitle;
-        setSections(generated.sections);
+        setSections(formatChartSections(generated.sections));
         for (const { file, kind, label } of generated.files) {
           const key = id + '/' + crypto.randomUUID() + '.' + extension(file.name);
           draft.push({ file, saved: false, item: { key, name: file.name, kind, label, tempo: 1 } });
@@ -150,7 +151,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
       } else if (museScore) {
         const { readMuseScore } = await import('./museScore');
         const parsed = await readMuseScore(museScore.name, await museScore.arrayBuffer());
-        setSections(parsed.chart.sections);
+        setSections(formatChartSections(parsed.chart.sections));
       }
       if (!added.length && !skipped) setError('No supported files found.');
       if (skipped) notices.push(skipped + ' file' + (skipped === 1 ? ' was' : 's were') + ' skipped. Check file types and the 25 MB limit.');
@@ -261,6 +262,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           {sections.length > 1 && files.some(row => row.item.kind === 'source') && (
             <details className="vu-form-note" open>
               <summary>Song breakdown · {sections.length} sections</summary>
+              <p>Automatically estimated from the score. Existing section markings are retained.</p>
               <ul>{sections.map(([measure, label]) => <li key={measure}>{label} · m. {measure}</li>)}</ul>
             </details>
           )}
