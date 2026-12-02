@@ -58,7 +58,7 @@ export function AccountMenu({
         <div className="vu-account-popover" role="menu">
           <div className="vu-account-info">
             <strong>{name}</strong>
-            <span>{staff ? 'Officer' : 'Member'}{detectedPart ? ` · ${detectedPart}` : ''}</span>
+            <span>{staff && !memberView ? 'Officer' : 'Member'}{detectedPart ? ` · ${detectedPart}` : ''}</span>
           </div>
           {staff && onToggleMemberView && (
             <button
