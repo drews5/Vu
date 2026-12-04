@@ -13,31 +13,32 @@ function filename(pitch: number) {
   return names[pitch % 12] + (Math.floor(pitch / 12) - 1) + '.mp3';
 }
 
-async function fetchSample(name: string) {
+async function fetchSample(name: string, signal?: AbortSignal) {
   const urls = [
     'https://cdn.jsdelivr.net/gh/Tonejs/audio@' + revision + '/salamander/' + name,
     'https://tonejs.github.io/audio/salamander/' + name,
   ];
   for (const url of urls) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+      const timeout = AbortSignal.timeout(20000);
+      const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
       if (!response.ok) continue;
       const bytes = await response.arrayBuffer();
       if (bytes.byteLength > 1000 && bytes.byteLength <= 8 * 1024 * 1024) return bytes;
-    } catch { /* Try the other sample host. */ }
+    } catch { signal?.throwIfAborted(); }
   }
   throw new Error('Could not load the acoustic piano sample ' + name + '. Check your connection and try again.');
 }
 
 // Decode outside the worker using Web Audio. Send only the roots this score needs.
-export async function loadPianoSamples(tracks: PracticeAudioRequest['tracks'], sampleRate: number, report: (message: string) => void): Promise<PianoSample[]> {
+export async function loadPianoSamples(tracks: PracticeAudioRequest['tracks'], sampleRate: number, report: (message: string) => void, signal?: AbortSignal): Promise<PianoSample[]> {
   const roots = [...new Set(Object.values(tracks).flatMap(notes => notes.map(note => pianoRoot(note.pitch))))].sort((a,b)=>a-b);
   if (!roots.length || roots.some(root => !keys.includes(root))) throw new Error('No playable piano notes found.');
   const context = new OfflineAudioContext(1, 1, sampleRate);
   const samples: PianoSample[] = [];
   for (let offset = 0; offset < roots.length; offset += 4) {
     const batch = await Promise.all(roots.slice(offset, offset + 4).map(async pitch => {
-      const buffer = await context.decodeAudioData(await fetchSample(filename(pitch)));
+      const buffer = await context.decodeAudioData(await fetchSample(filename(pitch), signal));
       const frames = buffer.length;
       if (!frames || !buffer.numberOfChannels) throw new Error('An acoustic piano sample could not be decoded.');
       const data = new Float32Array(frames);
@@ -47,6 +48,7 @@ export async function loadPianoSamples(tracks: PracticeAudioRequest['tracks'], s
       }
       return { pitch, sampleRate: buffer.sampleRate, data };
     }));
+    signal?.throwIfAborted();
     samples.push(...batch);
     report('Loading acoustic grand piano · ' + samples.length + ' of ' + roots.length + ' samples');
   }

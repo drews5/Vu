@@ -10,6 +10,8 @@ export type PracticeAudioRequest = {
   samples: PianoSample[];
 };
 
+export type PracticeAudioJob = PracticeAudioRequest & { isolatedRate?: number };
+
 function dbToGain(db: number): number {
   return 10 ** (db / 20);
 }
@@ -37,7 +39,7 @@ function mixPianoNote(target: Float32Array, sample: PianoSample, note: PracticeA
   }
 }
 
-function encodeWave(samples: Float32Array, sampleRate: number) {
+function encodeWave(samples: Float32Array, sampleRate: number, absoluteGain?: number) {
   const output = new ArrayBuffer(44 + 2 * samples.length);
   const header = new DataView(output);
   const ascii = (offset: number, value: string) => {
@@ -56,8 +58,10 @@ function encodeWave(samples: Float32Array, sampleRate: number) {
   ascii(36, 'data');
   header.setUint32(40, samples.length * 2, true);
   let peak = 0;
-  for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-  const gain = peak > 0 ? 0.86 * 32767 / peak : 0;
+  if (absoluteGain === undefined) {
+    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
+  }
+  const gain = (absoluteGain ?? (peak > 0 ? .86 / peak : 0)) * 32767;
   for (let i = 0; i < samples.length; i++) {
     header.setInt16(44 + i * 2, Math.max(-32768, Math.min(32767, samples[i] * gain)), true);
   }
@@ -65,22 +69,30 @@ function encodeWave(samples: Float32Array, sampleRate: number) {
 }
 
 export function renderPracticeAudio(
-  { tracks, seconds, sampleRate, samples: pianoSamples }: PracticeAudioRequest,
+  { tracks, seconds, sampleRate, samples: pianoSamples, isolatedRate }: PracticeAudioJob,
   onTrack: (label: string, audio: ArrayBuffer) => void,
 ) {
-  const frames = Math.ceil(seconds * sampleRate);
+  const speed = isolatedRate ?? 1;
+  const frames = Math.ceil(seconds * sampleRate / speed);
   const stems: [string, Float32Array][] = [];
   const bank = new Map(pianoSamples.map(sample => [sample.pitch, sample]));
-  // Render every part using actual recorded piano PCM rather than an oscillator.
+
   for (const [label, notes] of Object.entries(tracks)) {
     const samples = new Float32Array(frames);
     for (const note of notes) {
       const sample = bank.get(pianoRoot(note.pitch));
       if (!sample) throw new Error('An acoustic piano sample is missing.');
-      mixPianoNote(samples, sample, note, sampleRate);
+      const timedNote = speed === 1 ? note : { ...note, start: note.start / speed, end: note.end / speed };
+      mixPianoNote(samples, sample, timedNote, sampleRate);
     }
-    stems.push([label, samples]);
+    if (isolatedRate !== undefined) {
+      // Give every part the same headroom so its written dynamics and relative level survive.
+      onTrack(label, encodeWave(samples, sampleRate, .46));
+    } else {
+      stems.push([label, samples]);
+    }
   }
+  if (isolatedRate !== undefined) return;
 
   // 2. Output each part track as a mix of all parts:
   //    +10 dB for focus part, -6 dB for solo (when not in focus), -10 dB for all other parts

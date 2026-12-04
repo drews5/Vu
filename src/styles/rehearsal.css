@@ -237,9 +237,9 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 }
 .vu-song-head[hidden] { display: none; }
 .vu-score-controls-handle {
-  flex: none; display: flex; justify-content: center; align-items: center; gap: 5px;
+  flex: none; display: flex; justify-content: center; align-items: center;
   min-height: 30px; width: 100%; color: var(--navy); background: white;
-  border-bottom: 1px solid var(--edge); font-size: .78rem; font-weight: 650; touch-action: none;
+  border-bottom: 1px solid var(--edge); touch-action: none;
 }
 .vu-score-controls-handle[aria-expanded=true] svg { rotate: 180deg; }
 .vu-song-main-row {
@@ -944,24 +944,24 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   user-select: none;
   -webkit-user-select: none;
 }
-.vu-svg-staff { fill: rgba(46, 95, 153, 0.085); }
-.vu-svg-staff-edge { fill: #2e5f99; opacity: 0.85; }
+.vu-svg-staff { fill: var(--navy); fill-opacity: .075; }
+.vu-svg-staff-edge { fill: var(--navy); opacity: 0.85; }
 .vu-svg-bar { fill: transparent; transition: fill 0.1s ease; }
 .vu-svg-bar[data-bookmarked=true] {
   fill: rgba(254, 240, 138, 0.62);
 }
 .vu-svg-bar[data-selected=true] {
-  fill: rgba(46, 95, 153, 0.13);
+  fill: color-mix(in srgb, var(--navy) 13%, transparent);
 }
 .vu-svg-bar[data-loop=true],
 .vu-svg-bar[data-drag-loop=true] {
   fill: rgba(217, 130, 43, 0.14);
 }
 .vu-svg-bar[data-active=true] {
-  fill: rgba(43, 108, 176, 0.22);
+  fill: color-mix(in srgb, var(--navy) 20%, transparent);
 }
 .vu-svg-active-edge {
-  fill: #2563eb;
+  fill: var(--navy);
 }
 .vu-svg-loop-frame {
   fill: none;
@@ -1135,8 +1135,8 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   border-top: 2px solid #d9822b;
 }
 .vu-svg-measure-cell[data-active=true] {
-  background: #dce9f8;
-  border-left: 3.5px solid #2563eb;
+  background: var(--blue-light);
+  border-left: 3.5px solid var(--navy);
 }
 .vu-svg-measure-cell[data-selected=true] {
   background: #eef4fc;
@@ -1230,6 +1230,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   align-items: center;
   column-gap: 12px;
 }
+.vu-transport[data-settings-open=true] { z-index: 23; }
 .vu-transport > .vu-play { grid-column: 1; }
 .vu-transport > .vu-timeline { grid-column: 2; }
 .vu-transport > .vu-transport-controls { grid-column: 3; }
@@ -1817,7 +1818,12 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   border: 1px solid var(--edge); border-radius: 8px; background: white;
   color: var(--navy); font: inherit; font-size: .8rem;
 }
-.vu-mixer-popover { max-height: min(62dvh, 430px); overflow-y: auto; }
+.vu-mixer-settings {
+  padding: 8px 10px; border: 1px solid var(--edge); border-radius: 9px; color: var(--ink);
+}
+.vu-mixer-settings summary { cursor: pointer; font-size: .82rem; }
+.vu-mixer-content { padding-top: 8px; }
+.vu-mixer-content [role=status], .vu-piano-speed-status { font-size: .76rem; color: var(--subtle); margin: 4px 0 0; }
 .vu-mixer-level {
   display: grid; grid-template-columns: minmax(68px, 1fr) minmax(85px, 1.4fr) 3.3em;
   align-items: center; gap: 8px; font-size: .8rem; margin-block: 9px;

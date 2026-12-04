@@ -1,10 +1,10 @@
-import { renderPracticeAudio, type PracticeAudioRequest } from './practiceAudio';
+import { renderPracticeAudio, type PracticeAudioJob } from './practiceAudio';
 
 const output = self as unknown as {
   postMessage(message: unknown, transfer?: Transferable[]): void;
 };
 
-self.addEventListener('message', (event: MessageEvent<PracticeAudioRequest>) => {
+self.addEventListener('message', (event: MessageEvent<PracticeAudioJob>) => {
   try {
     renderPracticeAudio(event.data, (label, audio) => output.postMessage({ label, audio }, [audio]));
     output.postMessage({ done: true });
