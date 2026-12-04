@@ -172,7 +172,7 @@ const pages = [
     title: 'Support Vocal U | Vocal U A Cappella',
     description: 'Support Vocal U with a secure donation to help cover travel, showcase costs, and competition fees for the University of Minnesota a cappella group.',
     heading: 'Support Vocal U',
-    content: `<p>Vocal U is a self-funded student organization. Donations help cover travel, event costs, and competition fees.</p><p>${link('https://givebutter.com/vu', 'Donate through Givebutter')} or ${link('https://venmo.com/u/vocalu', 'support us on Venmo')}.</p>`,
+    content: `<p>Vocal U is a self-funded student organization. Donations help cover travel, event costs, and competition fees.</p><p>${link('https://givebutter.com/vu', 'Donate through Givebutter')} or ${link('https://venmo.com/u/vocal_u', 'support us on Venmo')}.</p>`,
   },
   {
     path: '/auditions',
