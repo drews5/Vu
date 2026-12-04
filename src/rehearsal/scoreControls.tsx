@@ -635,6 +635,15 @@ export function useMeasureDragLoop({
     window.addEventListener('pointermove', handleWindowMove, { passive: true });
     window.addEventListener('pointerup', finishPointer);
     window.addEventListener('pointercancel', cancelPointer);
+    const cancelForPinch = (event: Event) => {
+      if (!(event instanceof CustomEvent) || event.detail !== callbacksRef.current.scrollContainer) return;
+      clearHold();
+      dragStateRef.current = null;
+      suppressClickUntilRef.current = performance.now() + 400;
+      setIsDragging(false);
+      setDragRange(null);
+    };
+    window.addEventListener('vu-score-pinch-start', cancelForPinch);
     window.addEventListener('touchmove', handleTouchMove, { passive: false });
     return () => {
       clearHold();
@@ -642,11 +651,12 @@ export function useMeasureDragLoop({
       window.removeEventListener('pointerup', finishPointer);
       window.removeEventListener('pointercancel', cancelPointer);
       window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('vu-score-pinch-start', cancelForPinch);
     };
   }, []);
 
   const handleMeasurePointerDown = useCallback((measure: number, event: React.PointerEvent<HTMLElement>) => {
-    if (disabled || !onLoopRange) return;
+    if (disabled || !onLoopRange || callbacksRef.current.scrollContainer?.dataset.pinching === 'true') return;
     if (event.pointerType === 'pen') return; // Stylus draws cleanly instead of drag-looping
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 

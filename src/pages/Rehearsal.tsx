@@ -484,6 +484,20 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const wasNativeFullscreen = useRef(false);
   const fillsWindow = standalone || fullscreen;
 
+  useEffect(() => {
+    const host = rootRef.current;
+    if (!host) return;
+    const stopPageZoom = (event: Event) => {
+      if (event.type.startsWith('touch') && (event as TouchEvent).touches.length < 2) return;
+      if (event.cancelable) event.preventDefault();
+    };
+    const config = { passive: false, capture: true } as const;
+    for (const name of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'gestureend']) host.addEventListener(name, stopPageZoom, config);
+    return () => {
+      for (const name of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'gestureend']) host.removeEventListener(name, stopPageZoom, true);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     if (!standalone) return;
     const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');

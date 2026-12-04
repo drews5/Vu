@@ -15,6 +15,7 @@ import {
 } from './scoreControls';
 import { usePracticeSettings } from './settings';
 import { InkLayer, useInkInput, useInkStore } from './ink';
+import { useScorePinch } from './useScorePinch';
 import type { PracticeBookmark } from './targets';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -155,20 +156,23 @@ const ScorePage = memo(function ScorePage({
     let rafId = 0;
     const update = () => {
       cancelAnimationFrame(rafId);
+      if (viewport?.dataset.pinching === 'true') return;
       rafId = requestAnimationFrame(() => {
         draw().catch(() => { if (alive) setFailed(true); });
       });
     };
     const observer = new ResizeObserver(update);
     observer.observe(element);
+    viewport?.addEventListener('vu-score-pinch-end', update);
     update();
     return () => {
       alive = false;
       cancelAnimationFrame(rafId);
       cancel?.();
       observer.disconnect();
+      viewport?.removeEventListener('vu-score-pinch-end', update);
     };
-  }, [pdf, page, visible]);
+  }, [pdf, page, visible, viewport]);
 
   function getCoords(clientX: number, clientY: number): [number, number] | null {
     const host = node.current;
@@ -426,6 +430,7 @@ export function Score({
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
+  useScorePinch({ viewport, zoom, setZoom, min: 60, max: 200, onStart: () => changeFollow(false) });
   const [pageMenuOpen, setPageMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [selection, setSelection] = useState<MeasureSelection>();

@@ -6,6 +6,7 @@ import { readSetting, saveSetting } from './catalog';
 import { sectionAt, tempoAt, type Chart, type ScoreNote } from './chart';
 import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { InkLayer, useInkInput, useInkStore } from './ink';
+import { useScorePinch } from './useScorePinch';
 import {
   CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
@@ -202,6 +203,7 @@ export function PartScore({
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(100);
+  useScorePinch({ viewport, zoom, setZoom, min: 70, max: 160, onStart: () => changeFollow(false) });
   const [sectionMenuOpen, setSectionMenuOpen] = useState(false);
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [selection, setSelection] = useState<MeasureSelection>();

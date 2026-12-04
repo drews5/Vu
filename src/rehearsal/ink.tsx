@@ -4,7 +4,7 @@ import { usePracticeSettings } from './settings';
 
 type Point = [number, number];
 type Sample = { x: number; y: number; w: number; t: number; rawX: number; rawY: number; speed: number };
-type Active = { id: number; page: number; tool: DrawTool; color: string; rect: DOMRect; samples: Sample[]; erased: Point[]; lastErase?: Point; frame: number };
+type Active = { id: number; pointerType: string; host: HTMLElement; page: number; tool: DrawTool; color: string; rect: DOMRect; samples: Sample[]; erased: Point[]; lastErase?: Point; frame: number };
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const round = (n: number) => Math.round(n * 10000) / 10000;
@@ -141,7 +141,7 @@ export function useInkInput(options: {
   }
   function down(event: ReactPointerEvent<HTMLElement>) {
     const o = opts.current;
-    if (o.isOverlay(event.target) || active.current) return;
+    if (o.isOverlay(event.target) || active.current || event.currentTarget.closest('[data-pinching=true]')) return;
     const pen = event.pointerType === 'pen';
     if (pen) o.onPenDetected();
     if (o.pinNoteMode && !pen) return;
@@ -150,7 +150,7 @@ export function useInkInput(options: {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     event.preventDefault(); event.stopPropagation();
-    const a: Active = { id: event.pointerId, page: o.page, tool, color: o.color, rect, samples: [], erased: [], frame: 0 };
+    const a: Active = { id: event.pointerId, pointerType: event.pointerType, host: event.currentTarget, page: o.page, tool, color: o.color, rect, samples: [], erased: [], frame: 0 };
     active.current = a;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional */ }
     if (tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent);
@@ -185,7 +185,22 @@ export function useInkInput(options: {
     clearDraft();
     try { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* optional */ }
   }
-  useEffect(() => () => { if (active.current?.frame) cancelAnimationFrame(active.current.frame); }, []);
+  useEffect(() => {
+    const cancelTouchInk = (event: Event) => {
+      const a = active.current;
+      if (!a || a.pointerType !== 'touch' || !(event instanceof CustomEvent) || !event.detail.contains(a.host)) return;
+      active.current = null;
+      if (a.frame) cancelAnimationFrame(a.frame);
+      if (a.tool === 'eraser') opts.current.onEraseEnd();
+      draftRef.current?.removeAttribute('d');
+      try { if (a.host.hasPointerCapture(a.id)) a.host.releasePointerCapture(a.id); } catch { /* optional */ }
+    };
+    window.addEventListener('vu-score-pinch-start', cancelTouchInk);
+    return () => {
+      if (active.current?.frame) cancelAnimationFrame(active.current.frame);
+      window.removeEventListener('vu-score-pinch-start', cancelTouchInk);
+    };
+  }, []);
   return { draftRef, events: { onPointerDownCapture: down, onPointerMoveCapture: move, onPointerUpCapture: finish,
     onPointerCancelCapture: finish, onLostPointerCapture: finish } };
 }
