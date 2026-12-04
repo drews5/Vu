@@ -150,6 +150,8 @@ export function useInkInput(options: {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     event.preventDefault(); event.stopPropagation();
+    // Recover from any browser selection left behind by a prior long press.
+    window.getSelection()?.removeAllRanges();
     const a: Active = { id: event.pointerId, pointerType: event.pointerType, host: event.currentTarget, page: o.page, tool, color: o.color, rect, samples: [], erased: [], frame: 0 };
     active.current = a;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional */ }
@@ -176,6 +178,8 @@ export function useInkInput(options: {
     const a = active.current;
     if (!a || a.id !== event.pointerId) return;
     active.current = null;
+    if (event.cancelable) event.preventDefault();
+    event.stopPropagation();
     if (a.frame) cancelAnimationFrame(a.frame);
     if (event.type === 'pointerup') {
       if (a.tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent, true);

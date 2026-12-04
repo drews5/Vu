@@ -976,6 +976,21 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   stroke-linejoin: round;
 }
 
+/* Score surfaces are drawing canvases, not selectable document text.
+   Keep selection and native callouts disabled before the first pen contact,
+   including auto-draw with Apple Pencil and finger scrolling. */
+.vu-rehearsal :is(.vu-score-viewport, .vu-notation, .vu-score-page, .vu-notation-sheet),
+.vu-rehearsal :is(.vu-score-page, .vu-notation-sheet) :not(input, textarea, [contenteditable=true]) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.vu-rehearsal :is(.vu-score-page, .vu-notation-sheet) :is(input, textarea, [contenteditable=true]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* Manual Annotations SVG */
 .vu-draw-svg {
   position: absolute;

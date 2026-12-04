@@ -492,9 +492,23 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       if (event.cancelable) event.preventDefault();
     };
     const config = { passive: false, capture: true } as const;
+    const isScoreTarget = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return !!target.closest('.vu-score-viewport, .vu-notation') &&
+        !target.closest('input, textarea, select, [contenteditable=true], a');
+    };
+    const preventScoreSelection = (event: Event) => {
+      if (!isScoreTarget(event.target)) return;
+      if (event.cancelable) event.preventDefault();
+      window.getSelection()?.removeAllRanges();
+    };
+    // iOS WebKit can invoke native selection/callout despite pointer capture.
+    // Cancel the native events as a second layer alongside CSS.
+    for (const name of ['selectstart', 'contextmenu', 'dragstart']) host.addEventListener(name, preventScoreSelection, config);
     for (const name of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'gestureend']) host.addEventListener(name, stopPageZoom, config);
     return () => {
       for (const name of ['touchstart', 'touchmove', 'gesturestart', 'gesturechange', 'gestureend']) host.removeEventListener(name, stopPageZoom, true);
+      for (const name of ['selectstart', 'contextmenu', 'dragstart']) host.removeEventListener(name, preventScoreSelection, true);
     };
   }, []);
 
