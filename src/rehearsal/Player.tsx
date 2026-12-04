@@ -1749,7 +1749,7 @@ export function Player({
         <div className="vu-empty-score"><FileText size={24} /><p>No sheet music for this song.</p></div>
       )}
 
-      <div className="vu-transport" aria-label="Playback controls">
+      <div className="vu-transport" data-compact={fullscreen} aria-label="Playback controls">
         {loop.a !== null && (
           <div className="vu-active-loop-bar">
             <span>
@@ -1784,6 +1784,12 @@ export function Player({
         )}
 
         {error && <div className="vu-player-error" role="alert">{error} <button type="button" onClick={() => audio.current?.load()}>Reload</button></div>}
+
+        <button type="button" className="vu-play"
+          aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
+          onClick={togglePlay}>
+          {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+        </button>
 
         <div className="vu-timeline">
           <span>{formatTime(time)}</span>
@@ -1823,11 +1829,6 @@ export function Player({
           </div>
 
           <div className="vu-play-group">
-            <button type="button" className="vu-play"
-              aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
-              onClick={togglePlay}>
-              {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-            </button>
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
               aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
               title={musicOn ? 'Music on — click to switch to silent auto-scroll' : 'Music off (auto-scroll only) — click to turn music on'}

@@ -1202,10 +1202,13 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   z-index: 20;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 12px;
 }
+.vu-transport > .vu-play { grid-column: 1; }
+.vu-transport > .vu-timeline { grid-column: 2; }
+.vu-transport > .vu-transport-controls { grid-column: 3; }
 .vu-transport > :is(.vu-active-loop-bar, .vu-player-error) { grid-column: 1 / -1; }
 .vu-transport :is(button, select, input):focus-visible { outline-color: #e3f1ff; }
 .vu-active-loop-bar {
@@ -1241,14 +1244,14 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-transport-left:empty { display: none; }
 .vu-play-group, .vu-play-tools { display: flex; align-items: center; gap: 8px; }
 .vu-play-tools { justify-content: flex-end; position: relative; }
-.vu-transport-controls button {
+.vu-transport-controls button, .vu-transport > .vu-play {
   color: #f4f8fd; min-width: 36px; min-height: 36px; border-radius: 9px;
   display: inline-flex; position: relative; align-items: center; justify-content: center; padding: 0 7px;
 }
 .vu-transport-controls button:hover, .vu-transport-controls button[aria-expanded=true] { background: #ffffff24; }
 .vu-transport-controls .vu-play-tools > button:not([aria-expanded=true]) { color: #cbdced; }
-.vu-transport-controls .vu-play { min-height: 44px; width: 56px; border-radius: 10px; color: #223d5a; background: white; }
-.vu-transport-controls .vu-play:hover { background: #e6f0fc; }
+.vu-transport > .vu-play { min-height: 44px; width: 56px; border-radius: 10px; color: #223d5a; background: white; }
+.vu-transport > .vu-play:hover { background: #e6f0fc; }
 .vu-play svg { width: 19px; height: 19px; }
 .vu-setting-skip > button { flex: 1; gap: 6px; }
 .vu-player-error { font-size: 0.8rem; padding: 2px 4px 5px; color: #ffd4d4; }
@@ -1438,7 +1441,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   .vu-transport-controls :is(.vu-play-group, .vu-play-tools) > button {
     width: 34px; min-width: 34px; min-height: 44px; padding: 0;
   }
-  .vu-transport-controls .vu-play-group > .vu-play { width: 42px; }
+  .vu-transport > .vu-play { width: 42px; }
   .vu-transport-controls .vu-play-group > .vu-music-toggle-btn { height: 44px; }
   .vu-corner-measure-wrap { bottom: 8px; right: 8px; }
   .vu-status-chip { display: none; }
@@ -1451,7 +1454,44 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   .vu-rehearsal-bar .vu-bar-left, .vu-rehearsal-bar .vu-bar-right { gap: 4px; }
   .vu-rehearsal-bar :is(.vu-show-list, .vu-hub-back-link, .vu-schedule-link) { padding-inline: 6px; }
   .vu-transport-controls :is(.vu-play-group, .vu-play-tools) > button { width: 34px; min-width: 34px; }
-  .vu-transport-controls .vu-play-group > .vu-play { width: 42px; }
+  .vu-transport > .vu-play { width: 42px; }
+}
+
+/* A short, centered transport in mobile fullscreen; it stays in the layout
+   so the sheet music and its corner tools never sit underneath it. */
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  .vu-transport[data-compact=true] {
+    align-self: center;
+    box-sizing: border-box;
+    width: min(300px, calc(100% - 20px));
+    margin: 3px auto max(4px, env(safe-area-inset-bottom, 0px));
+    padding: 2px 5px;
+    border-radius: 12px;
+    column-gap: 4px;
+    box-shadow: 0 2px 8px #1e38542b;
+  }
+  .vu-transport[data-compact=true] .vu-transport-controls,
+  .vu-transport[data-compact=true] :is(.vu-play-group, .vu-play-tools) { gap: 2px; }
+  .vu-transport[data-compact=true] .vu-transport-left { display: none; }
+  .vu-transport[data-compact=true] > .vu-play {
+    width: 34px; min-width: 34px; min-height: 34px; height: 34px; padding: 0; border-radius: 8px;
+  }
+  .vu-transport[data-compact=true] .vu-transport-controls :is(.vu-play-group, .vu-play-tools) > button {
+    width: 32px; min-width: 32px; height: 34px; min-height: 34px; padding: 0;
+  }
+  .vu-transport[data-compact=true] .vu-music-toggle-btn { border-color: transparent; }
+  .vu-transport[data-compact=true] :is(.vu-play, .vu-music-toggle-btn, .vu-play-tools > button) > svg {
+    width: 16px; height: 16px;
+  }
+  .vu-transport[data-compact=true] .vu-timeline {
+    grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px;
+  }
+  .vu-transport[data-compact=true] .vu-timeline > span { font-size: 0.66rem; }
+  .vu-transport[data-compact=true] :is(.vu-timeline-track, .vu-timeline input) { height: 34px; }
+  .vu-transport[data-compact=true] .vu-loop-range { inset-block: 10px; }
+  .vu-transport[data-compact=true] .vu-section-tick { inset-block: 12px; }
+  .vu-transport[data-compact=true] .vu-timeline-pin { top: 6px; }
+  .vu-transport[data-compact=true] .vu-settings-popover { width: min(280px, calc(100vw - 40px)); }
 }
 
 /* Music Director Sync, Callouts, Heatmap & MD Notes */
