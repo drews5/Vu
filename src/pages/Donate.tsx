@@ -37,7 +37,7 @@ export function Donate() {
                         },
                         {
                             '@type': 'DonateAction',
-                            target: 'https://venmo.com/u/vocalu',
+                            target: 'https://venmo.com/u/vocal_u',
                         },
                     ],
                 }}
@@ -72,13 +72,13 @@ export function Donate() {
                                 </div>
                                 <div>
                                     <p className="font-semibold text-[#2B4C6F]" style={fontBody}>Vocal U A Cappella</p>
-                                    <p className="text-[#008CFF]" style={fontBody}>@vocalu</p>
+                                    <p className="text-[#008CFF]" style={fontBody}>@vocal_u</p>
                                 </div>
                             </div>
                             <p className="mb-5 text-sm leading-6 text-[#486488]" style={fontBody}>
                                 Payments are secure and processed directly by Venmo. Vocal U is a self-funded student organization.
                             </p>
-                            <motion.a href="https://venmo.com/u/vocalu" target="_blank" rel="noopener noreferrer" whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} className="block w-full rounded-xl bg-[#008CFF] py-3.5 text-center text-base font-semibold text-white transition-colors hover:bg-[#0074D9]" style={fontBody}>
+                            <motion.a href="https://venmo.com/u/vocal_u" target="_blank" rel="noopener noreferrer" whileHover={{ y: -2 }} whileTap={{ scale: 0.98 }} className="block w-full rounded-xl bg-[#008CFF] py-3.5 text-center text-base font-semibold text-white transition-colors hover:bg-[#0074D9]" style={fontBody}>
                                 Pay or Request
                             </motion.a>
                         </div>
