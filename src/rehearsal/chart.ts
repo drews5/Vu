@@ -52,7 +52,10 @@ const titleCharts: Record<string, string> = {
 
 export function rehearsalLetter(value: string) {
   const clean = value.trim();
-  return /^(?:[A-Z]|[A-Z]{2,3}|[A-Z]\d+)$/.test(clean) ? clean : clean.match(/[·–]\s*([A-Z]\d*)$/)?.[1];
+  if (/^[A-Z](?:[A-Z]|\d+)?$/.test(clean)) return clean;
+  const suffix = clean.match(/[·–]\s*([A-Z]\d*)$/)?.[1];
+  const legacyName = clean.match(/^(?:section|part|verse|pre[- ]?chorus|chorus|refrain|bridge|intro|outro|interlude)(?:\s+\d+)?\s+([A-Z]\d*)$/i)?.[1];
+  return suffix ?? legacyName?.toUpperCase();
 }
 
 export function formatChartSections(sections: Chart['sections']): Chart['sections'] {
