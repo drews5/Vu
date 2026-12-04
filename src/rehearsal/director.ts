@@ -76,6 +76,7 @@ export type DrawStroke = {
   weights?: string;
   /** Physical width/height of the drawing surface at capture. */
   aspect?: number;
+  shape?: import('./inkShapes').ShapeKind;
 };
 
 export type NoteSpot = {
@@ -236,7 +237,8 @@ export function normalizeDrawStrokes(raw: unknown): DrawStroke[] {
       if (points.length > 0) {
         result.push({ id: s.id, page: s.page, tool: s.tool, color: s.color, width: s.width, points,
           weights: typeof s.weights === 'string' && s.weights.length === points.length && /^[0-9a-z]+$/.test(s.weights) ? s.weights : undefined,
-          aspect: typeof s.aspect === 'number' && Number.isFinite(s.aspect) && s.aspect > 0 ? Math.min(10, Math.max(0.01, s.aspect)) : undefined });
+          aspect: typeof s.aspect === 'number' && Number.isFinite(s.aspect) && s.aspect > 0 ? Math.min(10, Math.max(0.01, s.aspect)) : undefined,
+          shape: s.shape && ['line','circle','ellipse','triangle','square','rectangle','quadrilateral'].includes(s.shape) ? s.shape : undefined });
       }
     }
   }

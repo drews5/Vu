@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { normalizeDrawStrokes, strokeToSvgPath, type DrawStroke, type DrawTool } from './director';
 import { usePracticeSettings } from './settings';
+import { recognizeShape } from './inkShapes';
 
 type Point = [number, number];
 type Sample = { x: number; y: number; w: number; t: number; rawX: number; rawY: number; speed: number };
-type Active = { id: number; pointerType: string; host: HTMLElement; page: number; tool: DrawTool; color: string; rect: DOMRect; samples: Sample[]; erased: Point[]; lastErase?: Point; frame: number };
+type Active = { id: number; pointerType: string; host: HTMLElement; page: number; tool: DrawTool; color: string; rect: DOMRect; samples: Sample[]; erased: Point[]; lastErase?: Point; frame: number; holdTimer?: number; holdAt?: Point; snapped?: DrawStroke };
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const round = (n: number) => Math.round(n * 10000) / 10000;
@@ -27,6 +28,29 @@ function strokeFrom(active: Active): DrawStroke {
 export function inkGeometry(stroke: DrawStroke) {
   if (!stroke.weights || !stroke.aspect) return { d: strokeToSvgPath(stroke.points, 1000, 1000), filled: false };
   const aspect = stroke.aspect;
+  // Snapped shapes use exact segments and closed outlines instead of the
+  // rounded freehand centerline. All widths are measured in score-space.
+  if (stroke.shape) {
+    const points = stroke.points.map(([x,y]) => [x*1000,y*1000/aspect] as Point);
+    const r = stroke.width * weightAt(stroke.weights,0) / 2;
+    const f = (x:number,y:number) => x.toFixed(2)+' '+(y*aspect).toFixed(2);
+    if (stroke.shape === 'circle' || stroke.shape === 'ellipse') {
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+      const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+      const rx=(Math.max(...xs)-Math.min(...xs))/2,ry=(Math.max(...ys)-Math.min(...ys))/2;
+      const ring = (a:number,b:number,sweep:number) => 'M '+f(cx-a,cy)+' A '+a.toFixed(2)+' '+(b*aspect).toFixed(2)+' 0 1 '+sweep+' '+f(cx+a,cy)+' A '+a.toFixed(2)+' '+(b*aspect).toFixed(2)+' 0 1 '+sweep+' '+f(cx-a,cy)+' Z';
+      return {filled:true,d:ring(rx+r,ry+r,1)+(rx>r && ry>r?' '+ring(rx-r,ry-r,0):'')};
+    }
+    const parts:string[]=[];
+    for(let j=1;j<points.length;j++){
+      const [x,y]=points[j-1],[a,b]=points[j];
+      const length=Math.hypot(a-x,b-y);if(length<.001)continue;
+      const nx=-(b-y)/length*r,ny=(a-x)/length*r;
+      const radii=r.toFixed(2)+' '+(r*aspect).toFixed(2);
+      parts.push('M '+f(x+nx,y+ny)+' L '+f(a+nx,b+ny)+' A '+radii+' 0 0 0 '+f(a-nx,b-ny)+' L '+f(x-nx,y-ny)+' A '+radii+' 0 0 0 '+f(x+nx,y+ny)+' Z');
+    }
+    return {filled:true,d:parts.join(' ')};
+  }
   const raw = stroke.points.map(([x, y], i) => ({ x: x * 1000, y: y * 1000 / aspect, r: stroke.width * weightAt(stroke.weights!, i) / 2 }));
   if (!raw.length) return { d: '', filled: true };
   const fmt = (p: { x: number; y: number }) => p.x.toFixed(2) + ' ' + (p.y * aspect).toFixed(2);
@@ -94,7 +118,17 @@ function appendSample(active: Active, event: PointerEvent, final = false) {
   const dt = prev ? clamp(t - prev.t, 1, 50) : 16;
   const speed = prev ? mix(prev.speed, distance / dt, 0.48) : 0.25;
   // Adaptive filtering: steady at slow speed, responsive during quick strokes.
-  const alpha = final ? 1 : clamp(0.42 + speed * 0.38, 0.42, 0.94);
+  // Preserve corners and quick direction changes rather than rounding every
+  // motion into the same curve. Scale filtering to the input sample interval.
+  const before = samples[samples.length-2];
+  let corner = 0;
+  if (prev && before && distance > .7) {
+    const ux=prev.rawX-before.rawX,uy=prev.rawY-before.rawY;
+    const magnitude=Math.hypot(ux,uy);
+    if(magnitude>.7)corner=clamp((1-(ux*(x-prev.rawX)+uy*(y-prev.rawY))/(magnitude*distance))*.5,0,1);
+  }
+  const response = clamp(.44+speed*.36+corner*.22,.44,.96);
+  const alpha = final ? 1 : clamp(1-Math.pow(1-response,dt/8),.35,.98);
   const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 0.5;
   const target = active.tool === 'highlighter' ? 1 : clamp((0.56 + 0.90 * Math.sqrt(pressure)) * (1.16 - 0.34 * Math.min(speed / 1.6, 1)), 0.50, 1.55);
   const w = prev ? (final ? prev.w : mix(prev.w, target, 0.46)) : target;
@@ -128,7 +162,7 @@ export function useInkInput(options: {
     }
     const element = draftRef.current;
     if (!element || !a.samples.length) return;
-    const stroke = strokeFrom(a);
+    const stroke = a.snapped ?? strokeFrom(a);
     const geometry = inkGeometry(stroke);
     element.setAttribute('d', geometry.d);
     element.setAttribute('fill', stroke.color);
@@ -138,6 +172,28 @@ export function useInkInput(options: {
   function schedule(a: Active) {
     if (a.frame) return;
     a.frame = requestAnimationFrame(() => { a.frame = 0; if (active.current === a) paint(a); });
+  }
+  function clearHold(a: Active) {
+    if (a.holdTimer !== undefined) window.clearTimeout(a.holdTimer);
+    a.holdTimer = undefined;
+  }
+  function armHold(a: Active, event: PointerEvent) {
+    if (a.tool !== 'pen' || a.snapped) return;
+    const point:Point=[event.clientX,event.clientY];
+    if (a.holdAt && Math.hypot(point[0]-a.holdAt[0],point[1]-a.holdAt[1])<3) return;
+    clearHold(a);
+    a.holdAt=point;
+    a.holdTimer=window.setTimeout(() => {
+      a.holdTimer=undefined;
+      if(active.current!==a || a.snapped)return;
+      const match=recognizeShape(a.samples.map(s=>[s.rawX,s.rawY]));
+      if(!match)return;
+      const base=strokeFrom(a);
+      const weight=weightCode(a.samples.reduce((sum,s)=>sum+s.w,0)/a.samples.length);
+      a.snapped={...base,shape:match.kind,points:match.points.map(([x,y])=>[round(clamp(x/a.rect.width,0,1)),round(clamp(y/a.rect.height,0,1))]),weights:weight.repeat(match.points.length)};
+      if(a.frame){cancelAnimationFrame(a.frame);a.frame=0;}
+      paint(a);
+    },480);
   }
   function down(event: ReactPointerEvent<HTMLElement>) {
     const o = opts.current;
@@ -155,7 +211,7 @@ export function useInkInput(options: {
     const a: Active = { id: event.pointerId, pointerType: event.pointerType, host: event.currentTarget, page: o.page, tool, color: o.color, rect, samples: [], erased: [], frame: 0 };
     active.current = a;
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional */ }
-    if (tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent);
+    if (tool === 'eraser') erasePoint(a, event.nativeEvent); else { appendSample(a, event.nativeEvent); armHold(a,event.nativeEvent); }
     paint(a);
   }
   function move(event: ReactPointerEvent<HTMLElement>) {
@@ -163,6 +219,7 @@ export function useInkInput(options: {
     if (!a || a.id !== event.pointerId) return;
     event.preventDefault(); event.stopPropagation();
     const native = event.nativeEvent;
+    if(a.snapped)return;
     let coalesced: PointerEvent[] = [];
     try { coalesced = native.getCoalescedEvents?.() ?? []; } catch { /* Some browsers restrict coalesced events. */ }
     for (const e of coalesced.length ? coalesced : [native]) {
@@ -172,6 +229,7 @@ export function useInkInput(options: {
     if (coalesced.length && (coalesced[coalesced.length - 1].clientX !== native.clientX || coalesced[coalesced.length - 1].clientY !== native.clientY)) {
       if (a.tool === 'eraser') erasePoint(a, native); else appendSample(a, native);
     }
+    armHold(a,native);
     schedule(a);
   }
   function finish(event: ReactPointerEvent<HTMLElement>) {
@@ -180,12 +238,13 @@ export function useInkInput(options: {
     active.current = null;
     if (event.cancelable) event.preventDefault();
     event.stopPropagation();
+    clearHold(a);
     if (a.frame) cancelAnimationFrame(a.frame);
-    if (event.type === 'pointerup') {
+    if (event.type === 'pointerup' && !a.snapped) {
       if (a.tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent, true);
     }
     if (a.tool === 'eraser') { paint(a); opts.current.onEraseEnd(); }
-    else if (a.samples.length) { opts.current.onCommit(strokeFrom(a)); }
+    else if (a.samples.length) { opts.current.onCommit(a.snapped ?? strokeFrom(a)); }
     clearDraft();
     try { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* optional */ }
   }
@@ -194,6 +253,7 @@ export function useInkInput(options: {
       const a = active.current;
       if (!a || a.pointerType !== 'touch' || !(event instanceof CustomEvent) || !event.detail.contains(a.host)) return;
       active.current = null;
+      clearHold(a);
       if (a.frame) cancelAnimationFrame(a.frame);
       if (a.tool === 'eraser') opts.current.onEraseEnd();
       draftRef.current?.removeAttribute('d');
@@ -201,7 +261,10 @@ export function useInkInput(options: {
     };
     window.addEventListener('vu-score-pinch-start', cancelTouchInk);
     return () => {
-      if (active.current?.frame) cancelAnimationFrame(active.current.frame);
+      if (active.current) {
+        clearHold(active.current);
+        if (active.current.frame) cancelAnimationFrame(active.current.frame);
+      }
       window.removeEventListener('vu-score-pinch-start', cancelTouchInk);
     };
   }, []);
