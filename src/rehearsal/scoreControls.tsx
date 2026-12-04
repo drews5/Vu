@@ -35,6 +35,27 @@ export function CornerMeasureControl({
   const [editing, setEditing] = useState(false);
   const [inputVal, setInputVal] = useState(String(measure));
   const wrapRef = useRef<HTMLDivElement>(null);
+  const numberRef = useRef<HTMLInputElement>(null);
+  const idleTimer = useRef<number>();
+  const digits = String(totalMeasures).length;
+
+  const clearIdle = useCallback(() => {
+    if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
+    idleTimer.current = undefined;
+  }, []);
+  const close = useCallback(() => {
+    clearIdle();
+    numberRef.current?.blur();
+    setEditing(false);
+  }, [clearIdle]);
+  const go = (value: string) => {
+    const target = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isInteger(target) || target < 1 || target > totalMeasures) return;
+    close();
+    onSelectAndScroll(target);
+  };
+
+  useEffect(() => clearIdle, [clearIdle]);
 
   useEffect(() => {
     if (!editing) setInputVal(String(measure));
@@ -44,11 +65,11 @@ export function CornerMeasureControl({
     if (!editing) return;
     function onPointer(event: PointerEvent) {
       if (event.target instanceof Node && !wrapRef.current?.contains(event.target)) {
-        setEditing(false);
+        close();
       }
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setEditing(false);
+      if (event.key === 'Escape') close();
     }
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -56,7 +77,7 @@ export function CornerMeasureControl({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [editing]);
+  }, [editing, close]);
 
   if (totalMeasures <= 0) return null;
 
@@ -81,22 +102,27 @@ export function CornerMeasureControl({
             className="vu-corner-measure-edit"
             onSubmit={event => {
               event.preventDefault();
-              const parsed = Number(inputVal);
-              if (Number.isInteger(parsed) && parsed >= 1 && parsed <= totalMeasures) {
-                onSelectAndScroll(parsed);
-              }
-              setEditing(false);
+              go(inputVal);
             }}
           >
             <span>m.</span>
             <input
-              type="number"
-              min={1}
-              max={totalMeasures}
+              ref={numberRef}
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={digits}
+              enterKeyHint="go"
               autoFocus
               aria-label="Measure number"
               value={inputVal}
-              onChange={event => setInputVal(event.target.value)}
+              onFocus={event => { clearIdle(); event.currentTarget.select(); }}
+              onChange={event => {
+                clearIdle();
+                const value = event.target.value.replace(/\D/g, '').slice(0, digits);
+                setInputVal(value);
+                if (value.length === digits) go(value);
+              }}
             />
             {directorMode && onNudgeMeasureTime && measure > 1 && (
               <div className="vu-measure-nudge" title="Shift active measure cue timing">
@@ -110,7 +136,7 @@ export function CornerMeasureControl({
               className="vu-measure-cancel"
               aria-label="Close"
               title="Close"
-              onClick={() => setEditing(false)}
+              onClick={close}
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -123,12 +149,15 @@ export function CornerMeasureControl({
               max={totalMeasures}
               step={1}
               value={Math.min(totalMeasures, Math.max(1, Number(inputVal) || measure))}
+              onPointerDown={() => numberRef.current?.blur()}
               onChange={event => {
                 const targetM = Number(event.target.value);
                 setInputVal(String(targetM));
                 if (!isMoving || targetM !== measure) {
                   onScrubMeasure(targetM);
                 }
+                clearIdle();
+                idleTimer.current = window.setTimeout(close, 1000);
               }}
             />
           </div>

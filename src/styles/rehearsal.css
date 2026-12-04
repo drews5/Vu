@@ -698,7 +698,9 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   padding: 2px 6px;
   border: 1px solid #b5c7db;
   border-radius: 8px;
-  font-size: 0.8rem;
+  /* iOS zooms focused fields below 16px, including landscape and iPad. */
+  font-size: 16px;
+  line-height: 1.15;
   text-align: center;
 }
 .vu-measure-nudge {

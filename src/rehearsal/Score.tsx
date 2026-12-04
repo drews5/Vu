@@ -957,9 +957,12 @@ export function Score({
         directorMode={directorMode}
         isMoving={isMoving}
         onSelectAndScroll={parsed => {
-          setSelection({ measure: parsed });
-          if (!isMoving) seekPlayhead(parsed);
-          else {
+          setSelection(undefined);
+          if (!isMoving) {
+            changeFollow(true);
+            seekPlayhead(parsed);
+            scrollToMeasureVisual(parsed);
+          } else {
             changeFollow(false);
             scrollToMeasureVisual(parsed);
           }

@@ -474,9 +474,12 @@ export function PartScore({
         directorMode={directorMode}
         isMoving={isMoving}
         onSelectAndScroll={parsed => {
-          setSelection({ measure: parsed });
-          if (!isMoving) seek(chart.times[parsed - 1]);
-          else {
+          setSelection(undefined);
+          if (!isMoving) {
+            changeFollow(true);
+            seek(chart.times[parsed - 1]);
+            scrollToMeasureCell(parsed);
+          } else {
             changeFollow(false);
             scrollToMeasureCell(parsed);
           }
