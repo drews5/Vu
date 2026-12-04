@@ -1,0 +1,241 @@
+import { memo, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { normalizeDrawStrokes, strokeToSvgPath, type DrawStroke, type DrawTool } from './director';
+import { usePracticeSettings } from './settings';
+
+type Point = [number, number];
+type Sample = { x: number; y: number; w: number; t: number; rawX: number; rawY: number; speed: number };
+type Active = { id: number; page: number; tool: DrawTool; color: string; rect: DOMRect; samples: Sample[]; erased: Point[]; lastErase?: Point; frame: number };
+const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const round = (n: number) => Math.round(n * 10000) / 10000;
+const weightCode = (w: number) => clamp(Math.round(w * 16), 1, 35).toString(36);
+const weightAt = (weights: string, i: number) => Math.max(0.1, parseInt(weights[i], 36) / 16 || 1);
+
+function strokeFrom(active: Active): DrawStroke {
+  const tool = active.tool === 'highlighter' ? 'highlighter' : 'pen';
+  // Coordinates are stored relative to the score, not the current zoom.
+  return {
+    id: active.page + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+    page: active.page, tool, color: active.color, width: tool === 'highlighter' ? 16 : 2.8,
+    aspect: clamp(active.rect.width / active.rect.height, 0.01, 10),
+    points: active.samples.map(s => [round(s.x / active.rect.width), round(s.y / active.rect.height)]),
+    weights: active.samples.map(s => weightCode(s.w)).join(''),
+  };
+}
+
+/** The same geometry is used for live ink and saved ink. Legacy strokes remain unchanged. */
+export function inkGeometry(stroke: DrawStroke) {
+  if (!stroke.weights || !stroke.aspect) return { d: strokeToSvgPath(stroke.points, 1000, 1000), filled: false };
+  const aspect = stroke.aspect;
+  const raw = stroke.points.map(([x, y], i) => ({ x: x * 1000, y: y * 1000 / aspect, r: stroke.width * weightAt(stroke.weights!, i) / 2 }));
+  if (!raw.length) return { d: '', filled: true };
+  const fmt = (p: { x: number; y: number }) => p.x.toFixed(2) + ' ' + (p.y * aspect).toFixed(2);
+  const mid = (a: typeof raw[number], b: typeof raw[number]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: (a.r + b.r) / 2 });
+  // Sample a midpoint quadratic centerline. Radius is interpolated along the
+  // curve rather than drawing overlapping transparent stroke segments.
+  const center = [raw[0]];
+  let from = raw[0];
+  for (let i = 1; i < raw.length; i++) {
+    const control = raw[i];
+    const to = i === raw.length - 1 ? control : mid(control, raw[i + 1]);
+    const steps = clamp(Math.ceil((Math.hypot(control.x - from.x, control.y - from.y) + Math.hypot(to.x - control.x, to.y - control.y)) / 3), 2, 12);
+    for (let j = 1; j <= steps; j++) {
+      const t = j / steps, q = 1 - t;
+      const point = { x: q*q*from.x + 2*q*t*control.x + t*t*to.x, y: q*q*from.y + 2*q*t*control.y + t*t*to.y, r: q*q*from.r + 2*q*t*control.r + t*t*to.r };
+      const prev = center[center.length - 1];
+      if (Math.hypot(point.x - prev.x, point.y - prev.y) > 0.025) center.push(point);
+    }
+    from = to;
+  }
+  if (center.length === 1) {
+    const a = center[0];
+    return { filled: true, d: 'M ' + fmt({ x: a.x - a.r, y: a.y }) + ' A ' + a.r.toFixed(2) + ' ' + (a.r*aspect).toFixed(2) + ' 0 1 0 ' + fmt({ x: a.x + a.r, y: a.y }) + ' A ' + a.r.toFixed(2) + ' ' + (a.r*aspect).toFixed(2) + ' 0 1 0 ' + fmt({ x: a.x - a.r, y: a.y }) + ' Z' };
+  }
+  const left: Point[] = [], right: Point[] = [], angles: number[] = [];
+  center.forEach((a, i) => {
+    const b = center[Math.max(0, i - 1)], c = center[Math.min(center.length - 1, i + 1)];
+    let dx = c.x - b.x, dy = c.y - b.y;
+    if (Math.hypot(dx, dy) < 0.001) { dx = a.x - b.x; dy = a.y - b.y; }
+    const angle = Math.atan2(dy, dx);
+    angles.push(angle);
+    const nx = -Math.sin(angle) * a.r, ny = Math.cos(angle) * a.r;
+    left.push([a.x + nx, a.y + ny]); right.push([a.x - nx, a.y - ny]);
+  });
+  const cap = (a: typeof raw[number], start: number) => Array.from({ length: 8 }, (_, i) => {
+    const angle = start - Math.PI * (i + 1) / 8;
+    return [a.x + Math.cos(angle) * a.r, a.y + Math.sin(angle) * a.r] as Point;
+  });
+  const end = center.length - 1;
+  const outline = [...left, ...cap(center[end], angles[end] + Math.PI / 2), ...right.reverse(), ...cap(center[0], angles[0] - Math.PI / 2)];
+  return { filled: true, d: 'M ' + outline.map(([x, y]) => fmt({ x, y })).join(' L ') + ' Z' };
+}
+
+const SavedStroke = memo(function SavedStroke({ stroke }: { stroke: DrawStroke }) {
+  const geometry = inkGeometry(stroke);
+  return <path d={geometry.d} fill={geometry.filled ? stroke.color : 'none'} stroke={geometry.filled ? 'none' : stroke.color}
+    strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round"
+    className={stroke.tool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'} />;
+});
+
+export function InkLayer({ strokes, draftRef }: { strokes: DrawStroke[]; draftRef: React.RefObject<SVGPathElement> }) {
+  return <svg className="vu-draw-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+    {strokes.map(stroke => <SavedStroke key={stroke.id} stroke={stroke} />)}
+    <path ref={draftRef} />
+  </svg>;
+}
+
+function appendSample(active: Active, event: PointerEvent, final = false) {
+  const { rect, samples } = active;
+  const x = clamp(event.clientX - rect.left, 0, rect.width), y = clamp(event.clientY - rect.top, 0, rect.height);
+  const prev = samples[samples.length - 1];
+  const distance = prev ? Math.hypot(x - prev.rawX, y - prev.rawY) : 0;
+  if (prev && distance < (final ? 0.12 : 0.65)) return;
+  const t = event.timeStamp;
+  const dt = prev ? clamp(t - prev.t, 1, 50) : 16;
+  const speed = prev ? mix(prev.speed, distance / dt, 0.48) : 0.25;
+  // Adaptive filtering: steady at slow speed, responsive during quick strokes.
+  const alpha = final ? 1 : clamp(0.42 + speed * 0.38, 0.42, 0.94);
+  const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 0.5;
+  const target = active.tool === 'highlighter' ? 1 : clamp((0.56 + 0.90 * Math.sqrt(pressure)) * (1.16 - 0.34 * Math.min(speed / 1.6, 1)), 0.50, 1.55);
+  const w = prev ? mix(prev.w, target, 0.46) : target;
+  samples.push({ x: prev ? mix(prev.x, x, alpha) : x, y: prev ? mix(prev.y, y, alpha) : y, w, t, rawX: x, rawY: y, speed });
+}
+
+function erasePoint(active: Active, event: PointerEvent) {
+  active.erased.push([clamp((event.clientX - active.rect.left) / active.rect.width, 0, 1),
+    clamp((event.clientY - active.rect.top) / active.rect.height, 0, 1)]);
+}
+
+export function useInkInput(options: {
+  page: number; tool: DrawTool | null; color: string; penDetected: boolean; pinNoteMode: boolean;
+  isOverlay: (target: EventTarget | null) => boolean; onPenDetected: () => void;
+  onCommit: (stroke: DrawStroke) => void;
+  onErase: (page: number, path: Point[], aspect: number, radius: number) => void;
+  onEraseEnd: () => void;
+}) {
+  const opts = useRef(options);
+  opts.current = options;
+  const active = useRef<Active | null>(null);
+  const draftRef = useRef<SVGPathElement>(null);
+  function clearDraft() { draftRef.current?.removeAttribute('d'); }
+  function paint(a: Active) {
+    if (a.tool === 'eraser') {
+      if (!a.erased.length) return;
+      const path = a.lastErase ? [a.lastErase, ...a.erased] : a.erased;
+      a.lastErase = path[path.length - 1]; a.erased = [];
+      opts.current.onErase(a.page, path, a.rect.width / a.rect.height, 10 / a.rect.width);
+      return;
+    }
+    const element = draftRef.current;
+    if (!element || !a.samples.length) return;
+    const stroke = strokeFrom(a);
+    const geometry = inkGeometry(stroke);
+    element.setAttribute('d', geometry.d);
+    element.setAttribute('fill', stroke.color);
+    element.setAttribute('stroke', 'none');
+    element.setAttribute('class', stroke.tool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen');
+  }
+  function schedule(a: Active) {
+    if (a.frame) return;
+    a.frame = requestAnimationFrame(() => { a.frame = 0; if (active.current === a) paint(a); });
+  }
+  function down(event: ReactPointerEvent<HTMLElement>) {
+    const o = opts.current;
+    if (o.isOverlay(event.target) || active.current) return;
+    const pen = event.pointerType === 'pen';
+    if (pen) o.onPenDetected();
+    if (o.pinNoteMode && !pen) return;
+    const tool = pen ? (o.tool ?? 'pen') : o.tool;
+    if (!tool || (!pen && event.pointerType === 'touch' && o.penDetected) || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    event.preventDefault(); event.stopPropagation();
+    const a: Active = { id: event.pointerId, page: o.page, tool, color: o.color, rect, samples: [], erased: [], frame: 0 };
+    active.current = a;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* optional */ }
+    if (tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent);
+    paint(a);
+  }
+  function move(event: ReactPointerEvent<HTMLElement>) {
+    const a = active.current;
+    if (!a || a.id !== event.pointerId) return;
+    event.preventDefault(); event.stopPropagation();
+    const native = event.nativeEvent;
+    const coalesced = native.getCoalescedEvents?.() ?? [];
+    for (const e of coalesced.length ? coalesced : [native]) {
+      if (a.tool === 'eraser') erasePoint(a, e); else appendSample(a, e);
+    }
+    schedule(a);
+  }
+  function finish(event: ReactPointerEvent<HTMLElement>) {
+    const a = active.current;
+    if (!a || a.id !== event.pointerId) return;
+    active.current = null;
+    if (a.frame) cancelAnimationFrame(a.frame);
+    if (event.type === 'pointerup') {
+      if (a.tool === 'eraser') erasePoint(a, event.nativeEvent); else appendSample(a, event.nativeEvent, true);
+    }
+    if (a.tool === 'eraser') { paint(a); opts.current.onEraseEnd(); }
+    else if (a.samples.length) { opts.current.onCommit(strokeFrom(a)); }
+    clearDraft();
+    try { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* optional */ }
+  }
+  useEffect(() => () => { if (active.current?.frame) cancelAnimationFrame(active.current.frame); }, []);
+  return { draftRef, events: { onPointerDownCapture: down, onPointerMoveCapture: move, onPointerUpCapture: finish,
+    onPointerCancelCapture: finish, onLostPointerCapture: finish } };
+}
+
+function distanceToSegment(p: Point, a: Point, b: Point, aspect: number) {
+  const dx = b[0]-a[0], dy = (b[1]-a[1])/aspect;
+  const px = p[0]-a[0], py = (p[1]-a[1])/aspect;
+  const t = clamp((px*dx + py*dy) / (dx*dx + dy*dy || 1), 0, 1);
+  return Math.hypot(px-dx*t, py-dy*t);
+}
+
+export function intersectsInk(stroke: DrawStroke, path: Point[], aspect: number, radius: number) {
+  // Sweep between samples so quick eraser movement cannot skip thin lines.
+  const limit = radius + stroke.width / 2000;
+  for (let i = 0; i < stroke.points.length; i++) {
+    const a = stroke.points[i], b = stroke.points[Math.min(i+1, stroke.points.length-1)];
+    for (let j = 0; j < path.length; j++) {
+      const c = path[j], d = path[Math.min(j+1, path.length-1)];
+      // True segment crossing as well as proximity to each segment's endpoints.
+      const cross = (p: Point, q: Point, r: Point) => (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+      const ab = cross(a,b,c)*cross(a,b,d), cd = cross(c,d,a)*cross(c,d,b);
+      const bounds = Math.max(Math.min(a[0],b[0]),Math.min(c[0],d[0])) <= Math.min(Math.max(a[0],b[0]),Math.max(c[0],d[0])) &&
+        Math.max(Math.min(a[1],b[1]),Math.min(c[1],d[1])) <= Math.min(Math.max(a[1],b[1]),Math.max(c[1],d[1]));
+      if ((ab <= 0 && cd <= 0 && bounds) || Math.min(distanceToSegment(c,a,b,aspect),distanceToSegment(d,a,b,aspect),
+          distanceToSegment(a,c,d,aspect),distanceToSegment(b,c,d,aspect)) <= limit) return true;
+    }
+  }
+  return false;
+}
+
+function compactStroke(stroke: DrawStroke) {
+  if (!stroke.weights || !stroke.aspect) return stroke;
+  const { points, weights, ...meta } = stroke;
+  const coord = (n: number) => clamp(Math.round(n * 10000), 0, 10000).toString(36).padStart(3, '0');
+  return { ...meta, packed: points.map(([x,y],i) => coord(x) + coord(y) + weights[i]).join('') };
+}
+
+export function useInkStore(songId: string) {
+  const { read, save } = usePracticeSettings();
+  const [strokes, setStrokes] = useState<DrawStroke[]>(() => normalizeDrawStrokes(read('cues:' + songId, null)));
+  const current = useRef(strokes);
+  const erased = useRef(false);
+  const persist = useCallback((next: DrawStroke[]) => {
+    current.current = next; setStrokes(next); erased.current = false;
+    let packed = next.map(compactStroke);
+    // Account setting size is currently capped at 30 KB. Keep legacy policy,
+    // but compact new ink so far more samples fit within the same allowance.
+    while (JSON.stringify({ strokes: packed }).length > 28500 && packed.length > 1) packed = packed.slice(1);
+    save('cues:' + songId, { strokes: packed });
+  }, [songId, save]);
+  const add = useCallback((stroke: DrawStroke) => persist([...current.current, stroke]), [persist]);
+  const erase = useCallback((page: number, path: Point[], aspect: number, radius: number) => {
+    const next = current.current.filter(s => s.page !== page || !intersectsInk(s, path, aspect, radius));
+    if (next.length !== current.current.length) { erased.current = true; current.current = next; setStrokes(next); }
+  }, []);
+  const finishErase = useCallback(() => { if (erased.current) persist(current.current); }, [persist]);
+  return { strokes, persist, add, erase, finishErase };
+}

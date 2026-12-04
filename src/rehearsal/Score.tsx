@@ -6,7 +6,7 @@ import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
 import { fileUrl, readSetting, saveSetting, type MusicFile } from './catalog';
 import { sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
 import {
-  normalizeDrawStrokes, normalizeNoteSpots, simplifyStrokePoints, strokeToSvgPath,
+  normalizeNoteSpots,
   type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark, type NoteSpot,
 } from './director';
 import {
@@ -14,6 +14,7 @@ import {
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
 import { usePracticeSettings } from './settings';
+import { InkLayer, useInkInput, useInkStore } from './ink';
 import type { PracticeBookmark } from './targets';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -70,7 +71,8 @@ type PageProps = {
   penDetected: boolean;
   onPenDetected: () => void;
   onAddStroke: (stroke: DrawStroke) => void;
-  onEraseAt: (page: number, x: number, y: number) => void;
+  onEraseAt: (page: number, path: [number, number][], aspect: number, radius: number) => void;
+  onEraseEnd: () => void;
   onMeasurePointerDown: (measure: number, event: React.PointerEvent<HTMLElement>) => void;
   onMeasureClick: (measure: number, anchor: MeasureSelection['anchor']) => void;
   onMeasureDoubleClick: (measure: number, pageNum: number, x: number, y: number) => void;
@@ -84,18 +86,16 @@ const ScorePage = memo(function ScorePage({
   heatmapOn, heatByMeasure, maxHeat, heatmapSpots,
   noteSpots, pageStrokes, part, pinNoteMode,
   drawTool, drawColor, penDetected, onPenDetected,
-  onAddStroke, onEraseAt, onMeasurePointerDown, onMeasureClick, onMeasureDoubleClick,
+  onAddStroke, onEraseAt, onEraseEnd, onMeasurePointerDown, onMeasureClick, onMeasureDoubleClick,
   onPinNoteAt, onSpotClick,
 }: PageProps) {
   const [visible, setVisible] = useState(page === 1);
   const [aspect, setAspect] = useState(612 / 792);
   const [failed, setFailed] = useState(false);
-  const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null);
   const node = useRef<HTMLElement | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const activePointerId = useRef<number | null>(null);
-  const draftToolRef = useRef<DrawTool>('pen');
-  const draftRef = useRef<[number, number][]>([]);
+  const ink = useInkInput({ page, tool: drawTool, color: drawColor, penDetected, pinNoteMode,
+    isOverlay: isUiOverlayTarget, onPenDetected, onCommit: onAddStroke, onErase: onEraseAt, onEraseEnd });
 
   const bind = useCallback((element: HTMLElement | null) => {
     node.current = element;
@@ -181,68 +181,6 @@ const ScorePage = memo(function ScorePage({
     ];
   }
 
-  function startDrawPointer(event: React.PointerEvent<HTMLElement>) {
-    if (isUiOverlayTarget(event.target)) return;
-    const isPen = event.pointerType === 'pen';
-    if (isPen) onPenDetected();
-    if (pinNoteMode && !isPen) return;
-    // Allow stylus to draw automatically at any time; mouse/finger draw only when drawTool is selected
-    // If stylus has been used this session, let finger touch continue scrolling cleanly
-    const toolToUse: DrawTool | null = isPen ? (drawTool ?? 'pen') : drawTool;
-    if (!toolToUse) return;
-    if (!isPen && event.pointerType === 'touch' && penDetected) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-
-    const coords = getCoords(event.clientX, event.clientY);
-    if (!coords) return;
-    event.preventDefault();
-    event.stopPropagation();
-    activePointerId.current = event.pointerId;
-    draftToolRef.current = toolToUse;
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Optional */ }
-    if (toolToUse === 'eraser') {
-      onEraseAt(page, coords[0], coords[1]);
-      return;
-    }
-    draftRef.current = [coords];
-    setDraftPoints([coords]);
-  }
-
-  function moveDrawPointer(event: React.PointerEvent<HTMLElement>) {
-    if (activePointerId.current !== event.pointerId) return;
-    const coords = getCoords(event.clientX, event.clientY);
-    if (!coords) return;
-    event.preventDefault();
-    if (draftToolRef.current === 'eraser') {
-      onEraseAt(page, coords[0], coords[1]);
-      return;
-    }
-    const prev = draftRef.current[draftRef.current.length - 1];
-    if (!prev || Math.hypot(coords[0] - prev[0], coords[1] - prev[1]) >= 0.002) {
-      draftRef.current = [...draftRef.current, coords];
-      setDraftPoints(draftRef.current);
-    }
-  }
-
-  function finishDrawPointer(event: React.PointerEvent<HTMLElement>) {
-    if (activePointerId.current !== event.pointerId) return;
-    activePointerId.current = null;
-    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* Ignore */ }
-    if (draftToolRef.current !== 'eraser' && draftRef.current.length > 0) {
-      const tool: 'pen' | 'highlighter' = draftToolRef.current === 'highlighter' ? 'highlighter' : 'pen';
-      onAddStroke({
-        id: `${page}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        page,
-        tool,
-        color: drawColor,
-        width: tool === 'highlighter' ? 16 : 2.5,
-        points: simplifyStrokePoints(draftRef.current),
-      });
-    }
-    draftRef.current = [];
-    setDraftPoints(null);
-  }
-
   const effectiveDrawMode = drawTool && !penDetected ? drawTool : undefined;
 
   return (
@@ -252,10 +190,7 @@ const ScorePage = memo(function ScorePage({
       style={{ aspectRatio: aspect }}
       data-pin-mode={pinNoteMode || undefined}
       data-draw-mode={effectiveDrawMode}
-      onPointerDownCapture={startDrawPointer}
-      onPointerMoveCapture={moveDrawPointer}
-      onPointerUpCapture={finishDrawPointer}
-      onPointerCancelCapture={finishDrawPointer}
+      {...ink.events}
       onClick={event => {
         if (!pinNoteMode) return;
         const coords = getCoords(event.clientX, event.clientY);
@@ -365,33 +300,7 @@ const ScorePage = memo(function ScorePage({
       )}
 
       {/* Manual Annotation Strokes */}
-      {visible && (pageStrokes.length > 0 || draftPoints) && (
-        <svg className="vu-draw-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-          {pageStrokes.map(stroke => (
-            <path
-              key={stroke.id}
-              d={strokeToSvgPath(stroke.points, 1000, 1000)}
-              fill="none"
-              stroke={stroke.color}
-              strokeWidth={stroke.width}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={stroke.tool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
-            />
-          ))}
-          {draftPoints && draftToolRef.current !== 'eraser' && (
-            <path
-              d={strokeToSvgPath(draftPoints, 1000, 1000)}
-              fill="none"
-              stroke={drawColor}
-              strokeWidth={draftToolRef.current === 'highlighter' ? 16 : 2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className={draftToolRef.current === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
-            />
-          )}
-        </svg>
-      )}
+      {visible && <InkLayer strokes={pageStrokes} draftRef={ink.draftRef} />}
 
       {visible && systems.map(system => {
         const band = staffAt(system, part);
@@ -535,9 +444,7 @@ export function Score({
     return normalizeNoteSpots(readSetting('note-spots:' + songId, []));
   });
 
-  const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>(() =>
-    normalizeDrawStrokes(readSettingAccount('cues:' + songId, null)),
-  );
+  const { strokes: drawStrokes, persist: persistStrokes, add: handleAddStroke, erase: handleEraseAt, finishErase } = useInkStore(songId);
 
   const nodes = useRef(new Map<number, HTMLElement>());
   const followTarget = useRef<number>();
@@ -567,17 +474,6 @@ export function Score({
     saveSettingAccount('offset:' + songId, next);
     onSpotsChange?.(next);
   }, [songId, saveSettingAccount, onSpotsChange]);
-
-  const persistStrokes = useCallback((next: DrawStroke[]) => {
-    setDrawStrokes(next);
-    let payload = { strokes: next };
-    let serialized = JSON.stringify(payload);
-    while (serialized.length > 28500 && payload.strokes.length > 1) {
-      payload = { strokes: payload.strokes.slice(1) };
-      serialized = JSON.stringify(payload);
-    }
-    saveSettingAccount('cues:' + songId, payload);
-  }, [songId, saveSettingAccount]);
 
   const flaggedMeasures = useMemo(() => {
     const map = new Map<number, PracticeBookmark>();
@@ -922,20 +818,6 @@ export function Score({
     persistSpots(noteSpots.filter(s => s.id !== id));
   }, [noteSpots, persistSpots]);
 
-  const handleAddStroke = useCallback((stroke: DrawStroke) => {
-    persistStrokes([...drawStrokes, stroke]);
-  }, [drawStrokes, persistStrokes]);
-
-  const handleEraseAt = useCallback((pageNum: number, x: number, y: number) => {
-    const filtered = drawStrokes.filter(stroke => {
-      if (stroke.page !== pageNum) return true;
-      return !stroke.points.some(([px, py]) => Math.hypot(px - x, py - y) < 0.022);
-    });
-    if (filtered.length !== drawStrokes.length) {
-      persistStrokes(filtered);
-    }
-  }, [drawStrokes, persistStrokes]);
-
   const pageOptions = useMemo(() => {
     return Array.from({ length: count }, (_, idx) => {
       const num = idx + 1;
@@ -1188,6 +1070,7 @@ export function Score({
                 pageStrokes={drawStrokes.filter(s => s.page === pageNum)}
                 onAddStroke={handleAddStroke}
                 onEraseAt={handleEraseAt}
+                onEraseEnd={finishErase}
                 onMeasurePointerDown={handleMeasurePointerDown}
                 onMeasureClick={handleMeasureClick}
                 onMeasureDoubleClick={handleMeasureDoubleClick}

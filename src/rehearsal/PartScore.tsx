@@ -4,10 +4,8 @@ import { Accidental, Barline, Dot, Formatter, Renderer, Stave, StaveNote, Voice 
 import type { ProblemMeasureStat } from '../memberHub/api';
 import { readSetting, saveSetting } from './catalog';
 import { sectionAt, tempoAt, type Chart, type ScoreNote } from './chart';
-import {
-  normalizeDrawStrokes, simplifyStrokePoints, strokeToSvgPath,
-  type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark,
-} from './director';
+import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
+import { InkLayer, useInkInput, useInkStore } from './ink';
 import {
   CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
@@ -217,13 +215,10 @@ export function PartScore({
   const [penColor, setPenColor] = useState(PEN_COLORS[0].value);
   const [highlightColor, setHighlightColor] = useState(HIGHLIGHT_COLORS[0].value);
   const [penDetected, setPenDetected] = useState(false);
-  const [drawStrokes, setDrawStrokes] = useState<DrawStroke[]>(() =>
-    normalizeDrawStrokes(readSettingAccount('cues:' + songId, null)),
-  );
-  const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null);
-  const activePointerId = useRef<number | null>(null);
-  const draftToolRef = useRef<DrawTool>('pen');
-  const draftRef = useRef<[number, number][]>([]);
+  const { strokes: drawStrokes, persist: persistStrokes, add: addStroke, erase: eraseStroke, finishErase } = useInkStore(songId);
+  const ink = useInkInput({ page: 0, tool: drawTool, color: drawTool === 'highlighter' ? highlightColor : penColor,
+    penDetected, pinNoteMode, isOverlay: isUiOverlayTarget, onPenDetected: () => setPenDetected(true),
+    onCommit: addStroke, onErase: eraseStroke, onEraseEnd: finishErase });
 
   const [highlightedNotes, setHighlightedNotes] = useState<Record<number, number>>(() =>
     readSetting('svg-notes:' + songId + ':' + part, {}),
@@ -232,17 +227,6 @@ export function PartScore({
   const zoomMenuRef = useRef<HTMLDivElement>(null);
   const isMovingRef = useRef(isMoving);
   isMovingRef.current = isMoving;
-
-  const persistStrokes = useCallback((next: DrawStroke[]) => {
-    setDrawStrokes(next);
-    let payload = { strokes: next };
-    let serialized = JSON.stringify(payload);
-    while (serialized.length > 28500 && payload.strokes.length > 1) {
-      payload = { strokes: payload.strokes.slice(1) };
-      serialized = JSON.stringify(payload);
-    }
-    saveSettingAccount('cues:' + songId, payload);
-  }, [songId, saveSettingAccount]);
 
   const onCancelPendingLoopRef = useRef(onCancelPendingLoop);
   onCancelPendingLoopRef.current = onCancelPendingLoop;
@@ -383,82 +367,6 @@ export function PartScore({
     });
     setPinNoteMode(false);
   }, [songId, part]);
-
-  function getSheetCoords(clientX: number, clientY: number): [number, number] | null {
-    const host = sheetRef.current;
-    if (!host) return null;
-    const rect = host.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    return [
-      Math.min(0.995, Math.max(0.005, (clientX - rect.left) / rect.width)),
-      Math.min(0.995, Math.max(0.005, (clientY - rect.top) / rect.height)),
-    ];
-  }
-
-  function handlePointerDown(event: React.PointerEvent<HTMLElement>) {
-    if (isUiOverlayTarget(event.target)) return;
-    const isPen = event.pointerType === 'pen';
-    if (isPen) setPenDetected(true);
-    if (pinNoteMode && !isPen) return;
-    const toolToUse: DrawTool | null = isPen ? (drawTool ?? 'pen') : drawTool;
-    if (!toolToUse) return;
-    if (!isPen && event.pointerType === 'touch' && penDetected) return;
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-
-    const coords = getSheetCoords(event.clientX, event.clientY);
-    if (!coords) return;
-    event.preventDefault();
-    event.stopPropagation();
-    activePointerId.current = event.pointerId;
-    draftToolRef.current = toolToUse;
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Ignore */ }
-    if (toolToUse === 'eraser') {
-      const filtered = drawStrokes.filter(s => s.page !== 0 || !s.points.some(([px, py]) => Math.hypot(px - coords[0], py - coords[1]) < 0.022));
-      if (filtered.length !== drawStrokes.length) persistStrokes(filtered);
-      return;
-    }
-    draftRef.current = [coords];
-    setDraftPoints([coords]);
-  }
-
-  function handlePointerMove(event: React.PointerEvent<HTMLElement>) {
-    if (activePointerId.current !== event.pointerId) return;
-    const coords = getSheetCoords(event.clientX, event.clientY);
-    if (!coords) return;
-    event.preventDefault();
-    if (draftToolRef.current === 'eraser') {
-      const filtered = drawStrokes.filter(s => s.page !== 0 || !s.points.some(([px, py]) => Math.hypot(px - coords[0], py - coords[1]) < 0.022));
-      if (filtered.length !== drawStrokes.length) persistStrokes(filtered);
-      return;
-    }
-    const prev = draftRef.current[draftRef.current.length - 1];
-    if (!prev || Math.hypot(coords[0] - prev[0], coords[1] - prev[1]) >= 0.002) {
-      draftRef.current = [...draftRef.current, coords];
-      setDraftPoints(draftRef.current);
-    }
-  }
-
-  function finishStroke(event: React.PointerEvent<HTMLElement>) {
-    if (activePointerId.current !== event.pointerId) return;
-    activePointerId.current = null;
-    try { event.currentTarget.releasePointerCapture(event.pointerId); } catch { /* Ignore */ }
-    if (draftToolRef.current !== 'eraser' && draftRef.current.length > 0) {
-      const tool: 'pen' | 'highlighter' = draftToolRef.current === 'highlighter' ? 'highlighter' : 'pen';
-      persistStrokes([
-        ...drawStrokes,
-        {
-          id: `0-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          page: 0,
-          tool,
-          color: tool === 'highlighter' ? highlightColor : penColor,
-          width: tool === 'highlighter' ? 16 : 2.5,
-          points: simplifyStrokePoints(draftRef.current),
-        },
-      ]);
-    }
-    draftRef.current = [];
-    setDraftPoints(null);
-  }
 
   const activeSection = sectionAt(chart, measure)?.[1] ?? 'Score';
   const selectedFlag = selectedMeasure ? flaggedMeasures.get(selectedMeasure) : undefined;
@@ -652,10 +560,7 @@ export function PartScore({
           ref={sheetRef}
           style={{ '--score-zoom': zoom / 100 } as React.CSSProperties}
           data-draw-mode={effectiveDrawMode}
-          onPointerDownCapture={handlePointerDown}
-          onPointerMoveCapture={handlePointerMove}
-          onPointerUpCapture={finishStroke}
-          onPointerCancelCapture={finishStroke}
+          {...ink.events}
         >
           <div className="vu-svg-flow">
             {allBars.map(({ number, notes, lyric, soloLyric }) => {
@@ -682,33 +587,7 @@ export function PartScore({
             })}
           </div>
 
-          {(sheetStrokes.length > 0 || draftPoints) && (
-            <svg className="vu-draw-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
-              {sheetStrokes.map(stroke => (
-                <path
-                  key={stroke.id}
-                  d={strokeToSvgPath(stroke.points, 1000, 1000)}
-                  fill="none"
-                  stroke={stroke.color}
-                  strokeWidth={stroke.width}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={stroke.tool === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
-                />
-              ))}
-              {draftPoints && draftToolRef.current !== 'eraser' && (
-                <path
-                  d={strokeToSvgPath(draftPoints, 1000, 1000)}
-                  fill="none"
-                  stroke={activeDrawColor}
-                  strokeWidth={draftToolRef.current === 'highlighter' ? 16 : 2.5}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={draftToolRef.current === 'highlighter' ? 'vu-draw-highlighter' : 'vu-draw-pen'}
-                />
-              )}
-            </svg>
-          )}
+          <InkLayer strokes={sheetStrokes} draftRef={ink.draftRef} />
 
           {effectiveDrawMode && (
             <div
