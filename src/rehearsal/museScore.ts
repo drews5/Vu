@@ -1,5 +1,5 @@
 import { strFromU8, unzip } from 'fflate';
-import type { Chart, ScoreNote } from './chart';
+import { rehearsalLetter, type Chart, type ScoreNote } from './chart';
 import { inferSongSections } from './inferSongSections.js';
 
 const scoreLimit = 25 * 1024 * 1024;
@@ -53,7 +53,7 @@ function normalizePart(name: string) {
   return 'Vocal percussion';
 }
 
-type PlayedNote = { start: number; end: number; pitch: number; percussive: boolean };
+export type PlayedNote = { start: number; end: number; pitch: number; percussive: boolean; velocity?: number };
 export type MuseScorePractice = {
   title: string;
   chart: Chart;
@@ -63,6 +63,8 @@ export type MuseScorePractice = {
   repeatEnds: Set<number>;
   hasJumps: boolean;
   playback: Record<string, PlayedNote[]>;
+  staves: { label: string; visible: boolean; percussive: boolean }[];
+  marks: Chart['sections'];
 };
 
 export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<MuseScorePractice> {
@@ -86,6 +88,7 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
       id: staff.getAttribute('id'),
       label,
       partIndex: index,
+      visible: text(part, 'show') !== '0' && text(staff, 'isStaffVisible') !== '0',
       percussive: staff.querySelector('StaffType')?.getAttribute('group') === 'percussion' || label === 'Vocal percussion',
     }));
   });
@@ -101,12 +104,13 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
       used.add(unique.toLowerCase());
       names.set(partIndex, unique);
     }
-    return { label: names.get(partIndex)!, percussive: Boolean(entry?.percussive) };
+    return { label: names.get(partIndex)!, visible: entry?.visible ?? true, percussive: Boolean(entry?.percussive) };
   });
 
   const beats: number[] = [];
   const meters: MuseScorePractice['meters'] = [];
   const sections: Chart['sections'] = [];
+  const marks: Chart['sections'] = [];
   const repeatStarts = new Set<number>();
   const repeatEnds = new Set<number>();
   const tempoChanges: Map<number, number>[] = [];
@@ -124,7 +128,9 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
     tempoChanges.push(new Map());
     const markings = allMeasures.flatMap(staff => Array.from(staff[index].querySelectorAll('RehearsalMark > text, StaffText > text, SystemText > text')));
     const sectionText = /^(?:intro(?:duction)?|opening|opener|verse|pre[- ]?chorus|chorus|refrain|bridge|interlude|instrumental|breakdown|outro|closing|closer|coda|tag|ending|hook|post[- ]?chorus)(?:\s*\d+|\s+[a-z]|\s*[:.-].*|\s*)$/i;
-    const mark = markings.find(node => sectionText.test(node.textContent?.trim() ?? '')) ?? markings.find(node => node.parentElement?.tagName === 'RehearsalMark');
+    const letter = markings.find(node => node.parentElement?.tagName === 'RehearsalMark' && rehearsalLetter(node.textContent ?? ''));
+    if (letter) marks.push([index + 1, rehearsalLetter(letter.textContent ?? '')!]);
+    const mark = letter ?? markings.find(node => sectionText.test(node.textContent?.trim() ?? '')) ?? markings.find(node => node.parentElement?.tagName === 'RehearsalMark');
     if (mark?.textContent?.trim()) sections.push([index + 1, mark.textContent.trim()]);
     if (child(measure, 'startRepeat')) repeatStarts.add(index + 1);
     if (child(measure, 'endRepeat')) repeatEnds.add(index + 1);
@@ -254,7 +260,7 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
   const parts = [...new Set(staffParts.map(part => part.label))];
   const inferredSections = inferSongSections({ parts, times, tempos, lyrics, notes }, sections);
   return {
-    title, beats, meters, repeatStarts, repeatEnds,
+    title, beats, meters, repeatStarts, repeatEnds, marks, staves: staffParts,
     hasJumps: Boolean(score.querySelector('Jump, Volta, Spanner[type="Volta"]')),
     playback,
     chart: { file: name, parts, times, tempos, sections: inferredSections, systems: [], lyrics, notes, tracks: {}, quality: 'estimated' },

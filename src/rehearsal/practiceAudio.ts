@@ -24,6 +24,7 @@ function mixPianoNote(target: Float32Array, sample: PianoSample, note: PracticeA
   const limit = Math.min(target.length - from, count + release, Math.floor((sample.data.length - 1) / stride));
   const attack = Math.max(1, Math.round(.002 * sampleRate));
   const tailFade = Math.max(1, Math.round(.025 * sampleRate));
+  const velocity = note.velocity === undefined ? 1 : (note.velocity / .63) ** 1.6;
   for (let i = 0; i < limit; i++) {
     const position = i * stride;
     const index = Math.floor(position);
@@ -32,7 +33,7 @@ function mixPianoNote(target: Float32Array, sample: PianoSample, note: PracticeA
     const attackEnv = Math.min(1, i / attack);
     const releaseEnv = i < count ? 1 : Math.max(0, 1 - (i - count) / release) ** 2;
     const sampleEndEnv = Math.min(1, Math.max(0, (sample.data.length - 1 - position) / (tailFade * stride)));
-    target[from + i] += .85 * pcm * attackEnv * releaseEnv * sampleEndEnv;
+    target[from + i] += .85 * velocity * pcm * attackEnv * releaseEnv * sampleEndEnv;
   }
 }
 

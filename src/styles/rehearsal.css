@@ -235,15 +235,13 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   z-index: 22;
   transition: opacity .18s ease, max-height .2s ease, padding .2s ease;
 }
-.vu-song-head.is-hidden {
-  max-height: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  border-bottom-width: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
+.vu-song-head[hidden] { display: none; }
+.vu-score-controls-handle {
+  flex: none; display: flex; justify-content: center; align-items: center; gap: 5px;
+  min-height: 30px; width: 100%; color: var(--navy); background: white;
+  border-bottom: 1px solid var(--edge); font-size: .78rem; font-weight: 650; touch-action: none;
 }
+.vu-score-controls-handle[aria-expanded=true] svg { rotate: 180deg; }
 .vu-song-main-row {
   display: flex;
   align-items: center;
@@ -1813,3 +1811,17 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 @media (prefers-reduced-motion: reduce) {
   .vu-spinner { animation: none; }
 }
+
+.vu-layout-select {
+  min-height: 34px; max-width: 9em; padding: 0 6px;
+  border: 1px solid var(--edge); border-radius: 8px; background: white;
+  color: var(--navy); font: inherit; font-size: .8rem;
+}
+.vu-mixer-popover { max-height: min(62dvh, 430px); overflow-y: auto; }
+.vu-mixer-level {
+  display: grid; grid-template-columns: minmax(68px, 1fr) minmax(85px, 1.4fr) 3.3em;
+  align-items: center; gap: 8px; font-size: .8rem; margin-block: 9px;
+}
+.vu-mixer-level input { width: 100%; min-width: 0; accent-color: var(--navy); }
+.vu-mixer-level output { text-align: right; font-variant-numeric: tabular-nums; }
+.vu-rehearsal .vu-mixer-reset { color: var(--navy); font-size: .8rem; }

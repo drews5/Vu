@@ -50,25 +50,23 @@ const titleCharts: Record<string, string> = {
   'underneath the tree': 'underneath-the-tree',
 };
 
-export function formatChartSections(sections: [number, string][]): [number, string][] {
-  const counts = new Map<string, number>();
-  for (const [, rawName] of sections) {
-    const clean = rawName.trim();
-    if (!/\s+\d+$/.test(clean)) {
-      const key = clean.toLowerCase();
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+export function rehearsalLetter(value: string) {
+  const clean = value.trim();
+  return /^(?:[A-Z]|[A-Z]{2,3}|[A-Z]\d+)$/.test(clean) ? clean : clean.match(/[·–]\s*([A-Z]\d*)$/)?.[1];
+}
+
+export function formatChartSections(sections: Chart['sections']): Chart['sections'] {
+  const marked = sections.flatMap(([start, name]): Chart['sections'] => {
+    const letter = rehearsalLetter(name);
+    return letter ? [[start, letter]] : [];
+  });
+  if (marked.length) return marked;
+  return sections.map(([start], index) => {
+    let letter = '';
+    for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+      letter = String.fromCharCode(65 + (n - 1) % 26) + letter;
     }
-  }
-  const seen = new Map<string, number>();
-  return sections.map(([start, rawName]) => {
-    const clean = rawName.trim();
-    const key = clean.toLowerCase();
-    if (!/\s+\d+$/.test(clean) && (counts.get(key) ?? 0) > 1) {
-      const next = (seen.get(key) ?? 0) + 1;
-      seen.set(key, next);
-      return [start, `${clean} ${next}`];
-    }
-    return [start, clean];
+    return [start, letter];
   });
 }
 

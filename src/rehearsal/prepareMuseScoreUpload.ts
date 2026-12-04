@@ -1,5 +1,6 @@
 import { readMuseScore } from './museScore';
-import { exportMuseScorePdf } from './museScorePdf';
+import { exportMuseScorePdf, openMuseScore } from './museScorePdf';
+import { nativePianoTracks } from './museScoreMidi';
 import type { PracticeAudioRequest } from './practiceAudio';
 import { loadPianoSamples } from './pianoSamples';
 import type { MusicFile } from './catalog';
@@ -41,7 +42,13 @@ export async function prepareMuseScoreUpload(
 ) {
   report('Reading the MuseScore file.');
   const practice = await readMuseScore(source.name, await source.arrayBuffer());
-  const tracks = Object.fromEntries(Object.entries(practice.playback).filter(([, notes]) => notes.length));
+  const native = await openMuseScore(source);
+  let tracks: PracticeAudioRequest['tracks'];
+  try {
+    tracks = nativePianoTracks(await native.saveMidi(false, false), practice.staves);
+  } finally {
+    native.destroy(false);
+  }
   const partCount = Object.keys(tracks).length;
   if (!partCount) throw new Error('No playable notes were found in the MuseScore file.');
   if (partCount + 1 + Number(options.needsScore) > options.availableFiles) {

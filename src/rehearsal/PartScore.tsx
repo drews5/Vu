@@ -522,7 +522,7 @@ export function PartScore({
 
       {!follow && selectedMeasure === undefined && !dragRange && pendingLoopMeasure == null && (
         <button type="button" className="vu-resume-follow" onClick={() => { changeFollow(true); scrollToMeasureCell(measure, false); }}>
-          <LocateFixed size={14} aria-hidden="true" /> Follow music
+          <LocateFixed size={14} aria-hidden="true" /> Follow
         </button>
       )}
 
