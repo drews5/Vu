@@ -968,12 +968,12 @@ export function Score({
             <button
               type="button"
               className="vu-corner-page"
-              aria-label="Select page"
+              aria-label={`Page ${page} of ${count}. Select page.`}
               aria-expanded={pageMenuOpen}
               aria-haspopup="menu"
               onClick={() => setPageMenuOpen(open => !open)}
             >
-              <span>{page} / {count}</span>
+              <span className="vu-position-count">{page}<span className="vu-position-total">/{count}</span></span>
               <ChevronDown size={11} aria-hidden="true" />
             </button>
             {pageMenuOpen && (

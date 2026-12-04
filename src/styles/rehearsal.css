@@ -666,7 +666,12 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   font-size: 0.76rem;
   font-variant-numeric: tabular-nums;
 }
-.vu-corner-measure span { color: var(--subtle); font-weight: 600; font-size: 0.71rem; }
+.vu-position-count { white-space: nowrap; }
+.vu-position-count .vu-position-total {
+  color: #78818d;
+  font-size: 0.75em;
+  font-weight: 450;
+}
 .vu-corner-measure:hover { background: var(--blue-light); border-color: var(--blue); }
 
 .vu-corner-measure-popover {

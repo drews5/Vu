@@ -73,8 +73,7 @@ export function CornerMeasureControl({
             setEditing(true);
           }}
         >
-          <strong>m. {measure}</strong>
-          <span>/ {totalMeasures}</span>
+          <span className="vu-position-count"><strong>m. {measure}</strong><span className="vu-position-total">/{totalMeasures}</span></span>
         </button>
       ) : (
         <div className="vu-corner-measure-popover" role="dialog" aria-label="Jump to measure">
