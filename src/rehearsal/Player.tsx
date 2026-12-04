@@ -1756,7 +1756,7 @@ export function Player({
               <Repeat2 size={13} />
               {loop.b === null
                 ? pendingLoopMeasure !== null
-                  ? `Loop start m. ${pendingLoopMeasure} — click end measure`
+                  ? `Loop start m. ${pendingLoopMeasure}. Click end measure`
                   : `Loop start set (${formatTime(loop.a)})`
                 : loopMeasures
                   ? `Looping m. ${loopMeasures[0]}–${loopMeasures[1]}`
@@ -1831,7 +1831,7 @@ export function Player({
           <div className="vu-play-group">
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
               aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
-              title={musicOn ? 'Music on — click to switch to silent auto-scroll' : 'Music off (auto-scroll only) — click to turn music on'}
+              title={musicOn ? 'Music on. Click to switch to silent auto-scroll' : 'Music off (auto-scroll only). Click to turn music on'}
               aria-pressed={musicOn}
               onClick={toggleMusicOn}>
               {musicOn ? <Volume2 size={18} /> : <VolumeX size={18} />}

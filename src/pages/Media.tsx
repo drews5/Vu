@@ -17,7 +17,7 @@ const YOUTUBE_PLAYLIST_ID = 'UUnTUlN8WPYoqaAgnR58dXBA';
 const INSTA_FEED_URL = 'https://feeds.behold.so/rWuujcErcs5hcWQ5MPPw';
 
 const FEATURED_VIDEO_ID = 'MO337_K7NYQ';
-const FEATURED_VIDEO_TITLE = 'Vocal U ICCA Set — 2026 Quarterfinal';
+const FEATURED_VIDEO_TITLE = 'Vocal U ICCA Set: 2026 Quarterfinal';
 const FEATURED_VIDEO_DATE = 'Apr 8, 2026';
 
 type YouTubeVideo = {

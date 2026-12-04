@@ -275,7 +275,7 @@ export function getAuditionFailureMessage(error: unknown, action: 'book' | 'canc
     return `You are offline. Reconnect and tap ${action === 'book' ? 'the green check' : '“Cancel audition”'} again.`;
   }
   if (requestError.code === 'TIMEOUT' || requestError.code === 'NETWORK') {
-    return `We could not confirm the ${action === 'book' ? 'reservation' : 'cancellation'} over this connection. Your information is still here—check your signal and try again.`;
+    return `We could not confirm the ${action === 'book' ? 'reservation' : 'cancellation'} over this connection. Your information is still here. Check your signal and try again.`;
   }
   if (requestError.code === 'SPOT_TAKEN' || /just reserved|unavailable/i.test(requestError.message)) {
     return 'That spot was just reserved by someone else. Please choose another open spot.';

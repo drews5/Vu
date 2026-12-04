@@ -57,7 +57,7 @@ export function Members() {
           src: portraitByMemberName[name] || heroGroupPhoto,
           title: name,
           subtitle: details ? `${roleText} · ${details.major} (${details.year})` : part,
-          alt: `${name} portrait — ${roleText}`,
+          alt: `${name} portrait, ${roleText}`,
         };
       }),
     [],

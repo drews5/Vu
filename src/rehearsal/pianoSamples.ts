@@ -1,6 +1,6 @@
 import type { PracticeAudioRequest, PianoSample } from './practiceAudio';
 
-// Salamander Grand Piano V3 — Alexander Holm, CC BY 3.0.
+// Salamander Grand Piano V3 by Alexander Holm, CC BY 3.0.
 // MP3 distribution by Tone.js: https://github.com/Tonejs/audio/tree/efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander
 const revision = 'efd8296360f9526e379bfbe5c1698ff54d6a1d34';
 const names = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'];

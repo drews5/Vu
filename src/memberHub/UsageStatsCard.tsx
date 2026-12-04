@@ -77,7 +77,7 @@ export function UsageStatsCard({
           <strong>
             {data.totalSeconds > 0
               ? `${Math.round((data.audioSeconds / data.totalSeconds) * 100)}% audio`
-              : '—'}
+              : 'N/A'}
           </strong>
         </div>
       </div>

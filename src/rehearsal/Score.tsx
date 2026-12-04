@@ -988,7 +988,7 @@ export function Score({
       {pendingLoopMeasure != null && !dragRange && (
         <div className="vu-drag-loop-badge is-interactive" role="status">
           <Repeat2 size={13} aria-hidden="true" />
-          <span>Loop from m. {pendingLoopMeasure} — click another measure</span>
+          <span>Loop from m. {pendingLoopMeasure}. Click another measure</span>
           {onCancelPendingLoop && (
             <button
               type="button"

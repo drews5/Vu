@@ -135,7 +135,7 @@ async function setupAndSeed() {
       slug: 'ichsa-quarterfinal-4-2026',
       title: '2026 ICHSA Great Lakes Quarterfinal 4',
       date: '2026-02-21T19:00:00Z',
-      display_time: '7:00 PM — 10:00 PM',
+      display_time: '7:00 PM to 10:00 PM',
       location: 'Lakeville South High School',
       address: '21135 Jacquard Ave, Lakeville, MN 55044',
       description: `Featuring:
@@ -173,7 +173,7 @@ The top two finishing groups from this quarterfinal will advance to the ICHSA Gr
       slug: 'night-songs',
       title: 'Night Songs',
       date: '2026-02-15T19:00:00Z',
-      display_time: '7:00 PM — 8:30 PM',
+      display_time: '7:00 PM to 8:30 PM',
       location: 'University Lutheran Church of Hope',
       address: 'Minneapolis, MN',
       description: 'An evening of music and poetry featuring the choirs of University Lutheran Church of Hope, First Congregational, University Baptist, and Vocal U. The sanctuary will have the night sky projected onto the rafters. Sit in the pews or bring pillows/blankets and lay on the floor to take in the view. This is a beautiful way to embrace winter for this family-friendly event. All are welcome.',
@@ -202,7 +202,7 @@ The top two finishing groups from this quarterfinal will advance to the ICHSA Gr
       display_time: '6:00 PM – 11:00 PM',
       location: 'O’Shaughnessy Distilling Co.',
       address: '600 Malcolm Ave. SE Minneapolis, MN 55414',
-      description: `Join us for an unforgettable evening of generosity, connection, and celebration — The Mix 2026!
+      description: `Join us for an unforgettable evening of generosity, connection, and celebration at The Mix 2026!
 
 Hosted by Custom One Charities, this signature event brings together community leaders, partners, and friends to raise critical funds for families and children across Minnesota. Guests will enjoy live entertainment, craft cocktails, chef-inspired bites, live and silent auctions and one incredible cause.
 
