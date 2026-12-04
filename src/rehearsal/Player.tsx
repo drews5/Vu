@@ -232,7 +232,6 @@ export function Player({
   }, [chart, measure, currentBpm]);
 
   const activeSectionEntry = chart && sectionAt(chart, measure);
-  const section = activeSectionEntry?.[1];
 
   const activePartLabel = partTrack?.label && !isFullLabel(partTrack.label) ? partTrack.label : preferredPart;
   const part = chart && activePartLabel && !isFullLabel(activePartLabel)
@@ -1812,7 +1811,6 @@ export function Player({
 
         <div className="vu-transport-controls">
           <div className="vu-transport-left">
-            {fullscreen && <span className="vu-fs-title">{song.title}{section ? ` · ${section}` : ''}</span>}
             {!fullscreen && !musicOn && (
               <span className="vu-status-chip"><VolumeX size={12} /> Silent · {displayedBpm} BPM</span>
             )}
@@ -1825,16 +1823,10 @@ export function Player({
           </div>
 
           <div className="vu-play-group">
-            <button type="button" className="vu-skip" aria-label="Back five seconds" title="Back 5 seconds" onClick={() => seek(time - 5)}>
-              <RotateCcw /><span>5</span>
-            </button>
             <button type="button" className="vu-play"
               aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
               onClick={togglePlay}>
               {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
-            </button>
-            <button type="button" className="vu-skip" aria-label="Forward five seconds" title="Forward 5 seconds" onClick={() => seek(time + 5)}>
-              <RotateCw /><span>5</span>
             </button>
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
               aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
@@ -1846,7 +1838,7 @@ export function Player({
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
-            <button type="button" aria-label="Practice settings" title="Speed, volume, looping, count in, metronome & bookmarks"
+            <button type="button" aria-label="Practice settings" title="Skip, speed, volume, looping, count in, metronome & bookmarks"
               aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
               <SlidersHorizontal size={18} />
             </button>
@@ -1860,6 +1852,18 @@ export function Player({
                 <div className="vu-settings-head">
                   <strong>Practice settings</strong>
                   <button type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={16} /></button>
+                </div>
+
+                <div className="vu-setting-block">
+                  <span>Playback position</span>
+                  <div className="vu-setting-toggles vu-setting-skip">
+                    <button type="button" aria-label="Back five seconds" onClick={() => seek(time - 5)}>
+                      <RotateCcw size={15} aria-hidden="true" /> Back 5s
+                    </button>
+                    <button type="button" aria-label="Forward five seconds" onClick={() => seek(time + 5)}>
+                      <RotateCw size={15} aria-hidden="true" /> Forward 5s
+                    </button>
+                  </div>
                 </div>
 
                 <div className="vu-setting-block">

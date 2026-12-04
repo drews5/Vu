@@ -1239,7 +1239,6 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-transport-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .vu-transport-left { min-width: 0; max-width: 150px; }
 .vu-transport-left:empty { display: none; }
-.vu-fs-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8rem; color: #dbe8f8; font-weight: 600; }
 .vu-play-group, .vu-play-tools { display: flex; align-items: center; gap: 8px; }
 .vu-play-tools { justify-content: flex-end; position: relative; }
 .vu-transport-controls button {
@@ -1251,8 +1250,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-transport-controls .vu-play { min-height: 44px; width: 56px; border-radius: 10px; color: #223d5a; background: white; }
 .vu-transport-controls .vu-play:hover { background: #e6f0fc; }
 .vu-play svg { width: 19px; height: 19px; }
-.vu-skip svg { width: 20px; height: 20px; }
-.vu-skip span { position: absolute; font-size: 8px; padding-top: 2px; font-weight: 700; }
+.vu-setting-skip > button { flex: 1; gap: 6px; }
 .vu-player-error { font-size: 0.8rem; padding: 2px 4px 5px; color: #ffd4d4; }
 .vu-player-error button { min-height: 26px; padding: 2px 8px; border-radius: 6px; background: #ffffff22; }
 .vu-spinner { width: 18px; height: 18px; border: 2px solid #8ba4c4; border-right-color: #223d5a; border-radius: 100%; animation: vu-spin 0.7s linear infinite; }
@@ -1452,13 +1450,8 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   .vu-rehearsal-bar { gap: 4px; }
   .vu-rehearsal-bar .vu-bar-left, .vu-rehearsal-bar .vu-bar-right { gap: 4px; }
   .vu-rehearsal-bar :is(.vu-show-list, .vu-hub-back-link, .vu-schedule-link) { padding-inline: 6px; }
-  .vu-transport-controls :is(.vu-play-group, .vu-play-tools) > button { width: 30px; min-width: 30px; }
-  .vu-transport-controls .vu-play-group > .vu-play { width: 36px; }
-  .vu-transport .vu-timeline { grid-template-columns: auto minmax(0, 1fr); }
-  /* Keep the full duration available to assistive technology without crowding the scrubber. */
-  .vu-transport .vu-timeline > span:last-child {
-    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-  }
+  .vu-transport-controls :is(.vu-play-group, .vu-play-tools) > button { width: 34px; min-width: 34px; }
+  .vu-transport-controls .vu-play-group > .vu-play { width: 42px; }
 }
 
 /* Music Director Sync, Callouts, Heatmap & MD Notes */
