@@ -32,6 +32,8 @@ import { pushRecentSongList, recordPersonalUsage } from './usage';
 const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
 
+// This Google Docs export lost the music glyphs and staff layout.
+const brokenSituationsPdf = 'dbd358ea-a9cd-5d10-926b-2406f44a7bce/a6d5b2e5-59c5-5320-af21-5ab422a709a2.pdf';
 const rates = [0.65, 0.75, 0.9, 1, 1.1];
 const emptyLoop = { a: null, b: null, enabled: false };
 const cap = (value: number, duration: number) => Math.min(Math.max(0, value), duration || Infinity);
@@ -106,6 +108,35 @@ export function Player({
   const track = effectiveAudioMode === 'full' && fullMixTrack ? fullMixTrack : partTrack;
 
   const [score, setScore] = useState(scores[0]);
+  const [replacementScore, setReplacementScore] = useState<MusicFile | 'failed'>();
+  const brokenScore = scores.find(file => file.key === brokenSituationsPdf);
+  const scoreSource = brokenScore && song.files.find(file => file.kind === 'source');
+  const repairingScore = score?.key === brokenSituationsPdf;
+  const renderedScore = replacementScore === 'failed' ? undefined : replacementScore;
+  const displayScore = repairingScore ? renderedScore : score;
+
+  useEffect(() => {
+    if (!brokenScore) return;
+    setReplacementScore(undefined);
+    if (!scoreSource) {
+      setReplacementScore('failed');
+      return;
+    }
+    let active = true;
+    let url: string | undefined;
+    import('./museScorePdf').then(module => module.renderPublishedMuseScore(scoreSource)).then(pdf => {
+      if (!active) return;
+      url = URL.createObjectURL(pdf);
+      setReplacementScore({ ...brokenScore, key: url, name: 'Situations - MuseScore.pdf' });
+    }).catch(() => {
+      if (active) setReplacementScore('failed');
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [brokenScore, scoreSource]);
+
   const [rate, setRate] = useState(() => readSettingAccount('speed', 1));
   const [musicOn, setMusicOn] = useState(() => readSettingAccount('music-on', true));
   const [playing, setPlaying] = useState(false);
@@ -240,7 +271,7 @@ export function Player({
   const hasParts = Boolean(chart && Object.values(chart.notes).some(notes => notes.length));
   const notationParts = useMemo(() => chart?.parts.filter(name => chart.notes[name]?.length) ?? [], [chart]);
   const notationPart = chartPart(part ?? '', notationParts) || notationParts.find(name => /solo/i.test(name)) || notationParts[0];
-  const useSvgPartSheet = Boolean(!score && hasParts && notationPart);
+  const useSvgPartSheet = Boolean((!score || (repairingScore && replacementScore === 'failed')) && hasParts && notationPart);
 
   const lyricSections = useMemo(() => chart ? buildSongLyrics(chart) : [], [chart]);
   const hasLyrics = lyricSections.length > 0;
@@ -1565,7 +1596,8 @@ export function Player({
                   <Download size={16} />
                 </button>
                 {extras && <div className="vu-files">
-                  {song.files.map(file => <a key={file.key} href={fileUrl(file.key)} target="_blank" rel="noreferrer" download={file.name}>
+                  {song.files.flatMap(file => file.key === brokenSituationsPdf ? (renderedScore ? [renderedScore] : []) : [file])
+                    .map(file => <a key={file.key} href={fileUrl(file.key)} target="_blank" rel="noreferrer" download={file.name}>
                     {file.kind === 'audio' ? <AudioLines size={15} /> : <FileText size={15} />}
                     <span>{formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}</span>
                   </a>)}
@@ -1708,12 +1740,12 @@ export function Player({
             onScrollChange={setScoreScrolled}
           />
         </Suspense>
-      ) : score ? (
+      ) : displayScore ? (
         <Suspense fallback={<div className="vu-empty-score" role="status">Loading sheet music…</div>}>
           <Score
-            key={score.key}
+            key={displayScore.key}
             songId={song.id}
-            file={score}
+            file={displayScore}
             chart={chart}
             part={part}
             measure={measure}
@@ -1745,6 +1777,10 @@ export function Player({
             duration={duration}
           />
         </Suspense>
+      ) : repairingScore ? (
+        <div className="vu-empty-score" role="status">
+          {replacementScore === 'failed' ? 'Couldn’t load the score.' : 'Preparing the MuseScore sheet music…'}
+        </div>
       ) : (
         <div className="vu-empty-score"><FileText size={24} /><p>No sheet music for this song.</p></div>
       )}
