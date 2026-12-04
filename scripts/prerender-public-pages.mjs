@@ -66,14 +66,14 @@ const pages = [
     title: 'Birthday songs | Vocal U',
     description: birthday.description,
     heading: birthday.headline,
-    content: `<p>${escapeHtml(birthday.intro)}</p><p>${escapeHtml(birthday.support)}</p>${birthday.packages.map((option) => `<section><h2>${escapeHtml(option.title)} — $${option.price}</h2><p>${escapeHtml(option.description)}</p><p>${escapeHtml(option.details)}</p></section>`).join('')}<h2>Request a birthday song</h2><p>Use the request form to send your name, email, their name, the date, and any other details. We'll reply by email to confirm the details and send our Venmo.</p>`,
+    content: `<p>${escapeHtml(birthday.intro)}</p><p>${escapeHtml(birthday.support)}</p>${birthday.packages.map((option) => `<section><h2>${escapeHtml(option.title)}: ${option.price}</h2><p>${escapeHtml(option.description)}</p><p>${escapeHtml(option.details)}</p></section>`).join('')}<h2>Request a birthday song</h2><p>Use the request form to send your name, email, their name, the date, and any other details. We'll reply by email to confirm the details and send our Venmo.</p>`,
   },
   {
     path: '/',
     title: 'Vocal U A Cappella | University of Minnesota A Cappella Group',
     description: 'Vocal U is an all-gender a cappella group at the University of Minnesota performing throughout Minneapolis and the Twin Cities.',
     heading: 'Vocal U A Cappella',
-    content: `<h2>We Are Vocal U</h2><p>Vocal U is an all-gender a cappella group at the University of Minnesota, established in 2011. Built on music rooted in friendship, we are a registered student organization dedicated to spreading our music across the Twin Cities and beyond, and having a great time while doing it.</p>
+    content: `<h2>We Are Vocal U</h2><p>Music rooted in friendship.</p><p>Vocal U is an all-gender a cappella group at the University of Minnesota, established in 2011. We are a registered student organization dedicated to spreading our music across the Twin Cities and beyond, and having a great time while doing it.</p>
       <p>We come from all different majors and backgrounds, but we're all a part of VU because we love music and the arts. More than an a cappella group, Vocal U is a community of friends who support and push each other to be the best performers we can be, which translates to the stage.</p>
       ${faqHtml}<h2>Get in Touch</h2><p>Reach out about booking and audition information, collaborations, or general inquiries.</p><p>${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p>`,
   },
@@ -82,7 +82,7 @@ const pages = [
     title: 'About Vocal U | Vocal U A Cappella',
     description: 'Learn about Vocal U, the University of Minnesota all-gender a cappella group, including our mission, repertoire, and Twin Cities performances.',
     heading: 'About Vocal U',
-    content: `<h2>Our Mission</h2><p>Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community — music rooted in friendship.</p>
+    content: `<p>Music rooted in friendship.</p><h2>Our Mission</h2><p>Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.</p>
       <p>We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our members, seek to build the University community at U of M events, and spread our harmonies in the surrounding communities, especially the University District and greater Twin Cities area. Our mission is to share the universal language of music through the unique form of a cappella, reaching as many people as we can.</p>
       <blockquote>A cappella is a way to unify a huge world of culture with the human voice. By arranging, practicing and performing, we are able to pay unique homage to some of today's greatest hits and yesterday's greatest memories.</blockquote>
       <p>Winner of the 2026 Tony Diggs Excellence Award for Event Planning.</p>

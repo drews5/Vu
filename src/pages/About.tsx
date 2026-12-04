@@ -37,7 +37,7 @@ const SongRow = memo(function SongRow({
                         {song.title}
                     </span>
                     <span className="text-[#486488] text-sm ml-2" style={fontBody}>
-                        — {song.artist}
+                        by {song.artist}
                     </span>
                 </div>
             </div>
@@ -89,7 +89,7 @@ export function About() {
                         About Us
                     </h1>
                     <p className="relative z-[3] mt-2 text-sm md:text-base text-white/90" style={fontBody}>
-                        University of Minnesota all-gender a cappella since 2011 · Music rooted in friendship.
+                        Music rooted in friendship.
                     </p>
                 </div>
             </motion.section>
@@ -103,7 +103,7 @@ export function About() {
                         </h2>
                         <div className="space-y-4 text-[#2B4C6F] leading-relaxed" style={{ ...fontBody, fontSize: '17px', lineHeight: '1.7' }}>
                             <p>
-                                Founded in 2011, Vocal U A Cappella is built on music rooted in friendship — fostering musical growth within our group while sharing our passion for the arts with the community.
+                                Founded in 2011, Vocal U A Cappella is dedicated to fostering musical growth within our group while sharing our passion for the arts with the community.
                             </p>
                             <p>
                                 We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our
@@ -116,7 +116,7 @@ export function About() {
                                 "A cappella is a way to unify a huge world of culture with the human voice. By arranging,
                                 practicing and performing, we are able to pay unique homage to some of today's greatest hits
                                 and yesterday's greatest memories."
-                                <footer className="mt-2 not-italic font-semibold text-sm text-[#486488]">— Vocal U A Cappella</footer>
+                                <footer className="mt-2 not-italic font-semibold text-sm text-[#486488]">Vocal U A Cappella</footer>
                             </blockquote>
                         </div>
                         <div className="mt-6 flex items-start gap-3 rounded-2xl border border-[#8FA8C8]/30 bg-[#EDF2F8]/75 p-4 text-[#2B4C6F]">

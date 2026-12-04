@@ -40,7 +40,7 @@ export const Footer = memo(function Footer() {
           <div className="flex flex-col items-start pr-2 md:pr-4">
             <img src={footerLogo} alt="Vocal U" className="h-9 md:h-16 w-auto mb-3 md:mb-4" loading="lazy" />
             <p className="text-white/85 text-xs md:text-sm leading-relaxed max-w-sm">
-              All-gender a cappella at the University of Minnesota, established in 2011. Music rooted in friendship.
+              All-gender a cappella at the University of Minnesota, established in 2011.
             </p>
           </div>
           <div className="flex flex-col items-start">

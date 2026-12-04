@@ -89,7 +89,7 @@ function EventCard({ event }: { event: FeaturedEvent }) {
     e.preventDefault();
     e.stopPropagation();
     const eventLink = `${window.location.origin}${event.link}`;
-    const info = `${event.title} — ${event.date} at ${event.location}. ${eventLink}`;
+    const info = `${event.title}: ${event.date} at ${event.location}. ${eventLink}`;
     if (await copyText(info)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -556,13 +556,14 @@ export function Home() {
             </span>
           </h2>
 
+          <p className="mb-4 text-[#486488] font-semibold" style={fontBody}>Music rooted in friendship.</p>
           <div
             className="space-y-4 text-[#2B4C6F] leading-relaxed mb-6"
             style={{ ...fontBody, fontSize: '17px', fontWeight: '400', lineHeight: '1.7' }}
           >
             <p>
               Vocal U is an all-gender a cappella group at the University of Minnesota, established in
-              2011. Built on music rooted in friendship, we are a registered student organization dedicated
+              2011. We are a registered student organization dedicated
               to spreading our music across the Twin Cities and beyond while having a great time doing it.
             </p>
             <p>
