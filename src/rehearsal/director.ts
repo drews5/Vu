@@ -200,7 +200,7 @@ export function normalizeDrawStrokes(raw: unknown): DrawStroke[] {
   const result: DrawStroke[] = [];
   for (const item of source) {
     if (!item || typeof item !== 'object') continue;
-    const s = item as Partial<DrawStroke> & { packed?: unknown };
+    const s = { ...item } as Partial<DrawStroke> & { packed?: unknown };
     // Older recordings contain plain coordinate arrays; compact ink uses seven
     // characters per point and keeps the same in-memory shape.
     if (typeof s.packed === 'string' && /^[0-9a-z]+$/.test(s.packed) && s.packed.length % 7 === 0) {

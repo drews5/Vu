@@ -89,7 +89,7 @@ function appendSample(active: Active, event: PointerEvent, final = false) {
   const x = clamp(event.clientX - rect.left, 0, rect.width), y = clamp(event.clientY - rect.top, 0, rect.height);
   const prev = samples[samples.length - 1];
   const distance = prev ? Math.hypot(x - prev.rawX, y - prev.rawY) : 0;
-  if (prev && distance < (final ? 0.12 : 0.65)) return;
+  if (prev && (final ? Math.hypot(x - prev.x, y - prev.y) < 0.12 : distance < 0.65)) return;
   const t = event.timeStamp;
   const dt = prev ? clamp(t - prev.t, 1, 50) : 16;
   const speed = prev ? mix(prev.speed, distance / dt, 0.48) : 0.25;
@@ -97,7 +97,7 @@ function appendSample(active: Active, event: PointerEvent, final = false) {
   const alpha = final ? 1 : clamp(0.42 + speed * 0.38, 0.42, 0.94);
   const pressure = event.pointerType === 'pen' && event.pressure > 0 ? event.pressure : 0.5;
   const target = active.tool === 'highlighter' ? 1 : clamp((0.56 + 0.90 * Math.sqrt(pressure)) * (1.16 - 0.34 * Math.min(speed / 1.6, 1)), 0.50, 1.55);
-  const w = prev ? mix(prev.w, target, 0.46) : target;
+  const w = prev ? (final ? prev.w : mix(prev.w, target, 0.46)) : target;
   samples.push({ x: prev ? mix(prev.x, x, alpha) : x, y: prev ? mix(prev.y, y, alpha) : y, w, t, rawX: x, rawY: y, speed });
 }
 
@@ -161,9 +161,14 @@ export function useInkInput(options: {
     if (!a || a.id !== event.pointerId) return;
     event.preventDefault(); event.stopPropagation();
     const native = event.nativeEvent;
-    const coalesced = native.getCoalescedEvents?.() ?? [];
+    let coalesced: PointerEvent[] = [];
+    try { coalesced = native.getCoalescedEvents?.() ?? []; } catch { /* Some browsers restrict coalesced events. */ }
     for (const e of coalesced.length ? coalesced : [native]) {
       if (a.tool === 'eraser') erasePoint(a, e); else appendSample(a, e);
+    }
+    // The dispatched event may be newer than its last coalesced sample.
+    if (coalesced.length && (coalesced[coalesced.length - 1].clientX !== native.clientX || coalesced[coalesced.length - 1].clientY !== native.clientY)) {
+      if (a.tool === 'eraser') erasePoint(a, native); else appendSample(a, native);
     }
     schedule(a);
   }

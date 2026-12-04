@@ -10,7 +10,6 @@ import {
   CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
-import { usePracticeSettings } from './settings';
 import type { PracticeBookmark } from './targets';
 
 const names = ['c', 'c#', 'd', 'eb', 'e', 'f', 'f#', 'g', 'ab', 'a', 'bb', 'b'];
@@ -199,7 +198,6 @@ export function PartScore({
   changeFollow: (next: boolean) => void;
   onScrollChange?: (scrolled: boolean) => void;
 }) {
-  const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
   const scoreRootRef = useRef<HTMLElement>(null);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
