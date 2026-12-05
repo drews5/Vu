@@ -17,6 +17,7 @@ const Members = lazy(() => import('./pages/Members').then(m => ({ default: m.Mem
 const Media = lazy(() => import('./pages/Media').then(m => ({ default: m.Media })));
 const MemberHub = lazy(() => import('./pages/MemberHub').then(m => ({ default: m.MemberHub })));
 const Rehearsal = lazy(() => import('./pages/Rehearsal').then(m => ({ default: m.Rehearsal })));
+const Program = lazy(() => import('./pages/Program').then(m => ({ default: m.Program })));
 const Donate = lazy(() => import('./pages/Donate').then(m => ({ default: m.Donate })));
 const Merch = lazy(() => import('./pages/Merch').then(m => ({ default: m.Merch })));
 const Birthday = lazy(() => import('./pages/Birthday').then(m => ({ default: m.Birthday })));
@@ -110,6 +111,8 @@ function AppContent() {
                 <Route path="/alumni/all-for-us" element={<Rehearsal alumni />} />
                 <Route path="/s" element={<MemberHub />} />
                 <Route path="/rehearsal" element={<Rehearsal />} />
+                <Route path="/program" element={<Program />} />
+                <Route path="/p" element={<Navigate to="/program" replace />} />
                 <Route path="/donate" element={<Donate />} />
                 <Route path="/merch" element={<Merch />} />
                 <Route path="/birthday" element={<Birthday />} />
