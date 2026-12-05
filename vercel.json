@@ -96,16 +96,6 @@
       "source": "/birthday.html",
       "destination": "/birthday",
       "permanent": true
-    },
-    {
-      "source": "/program",
-      "destination": "/program.pdf",
-      "permanent": false
-    },
-    {
-      "source": "/program/",
-      "destination": "/program.pdf",
-      "permanent": false
     }
   ],
   "rewrites": [
