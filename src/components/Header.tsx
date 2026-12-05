@@ -136,7 +136,7 @@ export function Header() {
   const isSolid = isScrolled || isHomeHeroContained || location.pathname !== '/';
   const currentPage =
     navItems.find((item) => location.pathname === item.path)?.name ||
-    (isAboutActive ? 'About' : isEventsActive ? 'Events' : 'Menu');
+    (location.pathname.replace(/\/$/, '') === '/program' ? 'Program' : isAboutActive ? 'About' : isEventsActive ? 'Events' : 'Menu');
 
   return (
     <>
@@ -260,6 +260,11 @@ export function Header() {
         className="pointer-events-none fixed inset-x-0 bottom-3 z-[60] flex justify-center px-4 md:hidden"
       >
         <div className="pointer-events-none relative w-full max-w-[420px]">
+          {location.pathname.replace(/\/$/, '') === '/program' && (
+            <a href="https://givebutter.com/vu" target="_blank" rel="noopener noreferrer" className="pointer-events-auto mb-1.5 flex items-center justify-between gap-2 rounded-xl bg-[#2B4C6F] px-4 py-2.5 text-xs font-semibold text-white shadow-sm">
+              <span>Enjoying the show? Support Vocal U!</span><span className="shrink-0">Donate ↗</span>
+            </a>
+          )}
           <div className="pointer-events-auto relative z-20 overflow-hidden rounded-[18px] border border-white/45 bg-[#8FA8C8] px-5 py-[6px] shadow-[0_6px_18px_rgba(43,76,111,0.1)]">
             <div className={`flex items-center justify-between ${mobileMenuOpen ? 'gap-4 border-b border-white/20 pb-4' : 'gap-3'}`}>
               <Link to="/" className="flex shrink-0 items-center" onClick={closeMobileMenu} aria-label="Vocal U home">
