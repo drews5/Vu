@@ -33,3 +33,13 @@ for (const record of pdfs) {
   verify(await readFile(join(outputDir, record.name)), record);
 }
 console.log('All For Us library verified: ' + audio.length + ' audio files, ' + pdfs.length + ' PDF scores.');
+
+// Restore the exact Winter Showcase program before Vite copies public assets.
+const programParts = await Promise.all(Array.from({ length: 11 }, (_, i) =>
+  readFile(resolve('program-source/winter-2026', String(i).padStart(3, '0') + '.bin'))));
+const program = Buffer.concat(programParts);
+if (program.length !== 4109526 || createHash('sha256').update(program).digest('hex') !== '2814ea23729559c1ff274bec36c99dd6c76d5958c20cfb7193a7fc14a8c931a1') {
+  throw new Error('Winter Showcase program failed integrity check');
+}
+await writeFile(resolve('public/program.pdf'), program);
+console.log('Restored Winter Showcase 2026 program.');
