@@ -58,6 +58,16 @@
   ],
   "redirects": [
     {
+      "source": "/p",
+      "destination": "/program",
+      "permanent": false
+    },
+    {
+      "source": "/p/",
+      "destination": "/program",
+      "permanent": false
+    },
+    {
       "source": "/showcase",
       "destination": "/events/showcase",
       "permanent": false
