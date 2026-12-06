@@ -6,8 +6,8 @@ import type { HubEvent } from './upcomingEvents';
 
 export type CalendarCategory = 'rehearsal' | 'due' | 'event' | 'showcase';
 
-const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const daysShort = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const daysShort = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -102,7 +102,7 @@ export function RehearsalCalendar({
   const [semester, setSemester] = useState<SemesterTerm>(() => termFromMonth(firstDay.slice(0, 7)));
 
   const beginning = fromIso(month + '-01');
-  const firstWeekday = (beginning.getUTCDay() + 6) % 7;
+  const firstWeekday = beginning.getUTCDay();
   const monthLength = new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + 1, 0)).getUTCDate();
   const monthItems = items.filter(item => item.day.startsWith(month));
   const monthEvents = !edit ? events.filter(ev => ev.day.startsWith(month)) : [];
@@ -235,7 +235,7 @@ export function RehearsalCalendar({
           <div className="vu-semester-grid" aria-label={formatSemesterTitle(semester)}>
             {semesterMonthKeys.map(mKey => {
               const mStart = fromIso(mKey + '-01');
-              const mFirstWeekday = (mStart.getUTCDay() + 6) % 7;
+              const mFirstWeekday = mStart.getUTCDay();
               const mLength = new Date(Date.UTC(mStart.getUTCFullYear(), mStart.getUTCMonth() + 1, 0)).getUTCDate();
               return (
                 <div className="vu-semester-month" key={mKey}>
