@@ -5,7 +5,7 @@ import { fetchSongs, type Song } from '../rehearsal/catalog';
 import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
 import { RehearsalCalendar, rehearsalCategory, rehearsalType } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
-import { fetchUpcomingHubEvents, getLocalUpcomingEvents, type HubEvent } from './upcomingEvents';
+import { fetchHubEvents, getLocalHubEvents, type HubEvent } from './upcomingEvents';
 
 const central = 'America/Chicago';
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -30,7 +30,7 @@ export function Rehearsals({
   const controlled = itemsProp !== undefined;
   const [localItems, setLocalItems] = useState<Rehearsal[] | null>(null);
   const [localSongs, setLocalSongs] = useState<Song[]>([]);
-  const [localEvents, setLocalEvents] = useState<HubEvent[]>(() => (edit || source ? [] : getLocalUpcomingEvents()));
+  const [localEvents, setLocalEvents] = useState<HubEvent[]>(() => (edit || source ? [] : getLocalHubEvents()));
   const [editing, setEditing] = useState<Rehearsal | 'new' | null>(null);
   const [remove, setRemove] = useState('');
   const [past, setPast] = useState(false);
@@ -66,7 +66,7 @@ export function Rehearsals({
   useEffect(() => {
     if (eventsProp || edit || source) return;
     const controller = new AbortController();
-    fetchUpcomingHubEvents(controller.signal)
+    fetchHubEvents(controller.signal)
       .then(value => { if (!controller.signal.aborted) setLocalEvents(value); })
       .catch(() => {});
     return () => controller.abort();

@@ -7,6 +7,7 @@ import {
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
+import { isListedEventUpcoming } from '../utils/eventDate';
 import { fetchSongs, readSetting, songPracticeUrl, type Song } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets } from '../rehearsal/targets';
@@ -25,7 +26,7 @@ import { mergeQuickLinks, Officers, ResourceForm, type QuickLinkEntry } from '..
 import { FormsView, OpenForms } from '../memberHub/FormBanners';
 import { UsageStatsCard } from '../memberHub/UsageStatsCard';
 import { AccountMenu } from '../memberHub/AccountMenu';
-import { fetchUpcomingHubEvents, getLocalUpcomingEvents, type HubEvent } from '../memberHub/upcomingEvents';
+import { fetchHubEvents, getLocalHubEvents, type HubEvent } from '../memberHub/upcomingEvents';
 import '../styles/member-hub.css';
 
 const hubDescription = 'Practice tracks, rehearsal schedule, forms, and member links for Vocal U.';
@@ -120,8 +121,9 @@ function SignIn({ submit, busy, forRehearsal }: {
 }
 
 function NextEventCard({ events }: { events: HubEvent[] }) {
-  const nextEvent = events[0];
-  const moreEvents = events.slice(1, 4);
+  const upcoming = events.filter(event => isListedEventUpcoming(event.slug, new Date(event.timestamp)));
+  const nextEvent = upcoming[0];
+  const moreEvents = upcoming.slice(1, 4);
 
   return (
     <section className="vu-hub-event" aria-labelledby="vu-hub-event-heading">
@@ -535,7 +537,7 @@ export function MemberHub() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [rehearsals, setRehearsals] = useState<Rehearsal[] | null>(null);
   const [practice, setPractice] = useState<PracticeData | null>(null);
-  const [events, setEvents] = useState<HubEvent[]>(getLocalUpcomingEvents);
+  const [events, setEvents] = useState<HubEvent[]>(getLocalHubEvents);
   const [mdRecommended, setMdRecommended] = useState<RecommendedSongInfo | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
@@ -565,7 +567,7 @@ export function MemberHub() {
   useEffect(() => {
     if (rehearsalAppSignIn) return;
     const controller = new AbortController();
-    fetchUpcomingHubEvents(controller.signal).then(list => {
+    fetchHubEvents(controller.signal).then(list => {
       if (!controller.signal.aborted) setEvents(list);
     }).catch(() => {});
     return () => controller.abort();
@@ -598,7 +600,7 @@ export function MemberHub() {
       fetchSongs(signal),
       readRehearsals(token),
       readPracticeData(token),
-      fetchUpcomingHubEvents(signal),
+      fetchHubEvents(signal),
       readHubMdSong(token, 'get'),
     ]);
     if (signal?.aborted) return;

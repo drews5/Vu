@@ -1,5 +1,4 @@
 import currentShowcase from '../data/currentShowcase.json';
-import { isListedEventUpcoming } from '../utils/eventDate';
 import {
   getEventDatePresentation,
   getEventDisplayTime,
@@ -47,7 +46,7 @@ function chicagoDayIso(date: Date): string {
 
 function toHubEvent(row: RawEventRow): HubEvent | null {
   const fullDate = new Date(row.date);
-  if (Number.isNaN(fullDate.getTime()) || !isListedEventUpcoming(row.slug, fullDate)) {
+  if (Number.isNaN(fullDate.getTime())) {
     return null;
   }
   const isShowcase = row.slug === currentShowcase.slug;
@@ -70,14 +69,14 @@ function toHubEvent(row: RawEventRow): HubEvent | null {
   };
 }
 
-export function getLocalUpcomingEvents(): HubEvent[] {
+export function getLocalHubEvents(): HubEvent[] {
   return localEventsCatalog
     .map(toHubEvent)
     .filter((event): event is HubEvent => Boolean(event))
     .sort((a, b) => a.timestamp - b.timestamp);
 }
 
-export async function fetchUpcomingHubEvents(signal?: AbortSignal): Promise<HubEvent[]> {
+export async function fetchHubEvents(signal?: AbortSignal): Promise<HubEvent[]> {
   try {
     const client = await loadSupabase();
     let query = client
@@ -92,6 +91,6 @@ export async function fetchUpcomingHubEvents(signal?: AbortSignal): Promise<HubE
       .filter((event): event is HubEvent => Boolean(event))
       .sort((a, b) => a.timestamp - b.timestamp);
   } catch {
-    return getLocalUpcomingEvents();
+    return getLocalHubEvents();
   }
 }
