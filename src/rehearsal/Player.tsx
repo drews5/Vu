@@ -560,8 +560,7 @@ export function Player({
     const secondary = mixAudio.current;
     const primary = audio.current;
     if (!blendTrack || !primary || primary.paused || primary.readyState < 3 ||
-        !secondary || !secondary.paused || secondary.readyState < 2 ||
-        !Number.isFinite(secondary.duration) || startingMix.current === secondary) return;
+        !secondary || !secondary.paused || startingMix.current === secondary) return;
     secondary.currentTime = cap(toTrack(toScore(primary.currentTime), blendTrack), secondary.duration);
     startingMix.current = secondary;
     void secondary.play().catch(() => {}).finally(() => {
