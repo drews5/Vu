@@ -39,28 +39,36 @@ export function OpenForms({ token, hidden = false }: { token: string; hidden?: b
   const [doneIds, setDoneIds] = useState<Set<string>>(readDoneForms);
 
   useEffect(() => {
+    if (hidden) return;
     let active = true;
+    let loading = false;
     function refresh() {
+      if (document.hidden) return;
       setMerchOpen(merchIsOpen());
       setDoneIds(readDoneForms());
-      if (!token) return;
-      void liveSource(token).read().then(data => {
-        if (active) setSongsOpen(data.session?.phase === 'submissions' || data.session?.phase === 'live');
-      }).catch(() => {});
-      void readFormBanners(token).then(data => { if (active) setForms(data.filter(form => form.open)); }).catch(() => {});
+      if (!token || loading) return;
+      loading = true;
+      void Promise.allSettled([
+        liveSource(token).read().then(data => {
+          if (active) setSongsOpen(data.session?.phase === 'submissions' || data.session?.phase === 'live');
+        }),
+        readFormBanners(token).then(data => { if (active) setForms(data.filter(form => form.open)); }),
+      ]).finally(() => { loading = false; });
     }
     if (!token) { setSongsOpen(false); setForms([]); }
     refresh();
     const timer = window.setInterval(refresh, 12000);
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     window.addEventListener('vu:forms-changed', refresh);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('vu:forms-changed', refresh);
     };
-  }, [token]);
+  }, [token, hidden]);
 
   const visibleSongs = songsOpen && !doneIds.has('__songs__');
   const visibleMerch = merchOpen && !doneIds.has('__merch__');

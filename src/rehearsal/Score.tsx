@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2, X } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
 import { fileUrl, readSetting, saveSetting, type MusicFile } from './catalog';
 import { sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
@@ -17,8 +16,7 @@ import { usePracticeSettings } from './settings';
 import { InkLayer, useInkInput, useInkStore } from './ink';
 import { useScorePinch } from './useScorePinch';
 import type { PracticeBookmark } from './targets';
-
-GlobalWorkerOptions.workerSrc = workerUrl;
+import { openScoreDocument } from './scoreDocument';
 
 const ZOOM_PRESETS = [75, 90, 100, 115, 130, 150, 175, 200];
 
@@ -518,10 +516,10 @@ export function Score({
   useEffect(() => {
     setPdf(null);
     setFailure(false);
-    const task = getDocument({ url: fileUrl(file.key), isEvalSupported: false });
+    const task = openScoreDocument(fileUrl(file.key));
     let alive = true;
     task.promise.then(result => { if (alive) setPdf(result); }).catch(() => { if (alive) setFailure(true); });
-    return () => { alive = false; void task.destroy(); };
+    return () => { alive = false; task.release(); };
   }, [file.key]);
 
   const onCancelPendingLoopRef = useRef(onCancelPendingLoop);

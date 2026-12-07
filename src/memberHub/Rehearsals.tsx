@@ -21,11 +21,13 @@ type RehearsalProps = {
   songs?: Song[];
   items?: Rehearsal[] | null;
   onItemsChange?: (items: Rehearsal[]) => void;
+  loadError?: string;
+  onRetry?: () => void;
   events?: HubEvent[];
 } & ({ token: string; source?: never } | { source: RehearsalSource; token?: never });
 
 export function Rehearsals({
-  token, edit = false, source, songs: songsProp, items: itemsProp, onItemsChange, events: eventsProp,
+  token, edit = false, source, songs: songsProp, items: itemsProp, onItemsChange, loadError, onRetry, events: eventsProp,
 }: RehearsalProps) {
   const controlled = itemsProp !== undefined;
   const [localItems, setLocalItems] = useState<Rehearsal[] | null>(null);
@@ -202,6 +204,10 @@ export function Rehearsals({
       </div>
 
       {error && <p className="vu-hub-error" role="alert">{error}</p>}
+      {loadError && <div className="vu-hub-actions">
+        <p className="vu-hub-error" role="alert">{loadError}</p>
+        {onRetry && <button type="button" className="vu-hub-secondary" onClick={onRetry}>Retry</button>}
+      </div>}
 
       {editing && (
         <form className="vu-hub-form vu-hub-schedule-form" key={record?.id || 'new'} onSubmit={submit}>
@@ -218,7 +224,7 @@ export function Rehearsals({
         </form>
       )}
 
-      {!items && !error && <p className="vu-hub-note" role="status">Loading rehearsal schedule…</p>}
+      {!items && !error && !loadError && <p className="vu-hub-note" role="status">Loading rehearsal schedule…</p>}
 
       {items && (
         <>

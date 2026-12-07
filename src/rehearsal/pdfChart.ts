@@ -1,9 +1,7 @@
-import { getDocument, GlobalWorkerOptions, OPS, Util, type PDFPageProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { OPS, Util, type PDFPageProxy } from 'pdfjs-dist';
 import { fileUrl, type MusicFile } from './catalog';
 import type { Chart, ScoreSystem } from './chart';
-
-GlobalWorkerOptions.workerSrc = workerUrl;
+import { openScoreDocument } from './scoreDocument';
 
 type Line = [x: number, y: number, endX: number, endY: number];
 type Staff = { top: number; bottom: number; left: number; right: number; bars: number[] };
@@ -123,8 +121,10 @@ function locate(items: TextItem[], staff: Staff, bounds: [number, number]) {
     .sort((a, b) => a.x - b.x);
 }
 
-export async function analyzePdf(file: MusicFile, audioDuration: number, source?: Chart): Promise<Chart | undefined> {
-  const task = getDocument({ url: fileUrl(file.key), isEvalSupported: false });
+export async function analyzePdf(file: MusicFile, audioDuration: number, source: Chart | undefined, signal: AbortSignal): Promise<Chart | undefined> {
+  if (signal.aborted) return;
+  const task = openScoreDocument(fileUrl(file.key));
+  signal.addEventListener('abort', task.release, { once: true });
   try {
     const document = await task.promise;
     if (document.numPages > 80) return;
@@ -135,9 +135,13 @@ export async function analyzePdf(file: MusicFile, audioDuration: number, source?
     const meters = new Map<number, number>();
     let first = 1;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      if (signal.aborted) return;
       const page = await document.getPage(pageNumber);
+      if (signal.aborted) return;
       const { lines, view } = await scoreLines(page);
+      if (signal.aborted) return;
       const content = await page.getTextContent();
+      if (signal.aborted) return;
       const items = content.items.flatMap(item => {
         if (!('str' in item) || !item.str.trim()) return [];
         const [x, y] = view.convertToViewportPoint(item.transform[4], item.transform[5]);
@@ -210,5 +214,8 @@ export async function analyzePdf(file: MusicFile, audioDuration: number, source?
     const parts = [...new Set(systems.flatMap(system => Object.keys(system.staffs)))];
     return { file: file.name, parts, times, tempos, sections: [...new Map(sections.sort(([a], [b]) => a - b)).entries()],
       systems, lyrics, notes: {}, tracks: {}, quality: 'estimated' };
-  } finally { await task.destroy(); }
+  } finally {
+    signal.removeEventListener('abort', task.release);
+    task.release();
+  }
 }
