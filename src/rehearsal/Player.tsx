@@ -648,6 +648,7 @@ export function Player({
     resumePlaying.current = false;
     audio.current?.pause();
     mixAudio.current?.pause();
+    if (silentPlaying) seek(toTrack(lastPosition.current));
     setSilentPlaying(false);
     setPartOpen(false);
   }
