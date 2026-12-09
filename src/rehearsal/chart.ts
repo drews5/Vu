@@ -86,7 +86,7 @@ export function withCueOverrides(times: number[], overrides?: Record<number, num
   return next;
 }
 
-export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number): Promise<Chart | undefined> {
+export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number, signal: AbortSignal): Promise<Chart | undefined> {
   const normalizedTitle = song.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const source = song.files.find(file => file.kind === 'source');
   const generatedScore = Boolean(source && score?.name.endsWith(rehearsalScoreSuffix));
@@ -95,6 +95,7 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
     ? 'all-for-us'
     : catalogCharts[song.id] ?? (source ? undefined : titleCharts[normalizedTitle]);
   const builtin = name ? await files['./data/' + name + '.json']?.() : undefined;
+  if (signal.aborted) return;
   if (builtin && (!score || score.name === builtin.default.file || score.label !== 'Alternate score')) {
     return { ...builtin.default, sections: formatChartSections(builtin.default.sections) };
   }
@@ -103,15 +104,18 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
   let sourceChart: Chart | undefined;
   if (source && score?.label !== 'Alternate score') {
     const { analyzeMuseScore } = await import('./museScore');
+    if (signal.aborted) return;
     sourceChart = await analyzeMuseScore(
       source.name,
-      fetch(fileUrl(source.key)).then(response => {
+      fetch(fileUrl(source.key), { signal }).then(response => {
         if (!response.ok) throw new Error('Score source could not load');
         return response.arrayBuffer();
       }),
       !generatedScore && !nativeScore && audio ? fileUrl(audio.key) : undefined,
       score?.name ?? source.name,
+      signal,
     ).catch(() => undefined);
+    if (signal.aborted) return;
     if (generatedScore && sourceChart && score) {
       return {
         ...sourceChart,
@@ -124,7 +128,7 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
     return sourceChart ? { ...sourceChart, sections: formatChartSections(sourceChart.sections) } : undefined;
   }
   const { analyzePdf } = await import('./pdfChart');
-  const finalChart = await analyzePdf(score, audioDuration, sourceChart).catch(() => sourceChart);
+  const finalChart = await analyzePdf(score, audioDuration, sourceChart, signal).catch(() => sourceChart);
   return finalChart ? { ...finalChart, sections: formatChartSections(finalChart.sections) } : undefined;
 }
 

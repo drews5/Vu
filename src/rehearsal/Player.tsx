@@ -118,6 +118,7 @@ export function Player({
   const [mixLevels, setMixLevels] = useState<Record<string, number>>(() => readSettingAccount('score-part:mixer:' + song.id, {}));
   const usesPiano = pianoOn && Boolean(piano);
   const effectiveAudioMode: AudioFocusMode = !usesPiano && canMixWithFull ? audioMode : 'part';
+  const blendTrack = effectiveAudioMode === 'blend' ? fullMixTrack : undefined;
   const recording = effectiveAudioMode === 'full' && fullMixTrack ? fullMixTrack : partTrack;
   const track = usesPiano && piano ? piano.clock : recording;
   const useEngravedScore = scoreSource && score?.label !== 'Alternate score';
@@ -216,14 +217,15 @@ export function Player({
   const mixer = useRef<ReturnType<typeof connectPianoMixer>>();
   const swipeOpened = useRef(false);
   const mixAudio = useRef<HTMLAudioElement>(null);
+  const startingMix = useRef<HTMLAudioElement | null>(null);
   const resume = useRef(time);
   const lastPosition = useRef(time);
   const resumePlaying = useRef(false);
   const currentTrack = useRef(track);
+  const loadedTrack = useRef<string>();
   const lastBeatKey = useRef('');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const realtimeChannel = useRef<any>(null);
-  const applyingRemoteSync = useRef(false);
 
   const activeChart = useEngravedScore && engraved ? engraved.chart : rawChart;
   const chart = useMemo(
@@ -342,16 +344,16 @@ export function Player({
   }, [song.id, score?.key, readSettingAccount, saveSettingAccount, memberInfo?.token, memberInfo?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setChartStatus('loading');
-    loadChart(song, score, referenceDuration).then(value => {
-      if (!active) return;
+    loadChart(song, score, referenceDuration, controller.signal).then(value => {
+      if (controller.signal.aborted) return;
       setRawChart(value);
       setChartStatus(value ? 'ready' : 'none');
     }).catch(() => {
-      if (active) setChartStatus('none');
+      if (!controller.signal.aborted) setChartStatus('none');
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [song, score, referenceDuration]);
 
   // Sync directorMode if memberInfo capability changes (e.g., memberView toggle)
@@ -502,12 +504,12 @@ export function Player({
     }
     if (usesPiano) return;
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-    if (!corsDisabled && audio.current && volumeBoost > 100) {
+    if (!corsDisabled && audio.current && (volumeBoost > 100 || (playing && blendTrack))) {
       boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     } else {
       boostPipeline.current.updateLevels(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     }
-  }, [rate, track, trackTempo, fullMixTrack, blendLevel, trackTiming, volumeBoost, effectiveAudioMode, corsDisabled, usesPiano]);
+  }, [rate, track, trackTempo, fullMixTrack, blendTrack, blendLevel, trackTiming, volumeBoost, effectiveAudioMode, corsDisabled, usesPiano, playing]);
 
   useEffect(() => {
     if (usesPiano && piano) mixer.current?.setRecording(piano.mix);
@@ -554,22 +556,24 @@ export function Player({
 
   useEffect(() => saveSettingAccount('loop:' + song.id, loop), [loop, saveSettingAccount, song.id]);
 
-  // Keep secondary mixAudio synchronized in Blend mode
-  useEffect(() => {
-    const second = mixAudio.current;
+  const startBlend = useCallback(() => {
+    const secondary = mixAudio.current;
     const primary = audio.current;
-    if (!second || !fullMixTrack) return;
-    if (effectiveAudioMode !== 'blend') {
-      second.pause();
-      return;
-    }
-    if (!primary || primary.readyState < 1) return;
-    const targetMix = toTrack(toScore(primary.currentTime), fullMixTrack);
-    if (second.readyState >= 1 && Number.isFinite(second.duration)) {
-      second.currentTime = cap(targetMix, second.duration);
-    }
-    if (!primary.paused) second.play().catch(() => {});
-  }, [effectiveAudioMode, blendLevel, fullMixTrack, toScore, toTrack]);
+    if (!blendTrack || !primary || primary.paused || primary.readyState < 3 ||
+        !secondary || !secondary.paused || startingMix.current === secondary) return;
+    secondary.currentTime = cap(toTrack(toScore(primary.currentTime), blendTrack), secondary.duration);
+    startingMix.current = secondary;
+    void secondary.play().catch(() => {}).finally(() => {
+      if (startingMix.current === secondary) startingMix.current = null;
+    });
+  }, [blendTrack, toScore, toTrack]);
+
+  useEffect(() => { if (playing) startBlend(); }, [playing, startBlend]);
+
+  useEffect(() => {
+    const secondary = mixAudio.current;
+    return () => secondary?.pause();
+  }, [Boolean(blendTrack)]);
 
   function getSound() {
     if (!window.AudioContext) return undefined;
@@ -622,15 +626,7 @@ export function Player({
       }
     }
     boostPipeline.current?.resumeContext();
-    audio.current?.play().then(() => {
-      if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack) {
-        const primary = audio.current;
-        if (primary && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
-          mixAudio.current.currentTime = cap(toTrack(toScore(primary.currentTime), fullMixTrack), mixAudio.current.duration);
-        }
-        mixAudio.current.play().catch(() => {});
-      }
-    }).catch((reason: unknown) => {
+    audio.current?.play().catch((reason: unknown) => {
       if (reason instanceof Error && reason.name === 'AbortError') return;
       setError('Playback didn’t start. Tap play to retry.');
       setPlaying(false);
@@ -652,6 +648,7 @@ export function Player({
     resumePlaying.current = false;
     audio.current?.pause();
     mixAudio.current?.pause();
+    if (silentPlaying) seek(toTrack(lastPosition.current));
     setSilentPlaying(false);
     setPartOpen(false);
   }
@@ -727,6 +724,7 @@ export function Player({
   function togglePlay() {
     if (countdown !== undefined) { stopCount(); return; }
     if (silentPlaying) {
+      seek(toTrack(lastPosition.current));
       setSilentPlaying(false);
       return;
     }
@@ -772,6 +770,7 @@ export function Player({
         setSilentPlaying(true);
       }
     } else if (silentPlaying) {
+      seek(toTrack(lastPosition.current));
       setSilentPlaying(false);
       play();
     }
@@ -799,33 +798,29 @@ export function Player({
   useEffect(() => {
     if (!silentPlaying) return;
     setFollow(true);
-    let currentScore = lastPosition.current;
     const totalScoreEnd = chart?.times.at(-1) ?? (duration > 0 ? toScore(duration) : 180);
     let lastTs: number | undefined;
+    let lastPaint = -Infinity;
     let frame = 0;
 
     const step = (now: number) => {
       const dt = lastTs === undefined ? 0 : Math.min(0.08, (now - lastTs) / 1000);
       lastTs = now;
-      currentScore += dt * rate;
+      let currentScore = lastPosition.current + dt * rate;
       const { a, b, enabled } = loopRef.current;
       if (enabled && a !== null && b !== null && currentScore >= b) {
         currentScore = a;
         lastBeatKey.current = '';
       }
       if (currentScore >= totalScoreEnd) {
-        currentScore = totalScoreEnd;
-        const endTrack = toTrack(currentScore);
-        setTime(endTrack);
-        lastPosition.current = currentScore;
+        seek(toTrack(totalScoreEnd));
         setSilentPlaying(false);
         return;
       }
-      const nextTrack = toTrack(currentScore);
-      if (audio.current && Number.isFinite(audio.current.duration)) {
-        audio.current.currentTime = cap(nextTrack, audio.current.duration);
+      if (now - lastPaint >= 50) {
+        setTime(toTrack(currentScore));
+        lastPaint = now;
       }
-      setTime(nextTrack);
       lastPosition.current = currentScore;
       fireBeatMetronome(currentScore);
       frame = requestAnimationFrame(step);
@@ -862,14 +857,11 @@ export function Player({
       const primary = audio.current;
       if (primary && currentTrack.current.key === track.key) {
         const currentScoreTime = toScore(primary.currentTime);
-        if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
-          const targetMix = cap(toTrack(currentScoreTime, fullMixTrack), mixAudio.current.duration);
-          if (Math.abs(mixAudio.current.currentTime - targetMix) > 0.065) {
-            mixAudio.current.currentTime = targetMix;
-          }
-          if (mixAudio.current.paused && !primary.paused && mixAudio.current.readyState >= 2) {
-            mixAudio.current.play().catch(() => {});
-          }
+        const secondary = mixAudio.current;
+        if (blendTrack && secondary && !secondary.paused && !secondary.seeking &&
+            primary.readyState >= 3 && secondary.readyState >= 2 && Number.isFinite(secondary.duration)) {
+          const targetMix = cap(toTrack(currentScoreTime, blendTrack), secondary.duration);
+          if (Math.abs(secondary.currentTime - targetMix) > 0.20) secondary.currentTime = targetMix;
         }
         fireBeatMetronome(currentScoreTime);
       }
@@ -877,7 +869,7 @@ export function Player({
     };
     frame = requestAnimationFrame(watch);
     return () => cancelAnimationFrame(frame);
-  }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack, fireBeatMetronome]);
+  }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, blendTrack, track.key, toScore, toTrack, fireBeatMetronome]);
 
   function switchAudioTrack(nextTrack: MusicFile, nextMode: AudioFocusMode, collapseMenu: boolean) {
     if (collapseMenu) setPartOpen(false);
@@ -902,9 +894,9 @@ export function Player({
     const previous = currentTrack.current;
     const nextFile = nextMode === 'full' && fullMixTrack ? fullMixTrack : nextTrack;
     if (nextFile.key !== previous.key) {
-      resume.current = player && player.readyState >= 1 ? toScore(player.currentTime, previous) : lastPosition.current;
+      resume.current = !silentPlaying && player && player.readyState >= 1 ? toScore(player.currentTime, previous) : lastPosition.current;
       if (previous.variant || nextFile.variant) {
-        const fraction = player?.duration ? player.currentTime / player.duration : 0;
+        const fraction = player?.duration ? toTrack(resume.current, previous) / player.duration : 0;
         resume.current = -fraction;
         setLoop(emptyLoop);
       }
@@ -923,9 +915,11 @@ export function Player({
 
   function loaded() {
     const player = audio.current;
-    if (!player || !Number.isFinite(player.duration)) return;
+    if (!player || player.readyState < 1 || !Number.isFinite(player.duration)) return;
     setDuration(player.duration);
     setReferenceDuration(prior => prior || player.duration * track.tempo);
+    if (loadedTrack.current === track.key) return;
+    loadedTrack.current = track.key;
     player.playbackRate = rate;
     const next = resume.current < 0 ? -resume.current * player.duration : toTrack(resume.current);
     const position = next >= player.duration - 0.3 ? 0 : cap(next, player.duration);
@@ -952,7 +946,7 @@ export function Player({
 
   function tick() {
     const player = audio.current;
-    if (!player || player.readyState < 1 || currentTrack.current.key !== track.key) return;
+    if (silentPlaying || !player || player.readyState < 1 || currentTrack.current.key !== track.key) return;
     checkLoop();
     updateTime(player.currentTime);
   }
@@ -1160,6 +1154,29 @@ export function Player({
     });
   }, [memberInfo?.id, song.id, bookmarks, localSpots]);
 
+  function applyDirectorPlayback(payload: LiveMdPacket) {
+    if (payload.rate && payload.rate !== rate) setRate(payload.rate);
+    if (JSON.stringify(payload.loop) !== JSON.stringify(loopRef.current)) {
+      loopRef.current = payload.loop;
+      setLoop(payload.loop);
+    }
+    const lag = Math.max(0, Math.min(1.5, (Date.now() - payload.sentAt) / 1000));
+    const targetScore = payload.scoreTime + (payload.playing || payload.autoScrolling ? lag * payload.rate : 0);
+    if (Math.abs(lastPosition.current - targetScore) > 0.32) seek(toTrack(targetScore));
+    if (payload.autoScrolling && !silentPlaying) {
+      audio.current?.pause();
+      mixAudio.current?.pause();
+      setSilentPlaying(true);
+    } else if (!payload.autoScrolling && silentPlaying) {
+      setSilentPlaying(false);
+    }
+    if (payload.playing && audio.current?.paused) play();
+    else if (!payload.playing && !audio.current?.paused) {
+      audio.current?.pause();
+      mixAudio.current?.pause();
+    }
+  }
+
   const refsForRealtime = useRef({
     broadcasting,
     syncWithMd,
@@ -1168,8 +1185,9 @@ export function Player({
     broadcastPacket,
     onSelectSong,
     sendProblemReport,
+    applyDirectorPlayback,
   });
-  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong, sendProblemReport };
+  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong, sendProblemReport, applyDirectorPlayback };
 
   useEffect(() => {
     if (!memberInfo?.id) return;
@@ -1242,34 +1260,7 @@ export function Player({
             refsForRealtime.current.onSelectSong?.(payload.songId);
             return;
           }
-          applyingRemoteSync.current = true;
-          try {
-            if (payload.rate && payload.rate !== rate) setRate(payload.rate);
-            if (JSON.stringify(payload.loop) !== JSON.stringify(loopRef.current)) {
-              loopRef.current = payload.loop;
-              setLoop(payload.loop);
-            }
-            const lag = Math.max(0, Math.min(1.5, (Date.now() - payload.sentAt) / 1000));
-            const targetScore = payload.scoreTime + (payload.playing || payload.autoScrolling ? lag * payload.rate : 0);
-            if (Math.abs(lastPosition.current - targetScore) > 0.32) {
-              seek(toTrack(targetScore));
-            }
-            if (payload.autoScrolling && !silentPlaying) {
-              audio.current?.pause();
-              mixAudio.current?.pause();
-              setSilentPlaying(true);
-            } else if (!payload.autoScrolling && silentPlaying) {
-              setSilentPlaying(false);
-            }
-            if (payload.playing && audio.current?.paused) {
-              play();
-            } else if (!payload.playing && !audio.current?.paused) {
-              audio.current?.pause();
-              mixAudio.current?.pause();
-            }
-          } finally {
-            applyingRemoteSync.current = false;
-          }
+          refsForRealtime.current.applyDirectorPlayback(payload);
         })
         .subscribe(async status => {
           if (status === 'SUBSCRIBED') {
@@ -1392,8 +1383,11 @@ export function Player({
       if (originalDialog.current?.open || event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
           target?.closest('input, textarea, select, button, a, [contenteditable], .vu-score-viewport, dialog')) return;
       if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
-      else if (event.key === 'ArrowLeft') { event.preventDefault(); seek((audio.current?.currentTime ?? time) - 5); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); seek((audio.current?.currentTime ?? time) + 5); }
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        const position = silentPlaying ? toTrack(lastPosition.current) : audio.current?.currentTime ?? time;
+        seek(position + (event.key === 'ArrowLeft' ? -5 : 5));
+      }
       else if (event.key === 'f' || event.key === 'F') { event.preventDefault(); toggleFullscreen(); }
     }
     window.addEventListener('keydown', keyboard);
@@ -1759,12 +1753,14 @@ export function Player({
         crossOrigin={corsDisabled ? undefined : 'anonymous'}
         preload="metadata"
         onLoadedMetadata={loaded}
+        onDurationChange={loaded}
+        onEmptied={() => { loadedTrack.current = undefined; setDuration(0); }}
         onTimeUpdate={tick}
         onPlay={() => { setPlaying(true); setSilentPlaying(false); }}
         onPause={() => { setPlaying(false); mixAudio.current?.pause(); }}
         onWaiting={() => { setLoading(true); mixAudio.current?.pause(); }}
         onCanPlay={() => setLoading(false)}
-        onPlaying={() => setLoading(false)}
+        onPlaying={() => { setLoading(false); startBlend(); }}
         onEnded={() => {
           mixAudio.current?.pause();
           if (loop.enabled && loop.a !== null && loop.b !== null) { seek(toTrack(loop.a)); play(); }
@@ -1780,12 +1776,13 @@ export function Player({
           setPlaying(false);
         }}
       />
-      {fullMixTrack && fullMixTrack.key !== track.key && (
+      {blendTrack && (
         <audio
           ref={mixAudio}
-          src={fileUrl(fullMixTrack.key)}
+          src={fileUrl(blendTrack.key)}
           crossOrigin={corsDisabled ? undefined : 'anonymous'}
           preload="metadata"
+          onCanPlay={startBlend}
           aria-hidden="true"
         />
       )}

@@ -186,14 +186,16 @@ function GuestSchedulePreview({ events }: { events: HubEvent[] }) {
 }
 
 function Overview({
-  token, hub, signIn, songs, rehearsals, practice, events, mdRecommended,
+  token, hub, signIn, songs, rehearsals, scheduleError, retrySchedule, practice, events, mdRecommended,
   onSetMdRecommended, officer, canViewStats, run, memberView, toggleMemberView, busy,
 }: {
   token: string;
   hub: HubState | null;
   signIn: ReactNode;
   songs: Song[];
-  rehearsals: Rehearsal[];
+  rehearsals: Rehearsal[] | null;
+  scheduleError: string;
+  retrySchedule: () => void;
   practice: PracticeData | null;
   events: HubEvent[];
   mdRecommended: RecommendedSongInfo | null;
@@ -210,10 +212,10 @@ function Overview({
   const [pickingRecommended, setPickingRecommended] = useState(false);
 
   const today = centralDate();
-  const nextRehearsal = useMemo(() => nextTargetRehearsal(rehearsals, today), [rehearsals, today]);
+  const nextRehearsal = useMemo(() => nextTargetRehearsal(rehearsals ?? [], today), [rehearsals, today]);
   const nextTargets = useMemo(() => parseRehearsalTargets(nextRehearsal, songs), [nextRehearsal, songs]);
   const upcomingPreview = useMemo(() => {
-    return rehearsals
+    return (rehearsals ?? [])
       .filter(item => item.day >= today && item.id !== nextRehearsal?.id)
       .sort((a, b) => a.day.localeCompare(b.day))
       .slice(0, 4);
@@ -425,7 +427,11 @@ function Overview({
             </div>
           ) : (
             <div className="vu-hub-rehearsal-fallback">
-              <p className="vu-hub-note">No upcoming rehearsals posted yet.</p>
+              {rehearsals ? <p className="vu-hub-note">No upcoming rehearsals posted yet.</p>
+                : scheduleError ? <>
+                  <p className="vu-hub-error" role="alert">{scheduleError}</p>
+                  <button type="button" className="vu-hub-secondary" onClick={retrySchedule}>Retry</button>
+                </> : <p className="vu-hub-note" role="status">Loading rehearsal schedule…</p>}
             </div>
           )}
         </section>
@@ -536,12 +542,18 @@ export function MemberHub() {
   const [hub, setHub] = useState<HubState | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [rehearsals, setRehearsals] = useState<Rehearsal[] | null>(null);
+  const [scheduleError, setScheduleError] = useState('');
   const [practice, setPractice] = useState<PracticeData | null>(null);
   const [events, setEvents] = useState<HubEvent[]>(getLocalHubEvents);
   const [mdRecommended, setMdRecommended] = useState<RecommendedSongInfo | null>(null);
   const [busy, setBusy] = useState(Boolean(code));
   const [error, setError] = useState('');
   const working = useRef(false);
+  const refreshing = useRef<AbortController | null>(null);
+  const stopRefresh = useCallback(() => {
+    refreshing.current?.abort();
+    refreshing.current = null;
+  }, []);
 
   const staff = hub?.member.role === 'officer';
   const memberView = Boolean(hub?.member.memberView);
@@ -555,23 +567,25 @@ export function MemberHub() {
 
   const handleError = useCallback((problem: unknown) => {
     if (problem instanceof HubError && problem.code === 'PT401') {
+      stopRefresh();
       setCode('');
       saveMemberSession('');
       setHub(null);
       setRehearsals(null);
+      setScheduleError('');
       setPractice(null);
     }
     setError(problem instanceof HubError ? problem.message : 'Couldn’t reach the Member Hub. Try again.');
-  }, []);
+  }, [stopRefresh]);
 
   useEffect(() => {
-    if (rehearsalAppSignIn) return;
+    if (code || rehearsalAppSignIn) return;
     const controller = new AbortController();
     fetchHubEvents(controller.signal).then(list => {
       if (!controller.signal.aborted) setEvents(list);
     }).catch(() => {});
     return () => controller.abort();
-  }, [rehearsalAppSignIn]);
+  }, [code, rehearsalAppSignIn]);
 
   useEffect(() => {
     const remembered = readMemberSession();
@@ -594,53 +608,67 @@ export function MemberHub() {
     return () => { cancelled = true; };
   }, [handleError]);
 
-  const syncCompanionData = useCallback(async (token: string, signal?: AbortSignal) => {
-    const [hubRes, songsRes, rehearsalsRes, practiceRes, eventsRes, mdRes] = await Promise.allSettled([
-      readHub(token),
-      fetchSongs(signal),
-      readRehearsals(token),
-      readPracticeData(token),
-      fetchHubEvents(signal),
-      readHubMdSong(token, 'get'),
+  const syncCompanionData = useCallback(async (token: string, includeHub = true) => {
+    if (refreshing.current) return;
+    const controller = new AbortController();
+    refreshing.current = controller;
+    const { signal } = controller;
+    const apply = <T,>(update: (value: T) => void) => (value: T) => { if (!signal.aborted) update(value); };
+    await Promise.allSettled([
+      includeHub && readHub(token).then(apply(next => {
+        setHub(next);
+        saveMemberSession(token, next.member.id);
+      }), apply(problem => {
+        if (problem instanceof HubError && problem.code === 'PT401') handleError(problem);
+      })),
+      fetchSongs(signal).then(apply(setSongs)),
+      readRehearsals(token).then(apply(items => {
+        setRehearsals(items);
+        setScheduleError('');
+      }), apply(() => setScheduleError('Couldn’t load the rehearsal schedule.'))),
+      readPracticeData(token).then(apply(setPractice)),
+      fetchHubEvents(signal).then(apply(setEvents)),
+      readHubMdSong(token, 'get').then(apply(value => setMdRecommended(value.recommendedSong ?? null))),
     ]);
-    if (signal?.aborted) return;
-    if (hubRes.status === 'fulfilled') {
-      setHub(hubRes.value);
-      saveMemberSession(token, hubRes.value.member.id);
-    } else if (hubRes.reason instanceof HubError && hubRes.reason.code === 'PT401') {
-      handleError(hubRes.reason);
-      return;
-    }
-    if (songsRes.status === 'fulfilled') setSongs(songsRes.value);
-    if (rehearsalsRes.status === 'fulfilled') setRehearsals(rehearsalsRes.value);
-    if (practiceRes.status === 'fulfilled') setPractice(practiceRes.value);
-    if (eventsRes.status === 'fulfilled') setEvents(eventsRes.value);
-    if (mdRes.status === 'fulfilled') setMdRecommended(mdRes.value.recommendedSong ?? null);
+    if (refreshing.current === controller) refreshing.current = null;
   }, [handleError]);
+
+  const retrySchedule = useCallback(() => {
+    if (working.current) return;
+    stopRefresh();
+    setScheduleError('');
+    void syncCompanionData(code);
+  }, [code, stopRefresh, syncCompanionData]);
+
+  const updateRehearsals = useCallback((items: Rehearsal[]) => {
+    stopRefresh();
+    setRehearsals(items);
+    setScheduleError('');
+  }, [stopRefresh]);
 
   // Initial load + automatic background sync on focus, visibility change, and interval
   useEffect(() => {
-    if (!hub || !code) return;
-    const controller = new AbortController();
-    void syncCompanionData(code, controller.signal);
+    if (!hub || !code || forRehearsal) return;
+    void syncCompanionData(code, false);
 
     const onRefresh = () => {
       if (document.visibilityState === 'hidden' || working.current) return;
-      void syncCompanionData(code, controller.signal);
+      void syncCompanionData(code);
     };
     const timer = window.setInterval(onRefresh, 20000);
     window.addEventListener('focus', onRefresh);
     document.addEventListener('visibilitychange', onRefresh);
     return () => {
-      controller.abort();
+      stopRefresh();
       window.clearInterval(timer);
       window.removeEventListener('focus', onRefresh);
       document.removeEventListener('visibilitychange', onRefresh);
     };
-  }, [hub?.member.id, code, syncCompanionData]);
+  }, [hub?.member.id, code, forRehearsal, stopRefresh, syncCompanionData]);
 
   function begin() {
     if (working.current) return false;
+    stopRefresh();
     working.current = true;
     setBusy(true);
     setError('');
@@ -668,11 +696,13 @@ export function MemberHub() {
   }
 
   function signOut() {
+    stopRefresh();
     void endSession(code).catch(() => {});
     saveMemberSession('');
     setCode('');
     setHub(null);
     setRehearsals(null);
+    setScheduleError('');
     setPractice(null);
     setError('');
   }
@@ -690,7 +720,6 @@ export function MemberHub() {
       const next = await readHub(code);
       setHub(next);
       saveMemberSession(code, next.member.id);
-      await syncCompanionData(code);
     } catch (problem) { handleError(problem); }
     finally { finish(); }
   }
@@ -708,12 +737,13 @@ export function MemberHub() {
   async function handleSetMdRecommended(songId: string) {
     if (!code || !officer) return;
     const picked = songs.find(s => s.id === songId);
-    if (!picked) return;
+    if (!picked || !begin()) return;
     setMdRecommended({ songId: picked.id, songTitle: picked.title, updatedBy: hub?.member.name });
     try {
       const result = await readHubMdSong(code, 'recommend', picked.id, { songTitle: picked.title });
       setMdRecommended(result.recommendedSong);
     } catch { /* Keep local selection if migration hasn't been applied yet. */ }
+    finally { finish(); }
   }
 
   const run: RunAction = async (...action) => {
@@ -826,7 +856,9 @@ export function MemberHub() {
             hub={hub}
             signIn={signInPanel}
             songs={songs}
-            rehearsals={rehearsals ?? []}
+            rehearsals={rehearsals}
+            scheduleError={scheduleError}
+            retrySchedule={retrySchedule}
             practice={practice}
             events={events}
             mdRecommended={mdRecommended}
@@ -841,7 +873,8 @@ export function MemberHub() {
         )}
         {view === 'forms' && (hub ? <FormsView token={code} officer={officer} /> : signInPanel)}
         {view === 'rehearsals' && (
-          hub ? <Rehearsals token={code} songs={songs} items={rehearsals} onItemsChange={setRehearsals} events={events} /> : signInPanel
+          hub ? <Rehearsals token={code} songs={songs} items={rehearsals} onItemsChange={updateRehearsals}
+            loadError={scheduleError} onRetry={retrySchedule} events={events} /> : signInPanel
         )}
         {hub && view === 'demos' && <HubDemos />}
         {hub && view === 'officers' && (
@@ -856,7 +889,8 @@ export function MemberHub() {
                 </div>
               </div>
             </section>
-            <Rehearsals token={code} edit songs={songs} items={rehearsals} onItemsChange={setRehearsals} />
+            <Rehearsals token={code} edit songs={songs} items={rehearsals} onItemsChange={updateRehearsals}
+              loadError={scheduleError} onRetry={retrySchedule} />
             <Officers hub={hub} run={run} busy={busy} resetMember={resetMember} />
           </div>
         )}

@@ -33,7 +33,7 @@ function todayCentral() {
 }
 
 function SongList({
-  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming,
+  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming, modal,
 }: {
   songs: Song[];
   selected?: string;
@@ -47,6 +47,7 @@ function SongList({
   error: string;
   reload: () => void;
   upcoming?: RehearsalEvent;
+  modal: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [onlyStarred, setOnlyStarred] = useState(false);
@@ -68,7 +69,36 @@ function SongList({
     (song.collection !== 'Fall 2026' && song.collection.toLocaleLowerCase().includes(normalized))
   ));
 
-  return <aside className="vu-song-list" aria-label="Song library">
+  const listRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!modal || !list) return;
+    const background = Array.from(list.parentElement?.children ?? []).filter(
+      (item): item is HTMLElement => item instanceof HTMLElement && item !== list && !item.classList.contains('vu-list-backdrop'),
+    );
+    const header = list.parentElement?.previousElementSibling;
+    if (header instanceof HTMLElement && header.matches('.vu-rehearsal-bar')) background.push(header);
+    const madeInert = background.filter(item => !item.inert);
+    for (const item of madeInert) item.inert = true;
+    list.querySelector<HTMLButtonElement>('.vu-close-list')?.focus();
+    return () => { for (const item of madeInert) item.inert = false; };
+  }, [modal]);
+
+  return <aside id="vu-song-library" ref={listRef} className="vu-song-list" aria-label="Song library"
+    role={modal ? 'dialog' : undefined} aria-modal={modal || undefined}
+    onKeyDown={event => {
+      if (!modal) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      } else if (event.key === 'Tab') {
+        const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), a[href]'));
+        const first = controls[0], last = controls.at(-1);
+        if (event.shiftKey && event.target === first) { event.preventDefault(); last?.focus(); }
+        else if (!event.shiftKey && event.target === last) { event.preventDefault(); first?.focus(); }
+      }
+    }}>
     <div className="vu-list-heading">
       <h2>Songs</h2>
       <button type="button" className="vu-icon vu-close-list" aria-label="Hide songs" title="Hide songs" onClick={close}>
@@ -175,6 +205,8 @@ function Workspace({
     autoLoop?: boolean;
   }>();
   const listButton = useRef<HTMLButtonElement>(null);
+  const restoreListFocus = useRef(false);
+  const [compactLibrary, setCompactLibrary] = useState(() => window.matchMedia('(max-width: 900px)').matches);
 
   const effectiveMemberInfo = useMemo(() => memberInfo && (memberView ? {
     ...memberInfo,
@@ -227,13 +259,21 @@ function Workspace({
   }, [alumni, token]);
 
   useEffect(() => {
-    if (!mobileList) return;
-    function exit(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      setMobileList(false);
+    const query = window.matchMedia('(max-width: 900px)');
+    function update() {
+      setCompactLibrary(query.matches);
+      if (!query.matches) setMobileList(false);
     }
-    window.addEventListener('keydown', exit);
-    return () => window.removeEventListener('keydown', exit);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (mobileList) restoreListFocus.current = true;
+    else if (restoreListFocus.current) {
+      restoreListFocus.current = false;
+      listButton.current?.focus();
+    }
   }, [mobileList]);
 
   const requested = params.get('song') ?? readSetting('last-song', '');
@@ -268,7 +308,6 @@ function Workspace({
     const paramValue = target ? (songSlug(target.title) || target.id) : id;
     saveSetting('last-song', target?.id ?? id);
     setParams({ song: paramValue }, { replace: false });
-    if (mobileList) listButton.current?.focus();
     setMobileList(false);
   }
 
@@ -320,7 +359,7 @@ function Workspace({
   }, [token, alumni, canManageSongs, upcoming, rehearsals]);
 
   function toggleLibrary() {
-    if (window.innerWidth <= 900) {
+    if (compactLibrary) {
       setMobileList(open => !open);
     } else {
       const next = !desktopSidebarOpen;
@@ -330,16 +369,16 @@ function Workspace({
   }
 
   function closeLibrary() {
-    if (window.innerWidth <= 900) {
+    if (compactLibrary) {
       setMobileList(false);
     } else {
       setDesktopSidebarOpen(false);
       saveSetting('sidebar-open', false);
+      listButton.current?.focus();
     }
-    listButton.current?.focus();
   }
 
-  const sidebarExpanded = typeof window !== 'undefined' && window.innerWidth <= 900 ? mobileList : desktopSidebarOpen;
+  const sidebarExpanded = compactLibrary ? mobileList : desktopSidebarOpen;
 
   return <>
     {!fullscreen && (
@@ -350,6 +389,7 @@ function Workspace({
               ref={listButton}
               type="button"
               className="vu-outline vu-show-list"
+              aria-controls="vu-song-library"
               aria-expanded={sidebarExpanded}
               aria-label={sidebarExpanded ? 'Hide songs' : 'Show songs'}
               onClick={toggleLibrary}
@@ -396,7 +436,7 @@ function Workspace({
       data-sidebar={desktopSidebarOpen ? 'open' : 'closed'}
     >
       {!alumni && <>
-        {mobileList && <button type="button" className="vu-list-backdrop" onClick={closeLibrary} aria-label="Close songs" />}
+        {mobileList && <button type="button" tabIndex={-1} className="vu-list-backdrop" onClick={closeLibrary} aria-label="Close songs" />}
         <SongList
           songs={songs}
           selected={song?.id}
@@ -410,6 +450,7 @@ function Workspace({
           error={error}
           reload={() => setReload(value => value + 1)}
           upcoming={upcoming}
+          modal={mobileList}
         />
       </>}
       {song ? (
@@ -488,6 +529,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     const host = rootRef.current;
     if (!host) return;
     const stopPageZoom = (event: Event) => {
+      if (!isScoreTarget(event.target)) return;
       if (event.type.startsWith('touch') && (event as TouchEvent).touches.length < 2) return;
       if (event.cancelable) event.preventDefault();
     };

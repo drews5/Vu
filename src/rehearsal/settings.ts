@@ -11,10 +11,21 @@ export const usePracticeSettings = () => useContext(PracticeSettings);
 
 const shared = /^(?:part|speed|last-song|recent-songs|music-on|follow-score|highlight-part|count-in|volume-boost|measure-slider|(?:bookmarks|score-part|sync|cues|offset|star|loop|drawings|note-spots):.+)$/;
 
+function sameSetting(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object' ||
+      Array.isArray(left) !== Array.isArray(right)) return false;
+  const entries = Object.entries(left);
+  const other = right as Values;
+  return entries.length === Object.keys(other).length &&
+    entries.every(([key, value]) => Object.hasOwn(other, key) && sameSetting(value, other[key]));
+}
+
 export function createPracticeSettings(token: string, profile: PracticeData) {
   const scope = 'account:' + profile.memberId;
   const cache = readSetting<Cached>(scope, { values: {}, pending: {} });
   const pending = cache.pending;
+  const skipped = new Map<string, unknown>();
   const values = { ...cache.values, ...profile.settings, ...pending };
   let sending = false;
 
@@ -38,14 +49,19 @@ export function createPracticeSettings(token: string, profile: PracticeData) {
   persist();
 
   async function flush() {
-    if (sending || !Object.keys(pending).length || !navigator.onLine) return;
-    const changes = Object.fromEntries(Object.entries(pending).slice(0, 5));
+    if (sending || !navigator.onLine) return;
+    const batch = Object.entries(pending)
+      .filter(([key, value]) => !skipped.has(key) || !Object.is(skipped.get(key), value)).slice(0, 5);
+    if (!batch.length) return;
     sending = true;
     let accepted = false;
     try {
-      await readPracticeData(token, changes);
-      for (const [key, value] of Object.entries(changes)) {
-        if (Object.is(pending[key], value)) delete pending[key];
+      const changes: Values = JSON.parse(JSON.stringify(Object.fromEntries(batch)));
+      const { settings } = await readPracticeData(token, changes);
+      for (const [key, value] of batch) {
+        if (!Object.is(pending[key], value)) continue;
+        if (Object.hasOwn(changes, key) && Object.hasOwn(settings, key) && sameSetting(settings[key], changes[key])) delete pending[key];
+        else skipped.set(key, value);
       }
       persist();
       accepted = true;
@@ -61,7 +77,10 @@ export function createPracticeSettings(token: string, profile: PracticeData) {
     save<T>(key: string, value: T) {
       if (Object.is(values[key], value)) return;
       values[key] = value;
-      if (shared.test(key)) pending[key] = value;
+      if (shared.test(key)) {
+        pending[key] = value;
+        skipped.delete(key);
+      }
       persist();
       void flush();
     },

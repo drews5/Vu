@@ -119,6 +119,13 @@ export function createAudioBoostPipeline(): AudioBoostPipeline {
     mixBlendLevel: number,
     isBlend: boolean,
   ) {
+    if (!mix && mixEl) {
+      mixSrc?.disconnect();
+      mixGain?.disconnect();
+      mixEl = null;
+      mixSrc = null;
+      mixGain = null;
+    }
     const cleanPct = Math.max(0, Number.isFinite(volumePercent) ? volumePercent : 100);
     if (primarySrc && boostGain && ctx) {
       const now = ctx.currentTime;

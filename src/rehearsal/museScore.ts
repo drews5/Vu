@@ -267,11 +267,11 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
   };
 }
 
-async function measureAudioOffset(url?: string) {
-  if (!url || !window.AudioContext) return 0;
+async function measureAudioOffset(url: string | undefined, signal: AbortSignal) {
+  if (!url || !window.AudioContext || signal.aborted) return 0;
   const context = new AudioContext();
   try {
-    const response = await fetch(url, { headers: { Range: 'bytes=0-524287' } });
+    const response = await fetch(url, { signal, headers: { Range: 'bytes=0-524287' } });
     if (!response.ok) return 0;
     const buffer = await context.decodeAudioData(await response.arrayBuffer());
     const channel = buffer.getChannelData(0);
@@ -293,14 +293,14 @@ async function measureAudioOffset(url?: string) {
 }
 
 
-export async function analyzeMuseScore(name: string, bytes: Promise<ArrayBuffer>, audioUrl: string | undefined, filename: string): Promise<Chart | undefined> {
+export async function analyzeMuseScore(name: string, bytes: Promise<ArrayBuffer>, audioUrl: string | undefined, filename: string, signal: AbortSignal): Promise<Chart | undefined> {
   const { chart, playback, repeatEnds, hasJumps } = await readMuseScore(name, await bytes);
   if (audioUrl && (repeatEnds.size || hasJumps)) return;
   let firstNote = Infinity;
   for (const track of Object.values(playback)) {
     for (const note of track) firstNote = Math.min(firstNote, note.start);
   }
-  const firstSound = await measureAudioOffset(audioUrl);
+  const firstSound = await measureAudioOffset(audioUrl, signal);
   const offset = firstSound > 0 && Number.isFinite(firstNote) ? Math.max(0, firstSound - firstNote) : 0;
   return { ...chart, file: filename, times: chart.times.map(value => value + offset) };
 }

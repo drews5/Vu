@@ -16,7 +16,7 @@
   min-height: 0;
   margin-inline: -12px;
   isolation: isolate;
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
   font-family: var(--font-body);
 }
 .vu-rehearsal:is([data-fullscreen=true], [data-standalone=true]) {
