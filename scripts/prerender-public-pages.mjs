@@ -64,10 +64,10 @@ const pages = [
   {
     path: '/sing',
     noindex: true,
-    title: 'Birthday songs & singing telegrams | Vocal U',
+    title: 'Send a singing telegram | Vocal U',
     description: sing.description,
     heading: sing.headline,
-    content: `<p>${escapeHtml(sing.intro)}</p><p>${escapeHtml(sing.support)}</p><h2>Request a song</h2><p>Happy Birthday is $5 by video or $50 in person. We’ll confirm availability and pricing by email.</p><p>Happy Birthday, Birthday Sex (in person), ${repertoire.map(song => escapeHtml(song.title)).join(", ")}</p>`,
+    content: `<p>${escapeHtml(sing.intro)}</p><p>${escapeHtml(sing.support)}</p><h2>Request a song</h2><p>Happy Birthday is $5 by video or $50 in person. We’ll confirm availability and pricing by email.</p><p>Happy Birthday, Birthday Sex, ${repertoire.map(song => escapeHtml(song.title + " · " + song.solo)).join(", ")}</p>`,
   },
   {
     path: '/',

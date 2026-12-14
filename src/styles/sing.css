@@ -15,27 +15,24 @@
 .sing-hero img { width:100%; height:auto; display:block }
 .sing-hero figcaption { justify-content:center; font:italic 21px Georgia,serif; padding:13px 0 3px }
 .vu-sing #request { scroll-margin-top:125px }
-.vu-sing h2,.sing-list legend { font:400 clamp(24px,2.3vw,32px)/1.18 var(--font-yearbook-stack); margin-bottom:18px }
+.vu-sing h2 { font:400 clamp(24px,2.3vw,32px)/1.18 var(--font-yearbook-stack); margin-bottom:18px }
 .sing-delivery,.sing-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
 .sing-choice { position:relative; padding:12px 14px; border:1px solid transparent; border-radius:12px; font-weight:700; cursor:pointer; line-height:1.25 }
 .sing-choice input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
 .sing-choice:hover { background:#f2f7fb }
 .sing-choice:has(:checked) { background:#e3effa; border-color:#789bbc }
-.sing-choice:has(:focus-visible),.vu-sing :is(a,button,input,textarea):focus-visible { outline:3px solid #4977a1; outline-offset:3px }
+.sing-choice:has(:focus-visible),.vu-sing :is(a,button,input,textarea,select):focus-visible { outline:3px solid #4977a1; outline-offset:3px }
 .sing-choice svg { flex:none }
-.sing-choice span { flex:1 }
-.sing-choice small { display:block; font-size:14px; font-weight:450; color:#52697e; margin-top:3px }
 .sing-delivery label { justify-content:center; border-color:#b9cddd; padding:15px 4px }
 .sing-delivery label:has(:checked) { background:var(--vu-navy); color:white }
 .sing-delivery + p { margin:12px 0 32px; font-size:15px }
-.sing-list .sing-choice:not(:has(:checked)) { border-bottom-color:#dbe5ee; border-radius:0 }
 .sing-sheet { background:#edf4fb; border-radius:24px; padding:clamp(20px,3vw,40px) }
 .sing-summary { display:grid; padding-bottom:20px; margin-bottom:22px; border-bottom:1px dashed #92aac0 }
 .sing-summary strong { font-size:20px }
 .sing-fields { gap:18px 14px }
 .sing-fields label { display:block; font-weight:650; margin-bottom:6px; font-size:15px }
 .sing-fields label span { font-weight:400 }
-.sing-fields :is(input,textarea) { display:block; background:white; border:1px solid #bccfdf; border-radius:9px; padding:11px; width:100%; min-width:0; min-height:48px; font:16px/1.45 var(--font-body); resize:vertical; appearance:none }
+.sing-fields :is(input,textarea,select) { display:block; background:white; border:1px solid #bccfdf; border-radius:9px; padding:11px; width:100%; min-width:0; min-height:48px; font:16px/1.45 var(--font-body); resize:vertical; appearance:none }
 .sing-field-full { grid-column:1/-1 }
 .sing-form-footer,.sing-support { margin-top:18px; font-size:15px }
 .sing-form-footer button { width:100%; margin:18px 0 }
@@ -53,8 +50,9 @@
  .sing-hero figcaption { font-size:18px; padding-top:9px }
  .sing-hero h1 { font-size:clamp(36px,10vw,52px) }
  .vu-sing .sing-button { padding:13px 18px }
- .sing-list .sing-choice { padding:10px }
- .sing-list .sing-choice small { font-size:13px }
  .sing-sheet { padding:20px 16px }
  .vu-sing #request { scroll-margin-top:78px }
 }
+
+.sing-fields select { appearance:auto; color:var(--vu-navy); cursor:pointer; text-overflow:ellipsis }
+#song-credit { margin-top:8px; font-size:14px; color:#52697e; overflow-wrap:anywhere }

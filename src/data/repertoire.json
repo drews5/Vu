@@ -1,48 +1,59 @@
 [
   {
     "title": "Back to Black",
-    "artist": "Amy Winehouse"
+    "artist": "Amy Winehouse",
+    "solo": "Elise"
   },
   {
     "title": "Body",
-    "artist": "SYML"
+    "artist": "SYML",
+    "solo": "Gabriel"
   },
   {
     "title": "Crazy",
-    "artist": "Gnarls Barkley"
+    "artist": "Gnarls Barkley",
+    "solo": "Drew"
   },
   {
     "title": "Disease",
-    "artist": "Lady Gaga"
+    "artist": "Lady Gaga",
+    "solo": "Elise"
   },
   {
     "title": "Dive",
-    "artist": "Olivia Dean"
+    "artist": "Olivia Dean",
+    "solo": "Maddie"
   },
   {
     "title": "Ego Death",
-    "artist": "John K"
+    "artist": "John K",
+    "solo": "Alex"
   },
   {
     "title": "Hypotheticals",
-    "artist": "Lake Street Dive"
+    "artist": "Lake Street Dive",
+    "solo": "Audrey"
   },
   {
     "title": "Shut Up and Teeth",
     "artist": "Rihanna & 5 Seconds of Summer",
-    "note": "Medley"
+    "note": "Medley",
+    "solo": "Sophia & Gabriel"
   },
   {
     "title": "Situations",
-    "artist": "Nicolina"
+    "artist": "Nicolina",
+    "solo": "Fiona"
   },
   {
     "title": "Underneath the Tree",
-    "artist": "Kelly Clarkson"
+    "artist": "Kelly Clarkson",
+    "solo": "Dom D."
   },
   {
     "title": "All For Us",
     "artist": "Labrinth & Zendaya",
-    "note": "Alumni Song"
+    "note": "Alumni Song",
+    "solo": "Vivian & Erin"
   }
 ]

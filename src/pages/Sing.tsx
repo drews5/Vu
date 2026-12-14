@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { Mail, Video, MapPin, Music2, ArrowDown, Cake, Check } from 'lucide-react';
+import { Mail, Video, MapPin, Music2, ArrowDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { Seo } from '../components/Seo';
@@ -31,14 +31,7 @@ export function Sing() {
     setStatus('idle');
   }
 
-  function selectPackage(value: SongRequest['package']) {
-    setRequest(previous => ({
-      ...previous, package: value,
-      song: value === 'video' && previous.song === 'Birthday Sex' ? 'Happy Birthday' : previous.song,
-    }));
-    setStatus('idle');
-  }
-
+  const selected = songs.find(song => song.title === request.song);
   const price = songPrice(request);
   async function sendRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -60,7 +53,7 @@ export function Sing() {
 
   return (
     <PageTransition className="vu-sing">
-      <Seo title="Birthday songs & singing telegrams | Vocal U" description={sing.description} path="/sing" noindex
+      <Seo title="Send a singing telegram | Vocal U" description={sing.description} path="/sing" noindex
         keywords={['Vocal U birthday songs', 'singing telegrams', 'Minneapolis a cappella']}
         breadcrumbs={[{ name: 'Home', path: '/' }, { name: sing.headline, path: '/sing' }]} />
       <motion.section variants={childVariants} className="sing-hero">
@@ -68,7 +61,6 @@ export function Sing() {
           <p className="sing-kicker">Vocal U singing telegrams</p>
           <h1>{sing.headline}</h1>
           <p className="sing-intro">{sing.intro}</p>
-          <p style={{marginTop: 14, fontWeight: 650, fontSize: 15, textWrap: "balance"}}>Happy Birthday · $5 video · $50 in person</p>
           <div className="sing-actions">
             <a className="sing-button" href="#request">Pick a song <ArrowDown size={17} /></a>
             <Link to="/media">Hear us sing</Link>
@@ -83,31 +75,41 @@ export function Sing() {
         <form onSubmit={sendRequest} aria-label="Song request" aria-busy={status === 'sending'}>
           <fieldset disabled={status === 'sending'} className="sing-columns">
             <div>
-              <h2>How should we sing it?</h2>
+              <h2>Video or in person?</h2>
               <div className="sing-delivery">
                 {(['video','live'] as const).map(mode => (
                   <label key={mode} className="sing-choice">
-                    <input type="radio" name="delivery" checked={request.package === mode} onChange={() => selectPackage(mode)} />
+                    <input type="radio" name="delivery" checked={request.package === mode} onChange={() => update('package', mode)} />
                     {mode === 'video' ? <Video size={20} /> : <MapPin size={20} />}
                     {mode === 'video' ? 'Video' : 'In person'}
                   </label>
                 ))}
               </div>
-              <p>{live ? "We’ll come sing at their dorm, apartment, or party." : "We’ll send you a personalized video to share with them."}</p>
-              <fieldset className="sing-list">
-                <legend>Choose a song</legend>
-                {[{title:'Happy Birthday',artist:'Personalized with their name'}, ...(live ? [{title:'Birthday Sex',artist:'Jeremih'}] : []), ...songs].map(({ title, artist }, i) => (
-                  <label key={title} className="sing-choice">
-                    <input type="radio" name="song" value={title} checked={request.song === title} onChange={() => update('song', title)} />
-                    {i === 0 ? <Cake size={20} /> : <Music2 size={17} />}
-                    <span>{title}<small>{artist}</small></span>
-                    {request.song === title && <Check size={19} />}
-                  </label>
-                ))}
-              </fieldset>
+              <p>{live ? "Tell us where and when you’d like us to sing." : "We’ll send the video to your email."}</p>
+              <div className="sing-fields">
+                <div className="sing-field-full">
+                  <label htmlFor="sing-song">Song</label>
+                  <select id="sing-song" name="song" value={request.song} onChange={event => update('song', event.target.value)} aria-describedby="song-credit">
+                    <option value="Happy Birthday">Happy Birthday</option>
+                    <option value="Birthday Sex">Birthday Sex</option>
+                    {songs.map(song => <option key={song.title} value={song.title}>{song.title} · {song.solo}</option>)}
+                  </select>
+                  <p id="song-credit" aria-live="polite">{selected
+                    ? `${selected.artist} · ${selected.solo.includes('&') ? 'Soloists' : 'Soloist'}: ${selected.solo}`
+                    : request.song === 'Happy Birthday' ? 'We’ll sing it with their name.' : 'Jeremih'}</p>
+                </div>
+                  <div className="sing-field-full">
+                    <label htmlFor="sing-occasion">Occasion</label>
+                    <input id="sing-occasion" value={request.occasion} onChange={event => update('occasion', event.target.value)} maxLength={100} required pattern=".*\S.*" placeholder="Birthday, anniversary, just because…" />
+                  </div>
+                  <div className="sing-field-full">
+                    <label htmlFor="sing-notes">Personal message <span>(optional)</span></label>
+                    <textarea id="sing-notes" value={request.notes} onChange={(event) => update('notes', event.target.value)} maxLength={1200} rows={3} placeholder="How to say their name or a message you'd like us to include" />
+                  </div>
+              </div>
             </div>
             <div className="sing-sheet">
-              <h2>Who’s it for?</h2>
+              <h2>Request details</h2>
               <div className="sing-summary" aria-live="polite">
                 <strong>{request.song}</strong>
                 <span>{live ? 'In person' : 'Video'} · {price || 'Price confirmed by email'}</span>
@@ -122,16 +124,12 @@ export function Sing() {
                     <input id="sing-email" name="email" type="email" value={requester.email} onChange={(event) => { setRequester((previous) => ({ ...previous, email: event.target.value })); setStatus('idle'); }} required maxLength={254} autoComplete="email" />
                   </div>
                   <div>
-                    <label htmlFor="sing-recipient">Their name</label>
+                    <label htmlFor="sing-recipient">Recipient’s name</label>
                     <input id="sing-recipient" value={request.recipient} onChange={(event) => update('recipient', event.target.value)} required pattern=".*\S.*" maxLength={100} autoComplete="off" />
                   </div>
                   <div>
                     <label htmlFor="sing-date">{live ? 'What day?' : 'Video needed by'}</label>
                     <input id="sing-date" type="date" value={request.date} min={localToday()} onChange={(event) => update('date', event.target.value)} required />
-                  </div>
-                  <div className="sing-field-full">
-                    <label htmlFor="sing-occasion">Occasion</label>
-                    <input id="sing-occasion" value={request.occasion} onChange={event => update('occasion', event.target.value)} maxLength={100} required pattern=".*\S.*" placeholder="Birthday, anniversary, just because…" />
                   </div>
                   {live && <>
                     <div className="sing-field-full">
@@ -139,10 +137,6 @@ export function Sing() {
                       <input id="sing-plans" value={request.plans} onChange={(event) => update('plans', event.target.value)} maxLength={500} placeholder="e.g. your dorm lounge, around 7 pm" />
                     </div>
                   </>}
-                  <div className="sing-field-full">
-                    <label htmlFor="sing-notes">Your dedication <span>(optional)</span></label>
-                    <textarea id="sing-notes" value={request.notes} onChange={(event) => update('notes', event.target.value)} maxLength={1200} rows={3} placeholder="How to say their name or a message you'd like us to include" />
-                  </div>
                 </div>
                 <div className="sing-form-footer">
                   <p id="sing-submit-help">We’ll email you to confirm availability and cost before you pay by Venmo.</p>
