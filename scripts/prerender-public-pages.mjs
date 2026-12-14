@@ -7,7 +7,8 @@ const baseHtml = await readFile(resolve(buildDir, 'index.html'), 'utf8');
 const memberGroups = JSON.parse(await readFile(resolve('src/data/memberGroups.json'), 'utf8'));
 const memberDetails = JSON.parse(await readFile(resolve('src/data/memberDetails.json'), 'utf8'));
 const siteContent = JSON.parse(await readFile(resolve('src/data/siteContent.json'), 'utf8'));
-const birthday = JSON.parse(await readFile(resolve('src/data/birthday.json'), 'utf8'));
+const sing = JSON.parse(await readFile(resolve('src/data/sing.json'), 'utf8'));
+const repertoire = JSON.parse(await readFile(resolve('src/data/repertoire.json'), 'utf8'));
 const showcase = JSON.parse(await readFile(resolve('src/data/currentShowcase.json'), 'utf8'));
 
 function escapeHtml(value) {
@@ -61,12 +62,12 @@ const pages = [
     content: '<p>Enable JavaScript to open the rehearsal room.</p>',
   },
   {
-    path: '/birthday',
+    path: '/sing',
     noindex: true,
-    title: 'Birthday songs | Vocal U',
-    description: birthday.description,
-    heading: birthday.headline,
-    content: `<p>${escapeHtml(birthday.intro)}</p><p>${escapeHtml(birthday.support)}</p>${birthday.packages.map((option) => `<section><h2>${escapeHtml(option.title)}: ${option.price}</h2><p>${escapeHtml(option.description)}</p><p>${escapeHtml(option.details)}</p></section>`).join('')}<h2>Request a birthday song</h2><p>Use the request form to send your name, email, their name, the date, and any other details. We'll reply by email to confirm the details and send our Venmo.</p>`,
+    title: 'Birthday songs & singing telegrams | Vocal U',
+    description: sing.description,
+    heading: sing.headline,
+    content: `<p>${escapeHtml(sing.intro)}</p><p>${escapeHtml(sing.support)}</p><h2>Request a song</h2><p>Happy Birthday is $5 by video or $50 in person. We’ll confirm availability and pricing by email.</p><p>Happy Birthday, Birthday Sex (in person), ${repertoire.map(song => escapeHtml(song.title)).join(", ")}</p>`,
   },
   {
     path: '/',
@@ -86,7 +87,7 @@ const pages = [
       <p>We embrace our diversity of voices and backgrounds to perform at charity events that resonate with our members, seek to build the University community at U of M events, and spread our harmonies in the surrounding communities, especially the University District and greater Twin Cities area. Our mission is to share the universal language of music through the unique form of a cappella, reaching as many people as we can.</p>
       <blockquote>A cappella is a way to unify a huge world of culture with the human voice. By arranging, practicing and performing, we are able to pay unique homage to some of today's greatest hits and yesterday's greatest memories.</blockquote>
       <p>Winner of the 2026 Tony Diggs Excellence Award for Event Planning.</p>
-      <h2>Our Repertoire</h2><p>All For Us, Back to Black, Body, Crazy, Dive, Ego Death, Hypotheticals, Shut Up and Teeth, Situations, and Underneath the Tree.</p>`,
+      <h2>Our Repertoire</h2><p>${repertoire.map(song => escapeHtml(song.title)).join(", ")}.</p>`,
   },
   {
     path: '/members',

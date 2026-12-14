@@ -20,7 +20,7 @@ const Rehearsal = lazy(() => import('./pages/Rehearsal').then(m => ({ default: m
 const Program = lazy(() => import('./pages/Program').then(m => ({ default: m.Program })));
 const Donate = lazy(() => import('./pages/Donate').then(m => ({ default: m.Donate })));
 const Merch = lazy(() => import('./pages/Merch').then(m => ({ default: m.Merch })));
-const Birthday = lazy(() => import('./pages/Birthday').then(m => ({ default: m.Birthday })));
+const Sing = lazy(() => import('./pages/Sing').then(m => ({ default: m.Sing })));
 const Events = lazy(() => import('./pages/Events').then(m => ({ default: m.Events })));
 const EventDetail = lazy(() => import('./pages/EventDetail').then(m => ({ default: m.EventDetail })));
 const SpringShowcase = lazy(() => import('./pages/SpringShowcase').then(m => ({ default: m.SpringShowcase })));
@@ -115,8 +115,10 @@ function AppContent() {
                 <Route path="/p" element={<Navigate to="/program" replace />} />
                 <Route path="/donate" element={<Donate />} />
                 <Route path="/merch" element={<Merch />} />
-                <Route path="/birthday" element={<Birthday />} />
-                <Route path="/birthdays" element={<Navigate to="/birthday" replace />} />
+                <Route path="/sing" element={<Sing />} />
+                <Route path="/birthday" element={<Navigate to="/sing" replace />} />
+                <Route path="/birthday.html" element={<Navigate to="/sing" replace />} />
+                <Route path="/birthdays" element={<Navigate to="/sing" replace />} />
                 <Route path={currentShowcase.path} element={<EventDetail showcase />} />
                 <Route path="/showcase" element={<Navigate to={currentShowcase.path} replace />} />
                 <Route path="/events" element={<Events />} />

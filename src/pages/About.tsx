@@ -7,18 +7,7 @@ import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontBody, fontYearbook } from '../styles/fonts';
 import aboutGroupPhoto from '../assets/about-group.webp';
 
-const repertoire = [
-    { title: 'Back to Black', artist: 'Amy Winehouse' },
-    { title: 'Body', artist: 'SYML' },
-    { title: 'Crazy', artist: 'Gnarls Barkley' },
-    { title: 'Dive', artist: 'Olivia Dean' },
-    { title: 'Ego Death', artist: 'John K' },
-    { title: 'Hypotheticals', artist: 'Lake Street Dive' },
-    { title: 'Shut Up and Teeth', artist: 'Rihanna & 5 Seconds of Summer', note: 'Medley' },
-    { title: 'Situations', artist: 'Nicolina' },
-    { title: 'Underneath the Tree', artist: 'Kelly Clarkson' },
-    { title: 'All For Us', artist: 'Labrinth & Zendaya', note: 'Alumni Song' },
-];
+import repertoire from '../data/repertoire.json';
 const SongRow = memo(function SongRow({
     song,
     index,

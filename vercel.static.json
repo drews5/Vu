@@ -87,17 +87,27 @@
     },
     {
       "source": "/birthdays",
-      "destination": "/birthday",
+      "destination": "/sing",
       "permanent": true
     },
     {
       "source": "/birthdays/",
-      "destination": "/birthday",
+      "destination": "/sing",
       "permanent": true
     },
     {
       "source": "/birthday.html",
-      "destination": "/birthday",
+      "destination": "/sing",
+      "permanent": true
+    },
+    {
+      "source": "/birthday",
+      "destination": "/sing",
+      "permanent": true
+    },
+    {
+      "source": "/birthday/",
+      "destination": "/sing",
       "permanent": true
     }
   ],
@@ -123,12 +133,12 @@
       "destination": "/merch/index.html"
     },
     {
-      "source": "/birthday",
-      "destination": "/birthday/index.html"
+      "source": "/sing",
+      "destination": "/sing/index.html"
     },
     {
-      "source": "/birthday/",
-      "destination": "/birthday/index.html"
+      "source": "/sing/",
+      "destination": "/sing/index.html"
     },
     {
       "source": "/about",

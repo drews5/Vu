@@ -18,8 +18,8 @@ export async function submitContactMessage(payload: {
     throw new Error('Please complete all required fields.');
   }
 
-  const form = window.location.pathname.replace(/\/+$/, '') === '/birthday'
-    ? 'Vocal U birthday request'
+  const form = window.location.pathname.replace(/\/+$/, '') === '/sing'
+    ? 'Vocal U song request'
     : 'Vocal U contact';
   // Reuse the existing Formspark endpoint already receiving Vocal U merch mail.
   // The form label keeps inquiries separate from merch in dashboard exports.
