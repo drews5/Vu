@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { choices, liveSource, pollVisible, clipLink, timeLabel, type LiveCommand, type LiveItem,
   type LiveSession, type LiveSong, type LiveSource, type LiveState, type Totals } from './liveApi';
 
-import { Check, Copy, Music2, Radio, Timer } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { copyText } from '../utils/clipboard';
 import { SongForm, hasNewDraft } from './SongForm';
 import './live-voting.css';
@@ -27,11 +27,10 @@ function Submissions({ state, host, run, busy, demo }: { state: LiveState; host:
   const [withdrawing, setWithdrawing] = useState('');
   const [hasDraft, setHasDraft] = useState(() => hasNewDraft(session.id, demo));
   const [feedback, setFeedback] = useState('');
-  return <div className="vu-hub-officers">
-    <section className="vu-hub-card">
-      <p className="vu-live-kicker"><Music2 size={16} aria-hidden="true" /> Song submissions</p>
+  return <div className="vu-live-submissions">
+    <section className="vu-live-section">
       <h2>{session.title}</h2>
-      <p className="vu-hub-note">{songs.length} of {session.limit} submissions used · Edit until voting starts</p>
+      <p className="vu-hub-note">{songs.length} of {session.limit} songs submitted</p>
       {!edit && feedback && <p role="status" className="vu-live-saved">{feedback}</p>}
       {songs.length > 0 && <ul className="vu-hub-list">
         {songs.map(song => <li key={song.id} className="vu-live-submission">
@@ -62,9 +61,8 @@ function Submissions({ state, host, run, busy, demo }: { state: LiveState; host:
           {hasDraft ? 'Resume song draft' : 'Submit a song'}
         </button>}
     </section>
-    {host && <section className="vu-hub-card">
-      <h2>Run the vote</h2>
-      <p>{session.submitted} songs from {session.submitters} {session.submitters === 1 ? 'member' : 'members'}</p>
+    {host && <section className="vu-live-section">
+      <p>{session.submitted} {session.submitted === 1 ? 'song' : 'songs'} from {session.submitters} {session.submitters === 1 ? 'member' : 'members'}</p>
       {state.songs?.length ? <details><summary>Review submissions</summary><ul className="vu-hub-list">
         {state.songs.map(song => <li key={song.id}>
           <div><strong>{song.title}</strong><ClipLinks song={song} />
@@ -111,11 +109,11 @@ function Results({ songs }: { songs: LiveSong[] }) {
     const ok = await copyText(message).catch(() => false);
     setFeedback(ok ? 'Results copied.' : 'Clipboard unavailable. Select the results to copy them.');
   }
-  return <section className="vu-hub-card">
+  return <section className="vu-live-section">
     <div className="vu-hub-section-heading">
       <h3>Results</h3>
       {!!count && <button className="vu-hub-secondary" type="button" onClick={() => void copy()}>
-        <Copy size={15} aria-hidden="true" /> Copy results
+        <Copy size={18} aria-hidden="true" /> Copy results
       </button>}
     </div>
     {feedback && <p role="status" className="vu-hub-note">{feedback}</p>}
@@ -137,7 +135,7 @@ function RoundSelection({ session, songs, run, busy, demo }: {
   const locked = busy || adding || confirmFinish;
   return <>
     <h2>Round {session.round} complete</h2>
-    <p className="vu-hub-note">Choose songs for another round. Maybe and new songs start checked.</p>
+    <p className="vu-hub-note">Select songs for the next round</p>
     <div className="vu-live-piles">
       {(['maybe', 'yes', 'no', null] as const).map(pile => {
         const entries = songs.filter(song => song.pile === pile);
@@ -188,9 +186,9 @@ function Ballot({ item, session, host, remaining, busy, run }: {
 
   return <div className="vu-ballot" ref={ballot}>
     <div className="vu-ballot-heading">
-      <h3>{open ? 'Vote for this song' : 'Voting closed'}</h3>
+      <h3>{open ? 'Your vote' : 'Voting closed'}</h3>
       {open && remaining !== null && <span role="timer" data-ending={remaining <= 5}>
-        <Timer size={19} aria-hidden="true" />{remaining}s left
+        {remaining}s left
       </span>}
     </div>
     {remaining !== null && <div className="vu-ballot-clock" aria-hidden="true">
@@ -203,12 +201,11 @@ function Ballot({ item, session, host, remaining, busy, run }: {
           setSending(label(choice));
           void run('vote', { ...context, choice }).finally(() => setSending(''));
         }}>
-        {item.choice === choice && <Check size={17} aria-hidden="true" />}{label(choice)}
+        {item.choice === choice && <Check size={18} aria-hidden="true" />}{label(choice)}
       </button>)}
     </div>
     <p className="vu-live-saved" role="status">
-      {sending ? 'Saving ' + sending + '…' : item.choice ? 'Saved · ' + label(item.choice) + '.' : open ? 'Tap a choice to vote.' : 'No vote recorded.'}
-      {open && item.choice && !sending && ' You can change your vote until time runs out.'}
+      {sending ? 'Saving ' + sending + '…' : item.choice ? 'Saved · ' + label(item.choice) : open ? '' : 'No vote recorded'}
     </p>
     {host && open && <div className="vu-hub-actions vu-live-top">
       {confirm ? <>
@@ -230,7 +227,7 @@ function Tally({ item, session, run, busy }: { item: LiveItem; session: LiveSess
     </details>}
     <h3>Sort this song</h3>
     {item.decision && <p role="status" className="vu-live-saved">Sorted into {label(item.decision)}</p>}
-    <div className="vu-live-choices">
+    <div className="vu-live-choices" role="group" aria-label="Sort this song">
       {choices.map(choice => <button className="vu-hub-secondary" data-choice={choice} key={choice} aria-pressed={item.decision === choice}
         disabled={busy} onClick={() => void run('assign', { ...context, choice })}>{label(choice)}</button>)}
     </div>
@@ -254,14 +251,14 @@ function RehearsalVote({ state, hostMode, run, busy, remaining, demo }: {
       <button className="vu-hub-secondary" onClick={() => setConfirmHost(false)}>Cancel</button>
     </> : <button className="vu-hub-secondary" onClick={() => setConfirmHost(true)}>Take over as host</button>}
   </div>;
-  if (!item) return <section className="vu-hub-card">
+  if (!item) return <section className="vu-live-section">
     {host ? <RoundSelection key={session.round} session={session} songs={state.songs ?? []} run={run} busy={busy} demo={demo} />
       : <><h2>Round {session.round} complete</h2><p>Waiting for the host to choose what’s next.</p>{takeover}</>}
   </section>;
 
   const context = { sessionId: session.id, itemId: item.id };
-  return <section className="vu-hub-card vu-live-stage">
-    <p className="vu-live-kicker"><Radio size={17} aria-hidden="true" /> Round {session.round} · Song {item.position} of {item.queueSize}</p>
+  return <section className="vu-live-section vu-live-stage">
+    <p className="vu-live-kicker">Round {session.round} · Song {item.position} of {item.queueSize}</p>
     <h2>{item.song.title}</h2>
     <p className="vu-live-artist">{item.song.artist}</p>
     {item.song.pitch && item.phase !== 'voting' && item.phase !== 'tallied' && <p className="vu-live-pitch">{item.song.pitch}</p>}
@@ -273,7 +270,7 @@ function RehearsalVote({ state, hostMode, run, busy, remaining, demo }: {
       <button className="vu-hub-button vu-live-top" disabled={busy} onClick={() => void run('open', context)}>Open voting</button>
     </>}
     {!host && (item.phase === 'queued' || item.phase === 'listening') && <div className="vu-live-top">
-      <p>{item.phase === 'listening' ? 'Listen on the host’s screen. Voting opens after both clips.' : 'Waiting for the host to play the clips.'}</p>
+      <p>{item.phase === 'listening' ? 'Voting opens after both clips' : 'Waiting for the host to play the clips'}</p>
       {item.phase === 'listening' && (item.song.lyricsOne || item.song.lyricsTwo) && <div className="vu-hub-fields">
         {[item.song.lyricsOne, item.song.lyricsTwo].map((line, index) => line && <div key={index}>
           <strong>Clip {index + 1}</strong><p className="vu-live-lyrics">{line}</p>
@@ -396,25 +393,27 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false, h
   const remaining = deadline ? Math.max(0, Math.ceil((deadline - clock) / 1000)) : null;
   const showEmpty = !session || session.phase === 'finished';
   if (hideEmptyForMember && !officer && state && showEmpty && !loadError && !error) return null;
-  return <div className="vu-hub-officers vu-live-panel" style={hideEmptyForMember && showEmpty ? { order: 1 } : undefined}>
+  return <div className="vu-live-panel" style={hideEmptyForMember && showEmpty ? { order: 1 } : undefined}>
     {error && <p className="vu-hub-banner" role="alert">{error}</p>}
     {loadError && <div className="vu-hub-actions">
       <p className="vu-hub-error" role="alert">{loadError}</p>
       <button type="button" className="vu-hub-secondary" disabled={busy}
         onClick={() => setRetry(value => value + 1)}>Retry</button>
     </div>}
-    {!state && !loadError && <p role="status">Checking song selection…</p>}
-    {state && showEmpty && <section className="vu-hub-card">
-      <h2>Song vote</h2>
-      <p>{session ? `${session.title} has ended.` : 'No song vote is active.'}</p>
-      {officer && <form className="vu-hub-form vu-live-top" onSubmit={create}>
+    {!state && !loadError && !hideEmptyForMember && <p role="status">Loading vote…</p>}
+    {state && showEmpty && <section className="vu-live-section">
+      {session ? <h2>{session.title} · Voting closed</h2> : !officer && <p>No active song vote</p>}
+      {officer && <details open={demo || undefined} className="vu-vote-setup">
+        <summary>New song vote</summary>
+        <form className="vu-hub-form vu-live-top" onSubmit={create}>
         <label>Session name<input required maxLength={100} name="title" placeholder="Spring song selection" /></label>
         <div className="vu-hub-fields">
           <label>Songs per member<input name="limit" type="number" min="1" max="20" required defaultValue="3" /></label>
-          <label>Seconds to vote per song<input name="seconds" type="number" min="5" max="90" required defaultValue="15" /></label>
+          <label>Seconds per vote<input name="seconds" type="number" min="5" max="90" required defaultValue="15" /></label>
         </div>
         <button className="vu-hub-button" disabled={busy}>Open song submissions</button>
-      </form>}
+        </form>
+      </details>}
     </section>}
     {state && session?.phase === 'submissions' && <Submissions key={session.id} state={state} host={officer} run={run} busy={busy} demo={demo} />}
     {state && session?.phase === 'live' && <RehearsalVote state={state} hostMode={officer}

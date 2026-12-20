@@ -7,7 +7,7 @@ module.exports = async function audioPractice({ page, button, visible, check, so
   const audio = page.getByRole('region', { name: 'Audio practice' });
   await visible(audio);
   await page.waitForFunction(() => Math.abs(document.querySelector('audio')?.currentTime - 10) < .05);
-  await audio.getByRole('button', { name: 'Flag here' }).click();
+  await audio.getByRole('button', { name: 'Bookmark', exact: true }).click();
   await button('Edit bookmark 0:10').click();
   await audio.getByLabel('Note for 0:10').fill('Come in softly');
   await button('Save note').click();

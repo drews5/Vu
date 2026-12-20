@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowUpRight, Plus } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Plus } from 'lucide-react';
 import { httpsLink, linkPreview, type HubState, type Person, type RunAction } from './api';
 import { mergeQuickLinks, type QuickLinkEntry } from './quickLinks';
 
@@ -100,6 +100,7 @@ function Roster({ hub, run, busy, resetMember }: Props) {
   const [editing, setEditing] = useState<Person | 'new' | null>(null);
   const [message, setMessage] = useState('');
   const [filter, setFilter] = useState('');
+  const [access, setAccess] = useState<string>();
   const [scope, setScope] = useState('all');
   const people = hub.people ?? [];
   const filtered = people.filter(person => person.name.toLowerCase().includes(filter.trim().toLowerCase())
@@ -139,15 +140,15 @@ function Roster({ hub, run, busy, resetMember }: Props) {
   return <section className="vu-hub-card">
     <div className="vu-hub-section-heading">
       <div><h2>Roster</h2><p className="vu-hub-note">{people.filter(p => p.active).length} active</p></div>
-      {!editing && <button className="vu-hub-button" disabled={busy} onClick={() => { setEditing('new'); setMessage(''); }}>
+      {!editing && <button className="vu-hub-button" disabled={busy} onClick={() => { setAccess(undefined); setEditing('new'); setMessage(''); }}>
         <Plus size={16} aria-hidden="true" /> Add member
       </button>}
     </div>
     {editing === 'new' && editor()}
     <div className="vu-hub-fields">
       <input disabled={!!editing} type="search" placeholder="Search members" aria-label="Search members"
-        value={filter} onChange={event => setFilter(event.target.value)} />
-      <select disabled={!!editing} aria-label="Filter roster" value={scope} onChange={event => setScope(event.target.value)}>
+        value={filter} onChange={event => { setAccess(undefined); setFilter(event.target.value); }} />
+      <select disabled={!!editing} aria-label="Filter roster" value={scope} onChange={event => { setAccess(undefined); setScope(event.target.value); }}>
         <option value="all">Full roster</option><option value="officers">Active officers</option><option value="off">Access off</option>
       </select>
     </div>
@@ -160,14 +161,23 @@ function Roster({ hub, run, busy, resetMember }: Props) {
             ? 'Roster admin · You' : person.role === 'officer' ? 'Officer' : 'Member'}{!person.active ? ' · Access off' : ''}</small></span>
           {person.id !== hub.member.id && <div className="vu-hub-actions">
             <button className="vu-hub-secondary" type="button" disabled={busy || !!editing}
-              onClick={() => { setEditing(person); setMessage(''); }} aria-label={'Edit ' + person.name}>Edit</button>
+              onClick={() => { setAccess(undefined); setEditing(person); setMessage(''); }} aria-label={'Edit ' + person.name}>Edit</button>
+            <button className="vu-hub-secondary" type="button" aria-expanded={access === person.id}
+              aria-label={'Manage access for ' + person.name} disabled={busy || !!editing}
+              onClick={() => { setAccess(access === person.id ? undefined : person.id); setMessage(''); }}>
+              Access <ChevronDown size={16} aria-hidden="true" />
+            </button>
+          </div>}
+          {access === person.id && person.id !== hub.member.id && (
+            <div className="vu-hub-actions vu-access-actions" role="group" aria-label={'Access for ' + person.name}>
             {person.active && <ConfirmAction label="Reset password" message={'Let ' + person.name + ' set a new password?'} busy={busy || !!editing}
               confirm={() => void resetMember(person.id).then(ok => { if (ok) setMessage(person.name + ' can set a new password.'); })} />}
             {!person.active && <ConfirmAction label="Restore access" message={'Restore access for ' + person.name + '?'} busy={busy || !!editing}
               confirm={() => void run('rotate', { id: person.id }).then(() => setMessage('Restored access for ' + person.name + '.')).catch(() => {})} />}
             {person.active && <ConfirmAction label="Turn off access" message={'Turn off access for ' + person.name + '?'} busy={busy || !!editing}
               confirm={() => void run('revoke', { id: person.id }).then(() => setMessage('Turned off access for ' + person.name + '.')).catch(() => {})} />}
-          </div>}
+            </div>
+          )}
         </>}
       </li>)}
     </ul>

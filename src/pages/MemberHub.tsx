@@ -1,8 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowUpRight, BarChart3, CalendarDays, FileText, Headphones, House, Link2, LibraryBig,
-  PlayCircle, Search, ShieldCheck, Upload, Users,
-} from 'lucide-react';
+import { Search } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { resetCatalog } from '../rehearsal/catalog';
@@ -18,6 +15,7 @@ import { FormsView, OpenForms } from '../memberHub/FormBanners';
 import { AccountMenu } from '../memberHub/AccountMenu';
 import { HubHome } from '../memberHub/HubHome';
 import '../styles/member-hub.css';
+import '../memberHub/hub-shell.css';
 
 const HubDemos = lazy(() => import('../memberHub/Demos').then(m => ({ default: m.HubDemos })));
 const Rehearsals = lazy(() => import('../memberHub/Rehearsals').then(m => ({ default: m.Rehearsals })));
@@ -32,29 +30,20 @@ const hubDescription = 'Practice tracks, rehearsal schedule, forms, and member l
 
 function HubNav({ view, officer }: { view: keyof typeof titles; officer: boolean }) {
   const links = [
-    { view: 'overview', label: 'Home', path: '/s', Icon: House },
-    { view: 'rehearsals', label: 'Schedule', path: '/s?view=rehearsals', Icon: CalendarDays },
-    { view: 'practice', label: 'Practice', path: '/rehearsal', Icon: Headphones },
-    { view: 'forms', label: 'Forms', path: formsPath, Icon: FileText },
-    ...(officer ? [{ view: 'officers', label: 'Officers', path: '/s?view=officers', Icon: ShieldCheck }] : []),
+    { view: 'overview', label: 'Home', path: '/s' },
+    { view: 'rehearsals', label: 'Schedule', path: '/s?view=rehearsals' },
+    { view: 'practice', label: 'Practice', path: '/rehearsal' },
+    { view: 'forms', label: 'Forms', path: formsPath },
+    ...(officer ? [{ view: 'officers', label: 'Officers', path: '/s?view=officers' }] : []),
   ];
-  return <nav className="vh-rail" aria-label="Member navigation">
-    <Link className="vh-brand" to="/s" aria-label="Vocal U Member Hub">
-      <img src="/app-icon-192.png" width={46} height={46} alt="" />
-      <span>Member Hub</span>
-    </Link>
-    <div className="vh-navigation">
-      {links.map(({ view: key, label, path, Icon }) => <Link key={key} to={path}
-        aria-current={(view === 'demos' ? 'officers' : view) === key ? 'page' : undefined}>
-        <Icon size={20} aria-hidden="true" />{label}
-      </Link>)}
-    </div>
-    <Link to="/" className="vh-rail-footer">Vocal U website <ArrowUpRight size={16} aria-hidden="true" /></Link>
+  return <nav className="vh-navigation" aria-label="Member navigation">
+    {links.map(({ view: key, label, path }) => <Link key={key} to={path}
+      aria-current={(view === 'demos' ? 'officers' : view) === key ? 'page' : undefined}>{label}</Link>)}
   </nav>;
 }
 
 function SectionLoading() {
-  return <div className="vh-wait" role="status" aria-label="Opening section"><i /><i /><i /></div>;
+  return <div className="vh-wait" role="status" aria-label="Opening section" />;
 }
 
 export function MemberHub() {
@@ -258,27 +247,22 @@ export function MemberHub() {
 
   const rawPart = typeof practice?.settings.part === 'string' ? practice.settings.part : '';
   const activePart = (rawPart === 'Full mix' ? 'Full' : rawPart) || defaultPartForMember(hub.member.name) || '';
-  const name = hub.member.name.trim().split(/\s+/)[0];
   const section = tool === 'roster' && hub.member.canManageRoster ? 'roster'
     : tool === 'usage' && canViewStats ? 'usage' : tool === 'links' ? 'links' : 'schedule';
   return (
     <div className="vu-hub vh-shell">
       <Seo title={titles[view] + ' | Vocal U'} description={hubDescription} path="/s" image={null} noindex />
       <a className="vh-skip" href="#vh-content">Skip to content</a>
-      <HubNav view={view} officer={officer} />
       <div className="vh-page">
         <header className="vh-bar">
-          <Link className="vh-mobile-brand" to="/s" aria-label="Vocal U Member Hub">
-            <img src="/app-icon-192.png" width={34} height={34} alt="" />
-          </Link>
-          <h1>
-            <span className="vh-desktop-title">{view === 'overview' ? 'Hi, ' + name :
-              view === 'forms' ? 'Forms & voting' : titles[view]}</span>
-            <span className="vh-mobile-title">{view === 'officers' ? titles[view] : titles.overview}</span>
-          </h1>
+          <div className="vh-identity">
+            <Link to="/" aria-label="Vocal U website">Vocal U</Link>
+            <h1>{titles[view]}</h1>
+          </div>
+          <HubNav view={view} officer={officer} />
           <button type="button" className="vh-find" onClick={() => setSearching(true)}
             aria-label="Search the hub" aria-keyshortcuts="Control+K Meta+K /" aria-haspopup="dialog">
-            <Search size={18} aria-hidden="true" /><span>Search the hub</span><kbd>/</kbd>
+            <Search size={18} strokeWidth={1.5} aria-hidden="true" /><span>Search</span><kbd>/</kbd>
           </button>
           <AccountMenu name={hub.member.name} staff={staff} detectedPart={activePart}
             memberView={memberView} busy={busy} onToggleMemberView={() => void toggleMemberView()} onSignOut={signOut} />
@@ -288,7 +272,7 @@ export function MemberHub() {
           {memberView && <div className="vh-preview"><span>Member preview on</span>
             <button type="button" disabled={busy} onClick={() => void toggleMemberView()}>Exit preview</button>
           </div>}
-          <OpenForms token={code} hidden={view === 'forms'} initialForms={forms} initialLiveNotice={liveNotice} />
+          {view === 'overview' && <OpenForms token={code} initialForms={forms} initialLiveNotice={liveNotice} />}
           {error && <div className="vu-hub-banner" role="alert">{error}</div>}
           {failed.length > 0 && (
             <div className="vu-hub-banner vu-hub-retry" role="alert">
@@ -313,22 +297,22 @@ export function MemberHub() {
                 <div className="vh-tools">
                   <nav aria-label="Manage member hub">
                     <Link to="/s?view=officers" aria-current={section === 'schedule' ? 'page' : undefined}>
-                      <CalendarDays size={17} aria-hidden="true" /> Rehearsals
+                      Rehearsals
                     </Link>
                     <Link to="/s?view=officers&tool=links" aria-current={section === 'links' ? 'page' : undefined}>
-                      <Link2 size={17} aria-hidden="true" /> Quick links
+                      Quick links
                     </Link>
                     {hub.member.canManageRoster && <Link to="/s?view=officers&tool=roster" aria-current={section === 'roster' ? 'page' : undefined}>
-                      <Users size={17} aria-hidden="true" /> Roster
+                      Roster
                     </Link>}
                     {canViewStats && <Link to="/s?view=officers&tool=usage" aria-current={section === 'usage' ? 'page' : undefined}>
-                      <BarChart3 size={17} aria-hidden="true" /> Usage
+                      Usage
                     </Link>}
                   </nav>
                   <div className="vh-officer-links">
-                    <Link to="/rehearsal?upload=1"><Upload size={16} aria-hidden="true" />Upload song</Link>
-                    <Link to={formsPath}><LibraryBig size={16} aria-hidden="true" />Manage forms</Link>
-                    <Link to="/s?view=demos"><PlayCircle size={16} aria-hidden="true" />Demos</Link>
+                    <Link to="/rehearsal?upload=1">Upload song</Link>
+                    <Link to={formsPath}>Manage forms</Link>
+                    <Link to="/s?view=demos">Demos</Link>
                   </div>
                 </div>
                 <Suspense fallback={<SectionLoading />}>

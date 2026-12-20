@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { ArrowUpRight, Check, ClipboardList, Music2, Radio } from 'lucide-react';
+import { ArrowUpRight, Check, Radio } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { merchIsOpen } from '../utils/merchSubmission';
 import { httpsLink, readFormBanners, type FormBanner } from './api';
@@ -73,27 +73,25 @@ function FormNotices({ token, initialForms, initialLiveNotice }: NoticeProps) {
 
   function doneButton(id: string) {
     return <button type="button" onClick={() => { setFormDoneState(id, true); setUndo(id); }}>
-      <Check size={16} aria-hidden="true" /> Done
+      <Check size={18} aria-hidden="true" /> Done
     </button>;
   }
 
   return <section className="vu-notices" aria-label="Open forms">
     {showSong && <div className="vu-notice" data-live={voting}>
       <Link to="/s?view=forms">
-        {voting ? <Radio size={19} aria-hidden="true" /> : <Music2 size={19} aria-hidden="true" />}
+        {voting && <Radio size={18} aria-hidden="true" />}
         <span>{voting ? 'Join live voting' : 'Submit a song'}</span>
-        <ArrowUpRight size={17} aria-hidden="true" />
       </Link>
       {!voting && doneButton(songKey)}
     </div>}
     {first && <div className="vu-notice">
       {pending.length > 1 ? <Link to="/s?view=forms">
-        <ClipboardList size={19} aria-hidden="true" />
-        <span>{pending.length} forms to complete</span> View all
+        <span>{pending.length} forms to complete</span>
       </Link> : <>
-        {first.id === merch.id ? <Link to={merch.url}><ClipboardList size={19} aria-hidden="true" /><span>{first.label}</span></Link>
+        {first.id === merch.id ? <Link to={merch.url}><span>{first.label}</span></Link>
           : <a href={httpsLink(first.url)} target="_blank" rel="noreferrer">
-            <ClipboardList size={19} aria-hidden="true" /><span>{first.label}</span><ArrowUpRight size={16} aria-hidden="true" />
+            <span>{first.label}</span><ArrowUpRight size={18} aria-hidden="true" />
           </a>}
         {doneButton(first.id)}
       </>}

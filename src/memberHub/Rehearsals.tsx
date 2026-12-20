@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { CalendarPlus, Clock, ExternalLink, MapPin, Plus, Repeat2 } from 'lucide-react';
+import { ArrowUpRight, CalendarPlus, Plus, Repeat2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
-import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
-import { RehearsalCalendar, rehearsalCategory, rehearsalType } from './RehearsalCalendar';
+import { parseRehearsalTargets, targetPracticeUrl, type RehearsalTargetItem } from '../rehearsal/targets';
+import { RehearsalCalendar, rehearsalType, scheduleDate as dateLabel } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
 import { centralDate, fetchHubEvents, getLocalHubEvents, type HubEvent } from './upcomingEvents';
 import { rehearsalFile, rehearsalRange } from './rehearsalCalendarFile';
@@ -12,10 +12,6 @@ import './schedule.css';
 
 export { centralDate };
 
-const dateLabel = new Intl.DateTimeFormat('en-US', {
-  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-});
-
 type Layout = 'month' | 'semester' | 'list';
 
 function initialLayout(): Layout {
@@ -23,7 +19,7 @@ function initialLayout(): Layout {
     const saved = localStorage.getItem('vu:schedule-view');
     if (saved === 'month' || saved === 'semester' || saved === 'list') return saved;
   } catch { /* Private browsers can block storage. */ }
-  return window.matchMedia('(max-width: 610px)').matches ? 'list' : 'month';
+  return 'list';
 }
 
 function CalendarDownload({ item, dress }: { item: Rehearsal; dress: boolean }) {
@@ -43,11 +39,25 @@ function CalendarDownload({ item, dress }: { item: Rehearsal; dress: boolean }) 
   }
 
   return (
-    <button type="button" className="vu-hub-secondary vu-calendar-save" onClick={download}
+    <button type="button" className="vu-calendar-save" title="Add to calendar" onClick={download}
       aria-label={`Add ${dateLabel.format(new Date(item.day + 'T00:00:00Z'))} rehearsal to calendar (.ics)`}>
-      <CalendarPlus size={16} aria-hidden="true" /> Add to calendar
+      <CalendarPlus size={18} aria-hidden="true" />
     </button>
   );
+}
+
+// Only omit notes already shown verbatim by the linked passages. Keep custom
+// instructions, alternate titles and the director's recap intact.
+function planNotes(text: string, targets: RehearsalTargetItem[]) {
+  if (!targets.length) return text;
+  const normalize = (line: string) => line.toLowerCase().replace(/[–—]/g, '-')
+    .replace(/[·+,;\s]+/g, ' ').trim();
+  const lines = targets.map(t => normalize(t.songLabel + (t.label === 'Rehearse' ? '' : ' ' + t.label)));
+  const recap = text.search(/(?:^|\n)\s*MD Recap:/i);
+  const prefix = recap < 0 ? text : text.slice(0, recap);
+  const rest = normalize(prefix) === lines.join(' ') ? ''
+    : prefix.split('\n').filter(line => !lines.includes(normalize(line))).join('\n');
+  return [rest, recap < 0 ? '' : text.slice(recap)].join('\n').trim();
 }
 
 function DateActions({ busy, edit, remove }: { busy: boolean; edit: () => void; remove: () => void }) {
@@ -178,92 +188,82 @@ export function Rehearsals({
     if (!busy) void change('save', { id: record?.id, ...values });
   }
 
-  const nextUpcomingId = useMemo(
-    () => (items ? nextTargetRehearsal(items, today, now)?.id : undefined),
-    [items, today, now],
-  );
-
   function details(item: Rehearsal) {
     const kind = rehearsalType(item);
-    const cat = rehearsalCategory(item);
-    const isNextUp = !edit && item.id === nextUpcomingId;
-    const matchedTargets = !edit && !source && songs.length ? parseRehearsalTargets(item, songs) : [];
-
+    const targets = !edit && !source && songs.length ? parseRehearsalTargets(item, songs) : [];
+    const notes = planNotes(item.targets, targets);
+    const room = kind === 'Due date' && /^due$/i.test(item.room.trim()) ? '' : item.room;
+    const reminder = item.day === today ? 'Today' : '';
+    const time = item.time && !/\b(?:[CEPM][SD]?T|UTC)\b/i.test(item.time) && /\d/.test(item.time) ? item.time + ' CT' : item.time;
+    const category = kind === 'Rehearsal' || (kind === 'Due date' && /^due\b/i.test(notes)) ? '' : kind;
+    const single = targets.length === 1 && !targets[0].startMeasure;
+    // Keep short, custom song instructions with the title they describe.
+    const linkedNote = single && notes.length <= 96 && !notes.includes('\n') &&
+      notes.toLowerCase().startsWith(targets[0].songLabel.toLowerCase());
     return (
-      <>
-        <div className="vu-cal-detail-body">
+      <div className="vu-cal-detail-body">
+        <div className="vu-cal-when">
           <div className="vu-calendar-detail-title">
-            <strong><time dateTime={item.day}>{dateLabel.format(new Date(item.day + 'T00:00:00Z'))}</time></strong>
-            {isNextUp && <span className="vu-calendar-kind" data-type="next">{item.day === today ? 'Today' : 'Next rehearsal'}</span>}
-            {cat !== 'rehearsal' ? (
-              <span className="vu-calendar-kind" data-type={cat}>{kind}</span>
-            ) : (kind === 'Dress' || kind === 'Tentative') && (
-              <span className="vu-calendar-kind" data-type={kind.toLowerCase()}>{kind}</span>
-            )}
+            <time dateTime={item.day}>{dateLabel.format(new Date(item.day + 'T00:00:00Z'))}</time>
+            {reminder && <span>{reminder}</span>}
+            {!edit && !source && item.day >= today && (kind === 'Rehearsal' || kind === 'Dress') &&
+              <CalendarDownload item={item} dress={kind === 'Dress'} />}
           </div>
-          {(item.time || item.room) && (
-            <p className="vu-hub-note vu-cal-meta">
-              {item.time && <span><Clock size={13} aria-hidden="true" /> {item.time}</span>}
-              {item.room && <span><MapPin size={13} aria-hidden="true" /> {item.room}</span>}
-            </p>
+          {(item.time || room || category) && (
+            <p className="vu-cal-meta">{[category, time, room].filter(Boolean).join(' · ')}</p>
           )}
-
-          {matchedTargets.length > 0 && (
-            <div className="vu-hub-target-chips vu-cal-target-chips" aria-label="Rehearsal target links">
-              <Link className="vu-hub-button" to={'/rehearsal?plan=' + encodeURIComponent(item.id)}>Start plan</Link>
-              {matchedTargets.map(target => (
-                <div className="vu-hub-target-chip" key={target.id}>
-                  <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
-                    <span><strong>{target.songLabel}</strong> <small>{target.label}</small></span>
+        </div>
+        <div className="vu-cal-plan">
+          {targets.length > 0 && (
+            <div className="vu-cal-targets" role="group" aria-label="Rehearsal target links">
+              {targets.map(target => (
+                <div className="vu-cal-passage" key={target.id}>
+                  <Link to={targetPracticeUrl(target, false)}>
+                    <span>{linkedNote ? notes : target.songLabel}</span>
+                    {target.label !== 'Rehearse' && !linkedNote && <span>{target.label}</span>}
                   </Link>
-                  <Link
-                    className="vu-hub-target-loop"
+                  {target.startMeasure && <Link
                     to={targetPracticeUrl(target, true)}
                     title={`Loop ${target.songLabel} (${target.label})`}
                     aria-label={`Loop ${target.songLabel} ${target.label}`}
                   >
-                    <Repeat2 size={14} aria-hidden="true" />
-                  </Link>
+                    <Repeat2 size={18} aria-hidden="true" />
+                  </Link>}
                 </div>
               ))}
             </div>
           )}
-
-          {item.targets && <p className="vu-hub-targets">{item.targets}</p>}
-          {!edit && !source && item.day >= today && (kind === 'Rehearsal' || kind === 'Dress') && (
-            <CalendarDownload item={item} dress={kind === 'Dress'} />
-          )}
+          {notes && !linkedNote && <p className="vu-cal-notes">{notes}</p>}
         </div>
-
+        {targets.length > 0 && !single &&
+          <Link className="vu-cal-start" to={'/rehearsal?plan=' + encodeURIComponent(item.id)}>Start plan</Link>}
         {edit && !editing && (
           <DateActions busy={busy} edit={() => { setEditing(item); setError(''); }}
             remove={() => void change('remove', { id: item.id })} />
         )}
-      </>
+      </div>
     );
   }
 
   return (
-    <section className="vu-hub-card vu-hub-schedule">
-      <div className="vu-hub-section-heading">
-        <div>
-          <h2>{source ? 'Rehearsal demo' : edit ? 'Edit rehearsals' : 'Rehearsal schedule'}</h2>
-          <p className="vu-hub-note">All times Central</p>
-        </div>
+    <section className="vu-hub-schedule" aria-label={edit ? 'Edit rehearsals' : 'Rehearsals'}>
+      <div className="vu-calendar-controls">
+        {items && <div className="vu-calendar-view" role="group" aria-label="Schedule view">
+          {(['list', 'month', 'semester'] as const).map(mode =>
+            <button type="button" key={mode} aria-pressed={layout === mode} onClick={() => changeLayout(mode)}>
+              {mode === 'list' ? 'Agenda' : mode === 'month' ? 'Month' : 'Semester'}
+            </button>)}
+        </div>}
         {!edit && !source && (
-          <div className="vu-hub-actions">
-            <a className="vu-hub-secondary" href="https://docs.google.com/document/d/1QkHRktAzkO4Z6T9qjxq0HkXpqjGz_lR0dCdra5MXSTM/edit" target="_blank" rel="noreferrer">
-              <ExternalLink size={14} aria-hidden="true" /> Calendar doc
-            </a>
-            <Link to="/rehearsal" className="vu-hub-button">Practice</Link>
-          </div>
+          <a className="vu-calendar-doc" aria-label="Calendar doc" title="Calendar doc"
+            href="https://docs.google.com/document/d/1QkHRktAzkO4Z6T9qjxq0HkXpqjGz_lR0dCdra5MXSTM/edit" target="_blank" rel="noreferrer">
+            <span>Calendar doc</span> <ArrowUpRight size={18} aria-hidden="true" />
+          </a>
         )}
         {edit && !editing && (
-          <div className="vu-hub-actions">
-            <button type="button" className="vu-hub-button" disabled={busy} onClick={() => { setEditing('new'); setError(''); }}>
-              <Plus size={15} aria-hidden="true" /> Add rehearsal
-            </button>
-          </div>
+          <button type="button" className="vu-hub-button" disabled={busy} onClick={() => { setEditing('new'); setError(''); }}>
+            <Plus size={18} aria-hidden="true" /> Add rehearsal
+          </button>
         )}
       </div>
 
@@ -275,7 +275,7 @@ export function Rehearsals({
             <label>Date<input name="day" type="date" required defaultValue={record?.day ?? today} /></label>
             <label>Time<input name="time" maxLength={80} placeholder="6–8 PM or 11:59 PM" defaultValue={record?.time} /></label>
           </div>
-          <label>Room or label<input name="room" maxLength={100} placeholder="Ferguson 105 (or Due)" defaultValue={record?.room} /></label>
+          <label>Room or label<input name="room" maxLength={100} placeholder="Ferguson 105" defaultValue={record?.room} /></label>
           <TargetEditor initial={record?.targets} songs={songs} />
           <div className="vu-hub-actions">
             <button className="vu-hub-button" disabled={busy}>{busy ? 'Saving…' : 'Save date'}</button>
@@ -284,29 +284,20 @@ export function Rehearsals({
         </form>
       )}
 
-      {!items && !error && <p className="vu-hub-note" role="status">Loading rehearsal schedule…</p>}
+      {!items && !error && <p className="vu-hub-note" role="status">Loading dates…</p>}
 
       {items && (
-        <>
-          <div className="vu-calendar-controls">
-            <div className="vu-calendar-view" role="group" aria-label="Schedule view">
-              <button type="button" className="vu-hub-secondary" aria-pressed={layout === 'month'} onClick={() => changeLayout('month')}>Month</button>
-              <button type="button" className="vu-hub-secondary" aria-pressed={layout === 'semester'} onClick={() => changeLayout('semester')}>Semester</button>
-              <button type="button" className="vu-hub-secondary" aria-pressed={layout === 'list'} onClick={() => changeLayout('list')}>Agenda</button>
-            </div>
-          </div>
-          <RehearsalCalendar
-            key={layout === 'list' ? 'list' : saved?.revision ?? focusDay ?? 'calendar'}
-            items={items}
-            today={today}
-            details={details}
-            events={events}
-            edit={edit}
-            mode={layout}
-            onChangeMode={changeLayout}
-            focusDay={saved?.day ?? focusDay}
-          />
-        </>
+        <RehearsalCalendar
+          key={layout === 'list' ? 'list' : saved?.revision ?? focusDay ?? 'calendar'}
+          items={items}
+          today={today}
+          details={details}
+          events={events}
+          edit={edit}
+          mode={layout}
+          onChangeMode={changeLayout}
+          focusDay={saved?.day ?? focusDay}
+        />
       )}
     </section>
   );

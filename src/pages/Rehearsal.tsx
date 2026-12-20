@@ -1,7 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  CalendarDays, Headphones, LockKeyhole,
-  LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, X,
+  ArrowLeft, PanelLeftClose, PanelLeftOpen, X,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
@@ -9,7 +8,6 @@ import { isStandaloneApp } from '../utils/standaloneApp';
 import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, resetCatalog, songParam, songSlug, type Song } from '../rehearsal/catalog';
 import { appendRecap, endSession, HubError, readHub, readPracticeData, readRehearsals, setMemberView as updateMemberView, type Rehearsal as RehearsalEvent } from '../memberHub/api';
 import { centralDate } from '../memberHub/upcomingEvents';
-import { AccountMenu } from '../memberHub/AccountMenu';
 import { readMemberId, readMemberSession, saveMemberSession, watchSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
 import type { MemberDirectorInfo } from '../rehearsal/Player';
@@ -20,7 +18,7 @@ import { readHubBootstrap } from '../memberHub/bootstrap';
 import { PracticeSyncStatus } from '../rehearsal/PracticeSyncStatus';
 import { RoomOpening } from '../rehearsal/RoomOpening';
 import { acceptOpenings, preloadScore, requestedOpenings } from '../rehearsal/scoreCache';
-import { PracticeLibrary, QueueControls } from '../rehearsal/PracticeLibrary';
+import { PracticeLibrary, PracticeMenu } from '../rehearsal/PracticeLibrary';
 import { cleanQueue, prependPlan, queueKey, queueLimit, serializeQueue, type QueueItem } from '../rehearsal/practiceQueue';
 import '../styles/rehearsal.css';
 import '../rehearsal/room.css';
@@ -394,15 +392,13 @@ function Workspace({
     }
   }, [token, alumni, canManageSongs, upcoming]);
 
-  function toggleLibrary(tab: 'songs' | 'queue', button: HTMLButtonElement) {
+  function showLibrary(tab: 'songs' | 'queue', button: HTMLButtonElement) {
     setView(tab);
-    const next = tab !== view || !sidebarExpanded;
-    opener.current = next ? button : null;
-    if (compact) {
-      setMobileList(next);
-    } else {
-      setDesktopSidebarOpen(next);
-      saveSetting('sidebar-open', next);
+    opener.current = button;
+    if (compact) setMobileList(true);
+    else {
+      setDesktopSidebarOpen(true);
+      saveSetting('sidebar-open', true);
     }
   }
 
@@ -417,60 +413,56 @@ function Workspace({
   }
 
   const sidebarExpanded = compact ? mobileList : desktopSidebarOpen;
-  const songsExpanded = sidebarExpanded && view === 'songs';
+  const queueShortcut = useRef(select);
+  queueShortcut.current = select;
+  useEffect(() => {
+    if (!rows.length || upload || fullscreen || mobileList) return;
+    function navigate(event: KeyboardEvent) {
+      if (!['[', ']'].includes(event.key) || event.repeat || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open], [role=dialog], [role=menu]') ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return;
+      const row = rows[current + (event.key === ']' ? 1 : -1)];
+      if (row) {
+        event.preventDefault();
+        queueShortcut.current(row);
+      }
+    }
+    window.addEventListener('keydown', navigate);
+    return () => window.removeEventListener('keydown', navigate);
+  }, [current, rows, upload, fullscreen, mobileList]);
 
   return <>
-    {!fullscreen && (
-      <header className="vu-rehearsal-bar">
-        <div className="vu-bar-left">
-          <Link to={alumni ? '/media' : '/s'} aria-label={alumni ? 'Back to Vocal U Media' : 'Back to Member Hub'} className="vu-rehearsal-brand">
-            <img src="/favicon.png" alt="Vocal U" width={34} height={34} />
-            <span>Practice</span>
-          </Link>
-          {!alumni && (
-            <button
-              ref={listButton}
-              type="button"
-              className="vu-outline vu-show-list"
-              aria-controls="vu-library"
-              aria-expanded={songsExpanded}
-              aria-label={songsExpanded ? 'Hide song library' : 'Show song library'}
-              title="Song library (/ to search)"
-              onClick={event => toggleLibrary('songs', event.currentTarget)}
-            >
-              {songsExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-              <span>Library</span>
-            </button>
-          )}
-        </div>
-        {!alumni && <QueueControls rows={rows} current={current} select={select}
-          open={button => toggleLibrary('queue', button)} expanded={sidebarExpanded && view === 'queue'} />}
-        <div className="vu-bar-right">
-          {alumni ? (
-            <Link to="/rehearsal" className="vu-outline"><LockKeyhole size={15} /> <span>Song library</span></Link>
-          ) : (
-            <>
-              <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" aria-label="Schedule" title="Rehearsal schedule">
-                <CalendarDays size={18} />
-                <span>Schedule</span>
-              </Link>
-              <Link to="/s" className="vu-outline vu-hub-back-link" aria-label="Member Hub" title="Member Hub"><LayoutGrid size={17} /><span>Member Hub</span></Link>
-              {onSignOut && (
-                <AccountMenu
-                  name={memberInfo?.name ?? 'Member'}
-                  staff={accountStaff}
-                  detectedPart={preferredPart}
-                  memberView={memberView}
-                  busy={accountBusy}
-                  onToggleMemberView={onToggleMemberView}
-                  onSignOut={onSignOut}
-                />
-              )}
-            </>
-          )}
-        </div>
-      </header>
-    )}
+    <header className="vu-rehearsal-bar" hidden={fullscreen}>
+      <div className="vu-bar-left">
+        {alumni ? <Link to="/media" className="vu-show-list" aria-label="Back to Vocal U Media">
+          <ArrowLeft size={18} aria-hidden="true" /><span>Media</span>
+        </Link> : <button
+          ref={listButton}
+          type="button"
+          className="vu-show-list"
+          aria-controls="vu-library"
+          aria-expanded={sidebarExpanded}
+          aria-label={sidebarExpanded ? 'Hide song library' : 'Show song library'}
+          aria-keyshortcuts="/"
+          title="Song library (/ to search)"
+          onClick={event => sidebarExpanded ? closeLibrary() : showLibrary('songs', event.currentTarget)}
+        >
+          {sidebarExpanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          <span>Library</span>
+        </button>}
+      </div>
+      <div id="vu-song-slot" />
+      <div className="vu-bar-right">
+        {alumni ? <Link to="/rehearsal" className="vu-room-menu-trigger" aria-label="Song library" title="Song library">
+          <PanelLeftOpen size={18} aria-hidden="true" /><span>Library</span>
+        </Link> : <PracticeMenu
+          name={memberInfo?.name ?? 'Member'} preferredPart={preferredPart} staff={accountStaff}
+          memberView={memberView} busy={accountBusy} onToggleMemberView={onToggleMemberView} onSignOut={onSignOut}
+          rows={rows} current={current} select={select} onOpen={() => setMobileList(false)}
+          openQueue={button => showLibrary('queue', button)} queueOpen={sidebarExpanded && view === 'queue'}
+        />}
+      </div>
+    </header>
 
     {planError && <div role="alert" className="vu-room-warning">
       <span>{planError}</span>
@@ -542,12 +534,11 @@ function Workspace({
         </Suspense>
       ) : !error && (loading || planId) ? <RoomOpening stage /> : (
         <div className="vu-empty-song">
-          <Headphones size={28} />
           <h1>Practice</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
             missingLink ? <><p>This song isn’t in the library anymore.</p>
               <button className="vu-primary" type="button" onClick={() => { setView('songs'); setDesktopSidebarOpen(true); setMobileList(compact); }}>Choose a song</button></> :
-            canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button> :
+            canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}>Add a song</button> :
             <p>No songs posted yet.</p>}
         </div>
       )}
@@ -826,7 +817,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       : practiceError ? <div className="vu-rehearsal-gate"><section className="vu-gate-card">
         <h1>Practice</h1>
         <p role="alert">Couldn’t open your practice room. Check your connection and try again.</p>
-        <div className="vu-queue-actions">
+        <div className="vu-gate-actions">
           <button type="button" className="vu-primary" onClick={() => setRetry(value => value + 1)}>Retry</button>
           <button type="button" className="vu-outline" onClick={handleSignOut}>Sign out</button>
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { Check, FileAudio, FileMusic, FileText, Plus, Trash2, Upload as UploadIcon, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import './upload.css';
 import { unzip } from 'fflate';
 import { formatChartSections } from './chart';
 import { readMemberSession } from '../memberHub/session';
@@ -48,7 +49,7 @@ function Preview({ draft }: { draft: DraftFile }) {
     const object = URL.createObjectURL(new Blob([draft.file], { type: draft.item.kind === 'score' ? 'application/pdf' : draft.file.type }));
     setUrl(object);
     return () => URL.revokeObjectURL(object);
-  }, [draft]);
+  }, [draft.file, draft.item.key, draft.item.kind]);
   if (!url) return null;
   return draft.item.kind === 'score' ?
     <a className="vu-text-button" href={url} target="_blank" rel="noreferrer">Open PDF preview</a> :
@@ -136,7 +137,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
       const needsAudio = !draft.some(item => item.item.kind === 'audio');
       const needsScore = !draft.some(item => item.item.kind === 'score');
       if (source && museScore && (needsAudio || needsScore)) {
-        setGenerationProgress('Preparing the practice files.');
+        setGenerationProgress('Preparing score and parts…');
         setBusy('generating');
         const { prepareMuseScoreUpload } = await import('./prepareMuseScoreUpload');
         const generated = await prepareMuseScoreUpload(museScore, {
@@ -151,7 +152,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           const key = id + '/' + crypto.randomUUID() + '.' + extension(file.name);
           draft.push({ file, saved: false, item: { key, name: file.name, kind, label, tempo: 1 } });
         }
-        notices.push(generated.scoreWarning || 'Practice files are ready to preview and publish.');
+        if (generated.scoreWarning) notices.push(generated.scoreWarning);
         if (generated.linearPlayback) notices.push('Tracks play the written measures once through.');
       } else if (museScore) {
         const { readMuseScore } = await import('./museScore');
@@ -191,7 +192,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
     (!files.some(draft => draft.item.kind === 'source') || files.some(draft => draft.item.kind === 'score' && !draft.item.name.endsWith(' - Rehearsal score.pdf')));
 
   async function publish() {
-    if (!valid || busy) return;
+    if (!valid || busy || confirmDelete) return;
     setBusy('publishing');
     setError('');
     const publisher = readMemberSession();
@@ -247,31 +248,37 @@ export function Upload({ collections, song: initialSong, close, published, delet
     }
   }
 
+  const advice = <>
+    <p>Use MuseScore (.mscz or .mscx) for practice tracks and one or two systems per page.</p>
+    <p>Audio, PDF and ZIP also work. Limit 25 MB per file, 150 MB total.</p>
+  </>;
+
   return (
     <dialog className="vu-upload" ref={dialog} aria-labelledby="vu-upload-title" onCancel={event => {
       event.preventDefault();
-      if (!busy) close();
+      if (confirmDelete && !busy) setConfirmDelete(false);
+      else if (!busy) close();
     }}>
-      <form onSubmit={event => { event.preventDefault(); void publish(); }}>
+      <form onSubmit={event => { event.preventDefault(); void publish(); }} onChange={() => setConfirmDelete(false)}>
         <header>
           <h2 id="vu-upload-title">{initialSong ? 'Edit song' : 'Add a song'}</h2>
-          <button type="button" className="vu-icon" aria-label="Close upload" onClick={close} disabled={Boolean(busy)}><X size={22} /></button>
+          <button type="button" className="vu-icon" aria-label="Close upload" onClick={close} disabled={Boolean(busy)}><X size={18} /></button>
         </header>
         <div className="vu-upload-body">
           <div className="vu-upload-meta">
-            <label>Song title<input placeholder="Song title" required value={title} maxLength={100} disabled={Boolean(busy)} onChange={event => setTitle(event.target.value)} /></label>
+            <label>Song title<input required value={title} maxLength={100} disabled={Boolean(busy)} onChange={event => setTitle(event.target.value)} /></label>
             <label>Collection<input list="vu-collections" required value={collection} maxLength={60} disabled={Boolean(busy)} onChange={event => setCollection(event.target.value)} />
               <datalist id="vu-collections">{collections.map(name => <option key={name} value={name} />)}</datalist>
             </label>
           </div>
           <div className="vu-drop" data-active={dragging} onDrop={drop}
             onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}>
-            <div className="vu-drop-icon"><UploadIcon size={23} /></div>
-            <div><strong>Drop your arrangement here</strong><p>Use a MuseScore file (.mscz or .mscx) for both page layouts and practice tracks. You can also add a PDF, recordings, a ZIP or a folder.</p></div>
             <div className="vu-drop-actions">
-              <button type="button" className="vu-outline" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}><Plus size={16} /> Files</button>
-              <button type="button" className="vu-outline" onClick={() => folderInput.current?.click()} disabled={Boolean(busy)}>Folder</button>
+              <button type="button" className="vu-outline" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}>Choose files</button>
+              <button type="button" className="vu-text-button" onClick={() => folderInput.current?.click()} disabled={Boolean(busy)}>Choose folder</button>
+              <span>or drop files here</span>
             </div>
+            {initialSong ? <details><summary>File types and limits</summary>{advice}</details> : advice}
             <input hidden type="file" accept={inputAccept} multiple ref={fileInput} onChange={onInput} />
             <input hidden type="file" multiple ref={node => { folderInput.current = node; node?.setAttribute('webkitdirectory', ''); }} onChange={onInput} />
           </div>
@@ -279,56 +286,55 @@ export function Upload({ collections, song: initialSong, close, published, delet
           {busy === 'generating' && <p role="status">{generationProgress}</p>}
           {notice && <p className="vu-form-note" role="status">{notice}</p>}
           {sections.length > 1 && files.some(row => row.item.kind === 'source') && (
-            <details className="vu-form-note" open>
-              <summary>Song breakdown · {sections.length} sections</summary>
-              <p>Automatically estimated from the score. Existing section markings are retained.</p>
-              <ul>{sections.map(([measure, label]) => <li key={measure}>{label} · m. {measure}</li>)}</ul>
+            <details className="vu-form-note">
+              <summary>Score sections ({sections.length})</summary>
+              <p>Includes estimated sections where the score has no markings.</p>
+              <ul>{sections.map(([measure, label]) => <li key={measure}><span>m. {measure}</span> {label}</li>)}</ul>
             </details>
           )}
           {files.length > 0 && <div className="vu-upload-files">
-            <div className="vu-upload-list-head"><strong>Files</strong><span>{files.length}</span></div>
+            <div className="vu-upload-list-head"><span>Files ({files.length})</span><span>Label</span></div>
             {files.map(draft => {
               const { item } = draft;
-              const Icon = item.kind === 'audio' ? FileAudio : item.kind === 'score' ? FileText : FileMusic;
               return <div className="vu-upload-entry" key={item.key}>
                 <div className="vu-upload-file">
-                  <Icon size={18} />
                   <div className="vu-upload-filename"><span title={item.name}>{item.name}</span><small>{draft.saved ? 'Uploaded' : ((draft.file?.size ?? 0) / 1024 / 1024).toFixed(1) + ' MB'}</small></div>
-                  <input value={item.label} onChange={event => change(item.key, { label: event.target.value })} required
+                  <input value={item.label} placeholder="File label" onChange={event => change(item.key, { label: event.target.value })} required
                     maxLength={75} aria-label={'Label for ' + item.name} disabled={Boolean(busy)} />
                   {item.kind !== 'source' && <button type="button" className="vu-text-button" aria-expanded={preview === item.key}
-                    aria-label={'Preview ' + item.name} onClick={() => setPreview(preview === item.key ? undefined : item.key)}>Preview</button>}
+                    aria-label={'Preview ' + item.name} onClick={() => setPreview(preview === item.key ? undefined : item.key)}>{preview === item.key ? 'Hide' : 'Preview'}</button>}
                   <button type="button" className="vu-icon" aria-label={'Remove ' + item.name} disabled={Boolean(busy)}
-                    onClick={() => setFiles(rows => rows.filter(row => row.item.key !== item.key))}><X size={17} /></button>
+                    onClick={() => { setConfirmDelete(false); setFiles(rows => rows.filter(row => row.item.key !== item.key)); }}><X size={18} /></button>
                 </div>
                 {preview === item.key && <div className="vu-upload-preview"><Preview draft={draft} /></div>}
               </div>;
             })}
           </div>}
-          {error && <p className="vu-form-error" role="alert">{error}</p>}
         </div>
+        {!busy && (error ? <p className="vu-form-error" role="alert">{error}</p> :
+          files.length > 0 && !valid && !confirmDelete && <p className="vu-upload-hint" role="status">
+            {!title.trim() || !collection.trim() ? 'Enter a song title and collection' :
+              files.some(row => !row.item.label.trim()) ? 'Give each file a label' :
+              !files.some(row => row.item.kind === 'audio') ? 'Add a practice track to publish' : 'Add a matching score PDF to publish'}
+          </p>)}
         <footer>
           {busy === 'publishing' ? <div className="vu-upload-progress" role="status">
-            <progress max={files.length} value={uploaded} /> <span>{uploaded === files.length ? 'Saving…' : uploaded + ' of ' + files.length + ' uploaded'}</span>
-          </div> : busy === 'deleting' ? <div className="vu-upload-progress" role="status">
-            <span>Deleting song…</span>
-          </div> : (
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <button type="button" className="vu-outline" onClick={close} disabled={Boolean(busy)}>Cancel</button>
-              {initialSong && deleted && (
-                <button
-                  type="button"
-                  className="vu-outline"
-                  style={confirmDelete ? { borderColor: '#dc2626', color: '#dc2626', background: '#fef2f2' } : { color: '#b91c1c' }}
-                  onClick={() => void removeSong()}
-                  disabled={Boolean(busy)}
-                >
-                  <Trash2 size={15} /> {confirmDelete ? 'Confirm delete' : 'Delete song'}
-                </button>
-              )}
-            </div>
-          )}
-          <button type="submit" className="vu-primary" disabled={!valid || Boolean(busy)}><Check size={17} /> {initialSong ? 'Save changes' : 'Publish song'}</button>
+            <progress aria-label="Files uploaded" max={files.length} value={uploaded} />
+            <span>{uploaded === files.length ? 'Saving…' : uploaded + ' of ' + files.length + ' uploaded'}</span>
+          </div> : busy === 'deleting' ? <span role="status">Deleting song…</span> :
+          confirmDelete && initialSong ? <>
+            <p role="alert">Delete “{initialSong.title}” from the library for everyone?</p>
+            <button key="keep" type="button" autoFocus onClick={() => setConfirmDelete(false)}>Keep song</button>
+            <button key="confirm" type="button" className="vu-delete" onClick={() => void removeSong()}>Confirm delete</button>
+          </> : <>
+            {initialSong && deleted ?
+              <button type="button" className="vu-delete" onClick={() => void removeSong()} disabled={Boolean(busy)}>Delete song</button> :
+              <button type="button" onClick={close} disabled={Boolean(busy)}>Cancel</button>}
+            {/* A submit button must never reuse the DOM node of an in-flight cancel click. */}
+            <button key="save" type="submit" className="vu-primary" disabled={!valid || Boolean(busy)}>
+              {initialSong ? 'Save changes' : 'Publish song'}
+            </button>
+          </>}
         </footer>
       </form>
     </dialog>

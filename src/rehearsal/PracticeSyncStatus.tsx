@@ -6,13 +6,13 @@ import './practice-sync.css';
 
 const messages: Record<Exclude<SyncIssue, ''>, string> = {
   offline: 'Offline. Edits will sync when you reconnect.',
-  retry: 'Changes saved on this device. Sync paused.',
-  auth: 'Sign in again to sync your changes.',
+  retry: 'Sync paused. Changes are saved on this device.',
+  auth: 'Sign in again to sync your changes',
   storage: 'Device storage unavailable. Keep this tab open while saving.',
-  rejected: 'Some changes are only on this device.',
+  rejected: 'Some changes are only on this device',
   large: 'Some edits are too large to sync. They’re saved on this device.',
-  fallback: 'Using settings from this device.',
-  saving: 'Syncing practice settings…',
+  fallback: 'Using settings from this device',
+  saving: 'Saving changes…',
 };
 const subscribeNone = () => () => {};
 const empty = (): SyncIssue => '';

@@ -79,22 +79,22 @@ export function SongForm({ sessionId, song, run, busy, close, add, demo }: {
   }
 
   return <form className="vu-hub-form vu-live-form" onChange={update} onSubmit={submit}>
-    <h3>{song ? 'Edit submission' : 'New song'}</h3>
+    <h3 className="sr-only">{song ? 'Edit submission' : 'New song'}</h3>
     <div className="vu-hub-fields">
       <label>Song title<input name="title" maxLength={100} required disabled={busy} defaultValue={draft.title} /></label>
       <label>Artist<input name="artist" maxLength={100} required disabled={busy} defaultValue={draft.artist} /></label>
     </div>
     <label>YouTube link<input name="youtube" type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
       placeholder="https://youtu.be/…" maxLength={500} required disabled={busy} defaultValue={draft.youtube} /></label>
-    <p className="vu-hub-note">Choose two 15-second clips. Enter start times in minutes and seconds, or just seconds.</p>
+    <p className="vu-hub-note">Each clip plays for 15 seconds</p>
     <div className="vu-hub-fields vu-live-clips">
-      <label>Clip 1 starts at<input name="first" placeholder="0:45" maxLength={8} required disabled={busy} defaultValue={draft.first} /></label>
-      <label>Clip 2 starts at<input name="second" placeholder="1:30" maxLength={8} required disabled={busy} defaultValue={draft.second} /></label>
+      <label>Clip 1 start<input name="first" placeholder="0:45" maxLength={8} required disabled={busy} defaultValue={draft.first} /></label>
+      <label>Clip 2 start<input name="second" placeholder="1:30" maxLength={8} required disabled={busy} defaultValue={draft.second} /></label>
     </div>
     {videoId && (clipOne !== null || clipTwo !== null) && <div className="vu-hub-actions">
       {[clipOne, clipTwo].map((start, i) => start !== null && <a key={i} href={clipLink(videoId, start)}
         target="_blank" rel="noreferrer" className="vu-hub-secondary">
-        Clip {i + 1} · {timeLabel(start)}–{timeLabel(start + 15)} <ArrowUpRight size={14} aria-hidden="true" />
+        Clip {i + 1} · {timeLabel(start)}–{timeLabel(start + 15)} <ArrowUpRight size={18} aria-hidden="true" />
       </a>)}
     </div>}
     <label>Why this song? (optional)<textarea name="pitch" maxLength={400} rows={3} disabled={busy} defaultValue={draft.pitch} /></label>

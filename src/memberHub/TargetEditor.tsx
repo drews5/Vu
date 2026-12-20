@@ -39,9 +39,9 @@ export function TargetEditor({ initial, songs }: { initial?: string; songs: Song
 
   return <>
     <label>Notes / targets<textarea name="targets" rows={4} maxLength={limit}
-      placeholder="What are we working on?" value={notes} onChange={e => { setNotes(e.target.value); setWarning(''); }} /></label>
+      placeholder="Notes for singers" value={notes} onChange={e => { setNotes(e.target.value); setWarning(''); }} /></label>
     {songs.length > 0 && <fieldset className="vu-plan-builder">
-      <legend>Practice plan</legend>
+      <legend className="sr-only">Practice plan</legend>
       <div className="vu-plan-fields">
         <label>Target song<select value={selected} onChange={e => setSelected(e.target.value)}>
           <option value="">Choose a song</option>
@@ -51,14 +51,11 @@ export function TargetEditor({ initial, songs }: { initial?: string; songs: Song
           value={from} onChange={e => setFrom(e.target.value)} /></label>
         <label>To measure<input inputMode="numeric" maxLength={4} placeholder="End"
           value={to} onChange={e => setTo(e.target.value)} /></label>
-        <button className="vu-hub-secondary" type="button" onClick={add}><Plus size={16} aria-hidden /> Add target</button>
+        <button className="vu-hub-secondary" type="button" onClick={add}><Plus size={18} aria-hidden /> Add target</button>
       </div>
       {warning && <p role="alert" className="vu-hub-error">{warning}</p>}
-      <div aria-live="polite" className="vu-target-preview">
-        {targets.length > 0
-          ? targets.map((target, i) => <span key={target.id}>{i + 1}. {target.songLabel} · {target.label}</span>)
-          : <p className="vu-hub-note">Leave both measures blank for the full song. Edit the notes to change the order or remove a target.</p>}
-      </div>
+      <p className="vu-hub-note">Leave measures blank for the full song</p>
+      <span className="sr-only" role="status">{targets.length} practice targets</span>
     </fieldset>}
   </>;
 }

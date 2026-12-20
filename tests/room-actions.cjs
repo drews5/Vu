@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function roomActions({
-  screen, officer, page, origin, visible, heading, check, button, account, controls, stats, data, songs,
+  screen, officer, page, origin, visible, heading, check, button, account, controls, stats, data, songs, openQueue,
 }) {
   await page.goto(origin + '/rehearsal?song=body');
   await visible(heading('Body'));
@@ -46,7 +46,7 @@ module.exports = async function roomActions({
   await check('undo-remove');
   await page.goto(origin + '/rehearsal?plan=r1');
   await visible(heading('Body'));
-  if (await button('Practice queue').getAttribute('aria-expanded') !== 'true') await button('Practice queue').click();
+  await openQueue();
   await visible(rows);
   assert.equal(await rows.count(), 3);
   assert.match(await rows.last().innerText(), /Yellow/);
@@ -106,11 +106,11 @@ module.exports = async function roomActions({
         const frame = document.querySelector('.vu-rehearsal-bar').getBoundingClientRect();
         const oversized = [...document.querySelectorAll('.vu-rehearsal-bar > div, .vu-library, .vu-library-scroll')]
           .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className);
-        for (const link of document.querySelectorAll('.vu-rehearsal-bar .vu-bar-right > a')) {
+        for (const link of document.querySelectorAll('.vu-rehearsal-bar :is(.vu-bar-left, .vu-bar-right) :is(a, button)')) {
           const bounds = link.getBoundingClientRect();
           for (const child of link.children) {
             const box = child.getBoundingClientRect();
-            if (box.width && (box.left < bounds.left || box.right > bounds.right)) oversized.push(link.className);
+            if (box.width > 1 && (box.left < bounds.left - 1 || box.right > bounds.right + 1)) oversized.push(link.className);
           }
         }
         if (left.right > center.left + 1 || center.right > right.left + 1) oversized.push('overlap');

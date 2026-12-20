@@ -14,7 +14,11 @@ module.exports = async function scoreTools({ page, button, visible, check }) {
   await page.keyboard.press('Escape');
   await zoomList.waitFor({ state: 'hidden' });
   assert(await zoom.evaluate(el => el === document.activeElement));
-  await button('Zoom out').click();
+  await zoom.click();
+  await visible(zoomList);
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  assert.equal(await zoom.innerText(), '100%');
 
   await page.locator('.vu-corner-page').click();
   const pages = page.getByRole('menu', { name: 'Jump to page' });
@@ -32,16 +36,21 @@ module.exports = async function scoreTools({ page, button, visible, check }) {
   await visible(page.locator('.vu-corner-measure'));
 
   const spacing = await page.locator('.vu-score').evaluate(el => {
-    const [left, mid, right, paper] = [
-      '.vu-corner-left-bar', '.vu-corner-measure-wrap', '.vu-corner-zoom-wrap', '.vu-score-viewport',
-    ].map(selector => el.querySelector(selector).getBoundingClientRect());
+    const toolbar = el.querySelector('.vu-score-tools').getBoundingClientRect();
+    const paper = el.querySelector('.vu-score-viewport').getBoundingClientRect();
+    const controls = [...el.querySelectorAll('.vu-score-tools :is(button, select)')]
+      .map(item => item.getBoundingClientRect()).filter(r => r.width > 1)
+      .sort((a, b) => a.left - b.left);
     return {
-      leftGap: mid.left - left.right,
-      rightGap: right.left - mid.right,
-      bottomGap: paper.top - Math.max(left.bottom, mid.bottom, right.bottom),
+      count: controls.length,
+      first: controls[0].left - toolbar.left,
+      last: toolbar.right - controls.at(-1).right,
+      gaps: controls.slice(1).map((r, i) => r.left - controls[i].right),
+      bottom: paper.top - Math.max(...controls.map(r => r.bottom)),
     };
   });
-  assert.ok(Object.values(spacing).every(gap => gap >= 0), 'Score toolbar collisions ' + JSON.stringify(spacing));
+  assert.ok(spacing.count >= 5 && [spacing.first, spacing.last, ...spacing.gaps, spacing.bottom].every(gap => gap >= -1),
+    'Score toolbar collisions ' + JSON.stringify(spacing));
 
   // Never touch a user's real clipboard. Test both direct copy and manual
   // selection on browsers that disallow writing from an embedded reader.
@@ -56,7 +65,7 @@ module.exports = async function scoreTools({ page, button, visible, check }) {
   await settings.getByRole('button', { name: 'Markers', exact: true }).click();
   const copy = settings.getByRole('button', { name: /^Copy link to / });
   await copy.click();
-  await visible(settings.getByText(/Link copied for/));
+  await visible(settings.getByRole('status').filter({ hasText: /(?:Link copied for|Copied a member link to) (?:loop )?m\. \d+/ }));
   const url = new URL(await page.evaluate(() => window.testPracticeLink));
   assert.equal(url.pathname, '/rehearsal');
   assert.ok(url.searchParams.get('song'));

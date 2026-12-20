@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { Eraser, Highlighter, PenLine, Pencil, Trash2, Undo2, X } from 'lucide-react';
+import { Check, Eraser, Highlighter, PenLine, Pencil, Trash2, Undo2, X } from 'lucide-react';
 import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { MeasurePill } from './MeasurePill';
 import type { PracticeBookmark } from './targets';
+import './score-tools.css';
 
 export const PEN_COLORS = [
   { value: '#1e3854', label: 'Navy ink' },
@@ -37,6 +38,11 @@ export function ScoreMenu({ label, right, close, children }: {
         if (event.relatedTarget instanceof Node && !event.currentTarget.parentElement?.contains(event.relatedTarget)) close();
       }}
       onKeyDown={event => {
+        if (event.key === 'Tab') {
+          event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[aria-expanded=true]')?.focus();
+          close();
+          return;
+        }
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
@@ -78,138 +84,102 @@ export function CornerMeasureControl({
   const [editing, setEditing] = useState(false);
   const [inputVal, setInputVal] = useState(String(measure));
   const wrapRef = useRef<HTMLDivElement>(null);
-  const numberRef = useRef<HTMLInputElement>(null);
-  const idleTimer = useRef<number>();
-  const digits = String(totalMeasures).length;
+  const trigger = useRef<HTMLButtonElement>(null);
   const inBounds = Number(inputVal) >= 1 && Number(inputVal) <= totalMeasures;
-
-  const clearIdle = useCallback(() => {
-    if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
-    idleTimer.current = undefined;
-  }, []);
-  const close = useCallback(() => {
-    clearIdle();
-    numberRef.current?.blur();
+  const close = () => {
     setEditing(false);
-  }, [clearIdle]);
-  const go = (value: string) => {
-    const target = Number(value);
-    if (!/^\d+$/.test(value) || !Number.isInteger(target) || target < 1 || target > totalMeasures) return;
-    close();
-    onSelectAndScroll(target);
+    trigger.current?.focus({ preventScroll: true });
   };
-
-  useEffect(() => clearIdle, [clearIdle]);
-
-  useEffect(() => {
-    if (!editing) setInputVal(String(measure));
-  }, [measure, editing]);
 
   useEffect(() => {
     if (!editing) return;
-    function onPointer(event: PointerEvent) {
-      if (event.target instanceof Node && !wrapRef.current?.contains(event.target)) {
-        close();
-      }
+    function outside(event: Event) {
+      if (event.target instanceof Node && !wrapRef.current?.contains(event.target)) setEditing(false);
     }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') close();
-    }
-    document.addEventListener('pointerdown', onPointer);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
     return () => {
-      document.removeEventListener('pointerdown', onPointer);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
     };
-  }, [editing, close]);
+  }, [editing]);
 
   if (totalMeasures <= 0) return null;
 
   return (
-    <div className="vu-corner-measure-wrap" ref={wrapRef}>
-      {!editing ? (
-        <button
-          type="button"
-          className="vu-corner-measure"
-          title="Jump or scrub measures"
-          aria-label={`Measure ${measure} of ${totalMeasures}. Click to jump or scrub.`}
-          onClick={() => {
-            setInputVal(String(measure));
-            setEditing(true);
-          }}
-        >
-          <span className="vu-position-count"><strong>m. {measure}</strong><span className="vu-position-total">/{totalMeasures}</span></span>
-        </button>
-      ) : (
+    <div className="vu-corner-measure-wrap" ref={wrapRef} onKeyDown={event => {
+      if (editing && event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    }}>
+      <button
+        ref={trigger}
+        type="button"
+        className="vu-corner-measure"
+        title="Jump to measure"
+        aria-label={`Measure ${measure} of ${totalMeasures}. Jump to measure`}
+        aria-expanded={editing}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setInputVal(String(measure));
+          setEditing(!editing);
+        }}
+      >
+        <span className="vu-position-count">m. {measure}<span className="vu-position-total">/{totalMeasures}</span></span>
+      </button>
+      {editing && (
         <div className="vu-corner-measure-popover" role="dialog" aria-label="Jump to measure">
-          <form
-            className="vu-corner-measure-edit"
-            onSubmit={event => {
-              event.preventDefault();
-              go(inputVal);
-            }}
-          >
-            <span>m.</span>
+          <form className="vu-corner-measure-edit" onSubmit={event => {
+            event.preventDefault();
+            if (!inBounds) return;
+            close();
+            onSelectAndScroll(Number(inputVal));
+          }}>
+            <span>Measure</span>
             <input
-              ref={numberRef}
               type="text"
               inputMode="numeric"
               pattern="[0-9]*"
-              maxLength={digits}
               enterKeyHint="go"
               autoFocus
               aria-label="Measure number"
               aria-invalid={inputVal !== '' && !inBounds}
               aria-description={'Enter a measure between 1 and ' + totalMeasures + '.'}
               value={inputVal}
-              onFocus={event => { clearIdle(); event.currentTarget.select(); }}
-              onChange={event => {
-                clearIdle();
-                const value = event.target.value.replace(/\D/g, '').slice(0, digits);
-                setInputVal(value);
-                if (value.length === digits) go(value);
-              }}
+              onFocus={event => event.currentTarget.select()}
+              onChange={event => setInputVal(event.target.value.replace(/\D/g, ''))}
             />
-            {directorMode && onNudgeMeasureTime && measure > 1 && (
-              <div className="vu-measure-nudge" title="Shift active measure cue timing">
-                <button type="button" onClick={() => onNudgeMeasureTime(measure, -0.15)}>-0.15s</button>
-                <button type="button" onClick={() => onNudgeMeasureTime(measure, 0.15)}>+0.15s</button>
-              </div>
-            )}
+            <span>of {totalMeasures}</span>
             <button type="submit" disabled={!inBounds} className="vu-measure-go">Go</button>
-            <button
-              type="button"
-              className="vu-measure-cancel"
-              aria-label="Close"
-              title="Close"
-              onClick={close}
-            >
-              <X size={13} aria-hidden="true" />
+            <button type="button" aria-label="Close" onClick={close}>
+              <X size={18} aria-hidden="true" />
             </button>
           </form>
           {inputVal !== '' && !inBounds && <span className="vu-measure-bound" role="status">
             Choose a measure from 1 to {totalMeasures}.
           </span>}
-          <div className="vu-measure-scrub-row">
-            <input
-              type="range"
-              aria-label="Scrub measures"
-              min={1}
-              max={totalMeasures}
-              step={1}
-              value={Math.min(totalMeasures, Math.max(1, Number(inputVal) || measure))}
-              onPointerDown={() => numberRef.current?.blur()}
-              onChange={event => {
-                const targetM = Number(event.target.value);
-                setInputVal(String(targetM));
-                if (!isMoving || targetM !== measure) {
-                  onScrubMeasure(targetM);
-                }
-                clearIdle();
-                idleTimer.current = window.setTimeout(close, 1000);
-              }}
-            />
-          </div>
+          <input
+            type="range"
+            aria-label="Scrub measures"
+            min={1}
+            max={totalMeasures}
+            step={1}
+            value={inBounds ? Number(inputVal) : measure}
+            onChange={event => {
+              const target = Number(event.target.value);
+              setInputVal(String(target));
+              if (!isMoving || target !== measure) onScrubMeasure(target);
+            }}
+          />
+          {directorMode && onNudgeMeasureTime && measure > 1 && (
+            <div className="vu-measure-nudge">
+              <span>Cue at m. {measure}</span>
+              <button type="button" onClick={() => onNudgeMeasureTime(measure, -0.15)}>−0.15s</button>
+              <button type="button" onClick={() => onNudgeMeasureTime(measure, 0.15)}>+0.15s</button>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -238,20 +208,37 @@ export function CornerDrawControl({
   onClear: () => void;
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [colorsOpen, setColorsOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const palette = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const clearButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!drawOpen || !canUndo) setConfirmClear(false);
   }, [drawOpen, canUndo]);
   useEffect(() => {
-    if (!confirmClear) return;
-    function outside(event: PointerEvent) {
-      if (event.target instanceof Node && !panel.current?.contains(event.target)) setConfirmClear(false);
+    if (!drawOpen) {
+      setColorsOpen(false);
+      return;
+    }
+    function outside(event: Event) {
+      if (event.target instanceof Node && !panel.current?.contains(event.target)) {
+        setConfirmClear(false);
+        setColorsOpen(false);
+      }
     }
     function cancel(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      setConfirmClear(false);
-      requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (confirmClear) {
+        setConfirmClear(false);
+        requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
+      } else if (colorsOpen) {
+        setColorsOpen(false);
+        palette.current?.focus();
+      } else {
+        trigger.current?.click();
+        trigger.current?.focus();
+      }
     }
     document.addEventListener('pointerdown', outside);
     document.addEventListener('keydown', cancel);
@@ -259,10 +246,12 @@ export function CornerDrawControl({
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', cancel);
     };
-  }, [confirmClear]);
+  }, [drawOpen, confirmClear, colorsOpen]);
+  const colors = drawTool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS;
   return (
-    <div className="vu-corner-draw-wrap">
+    <div className="vu-corner-draw-wrap" data-drawing={drawOpen || undefined}>
       <button
+        ref={trigger}
         type="button"
         className={drawOpen ? 'vu-corner-draw is-active' : 'vu-corner-draw'}
         aria-expanded={drawOpen}
@@ -270,7 +259,7 @@ export function CornerDrawControl({
         title={drawOpen ? 'Exit drawing mode' : 'Draw on score'}
         onClick={onToggleOpen}
       >
-        <PenLine size={14} aria-hidden="true" />
+        {drawOpen ? <Check size={18} aria-hidden="true" /> : <PenLine size={18} aria-hidden="true" />}
         <span className="vu-tool-name">{drawOpen ? 'Done' : 'Draw'}</span>
       </button>
 
@@ -281,12 +270,12 @@ export function CornerDrawControl({
             setConfirmClear(false);
             requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
           }}>Cancel</button>
-          <button type="button" onClick={() => { setConfirmClear(false); onClear(); }}>Clear all</button>
+          <button type="button" onClick={() => { setConfirmClear(false); onClear(); trigger.current?.focus(); }}>Clear all</button>
         </div>
       )}
 
       {drawOpen && !confirmClear && (
-        <div className="vu-draw-toolbar" role="toolbar" aria-label="Drawing tools">
+        <div className="vu-draw-toolbar" role="group" aria-label="Drawing tools">
           <button
             type="button"
             aria-pressed={drawTool === 'pen'}
@@ -294,7 +283,7 @@ export function CornerDrawControl({
             title="Pen"
             onClick={() => onSelectTool('pen')}
           >
-            <Pencil size={14} aria-hidden="true" />
+            <Pencil size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -303,7 +292,7 @@ export function CornerDrawControl({
             title="Highlighter"
             onClick={() => onSelectTool('highlighter')}
           >
-            <Highlighter size={14} aria-hidden="true" />
+            <Highlighter size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -312,23 +301,33 @@ export function CornerDrawControl({
             title="Eraser"
             onClick={() => onSelectTool('eraser')}
           >
-            <Eraser size={14} aria-hidden="true" />
+            <Eraser size={18} aria-hidden="true" />
           </button>
 
           {(drawTool === 'pen' || drawTool === 'highlighter') && (
-            <div className="vu-draw-colors" role="group" aria-label="Ink color">
-              {(drawTool === 'highlighter' ? HIGHLIGHT_COLORS : PEN_COLORS).map(c => (
-                <button
-                  key={c.value}
-                  type="button"
-                  aria-label={c.label}
-                  title={c.label}
-                  aria-pressed={activeColor === c.value}
-                  className="vu-draw-swatch"
-                  style={{ background: c.value }}
-                  onClick={() => onSelectColor(c.value)}
-                />
-              ))}
+            <div ref={panel} className="vu-draw-colors" role="group" aria-label="Ink color">
+              <button type="button" className="vu-ink-chooser" ref={palette}
+                aria-label="Choose ink color" aria-expanded={colorsOpen} onClick={() => setColorsOpen(!colorsOpen)}>
+                <span style={{ background: activeColor }} />
+              </button>
+              <div className="vu-draw-swatches" data-open={colorsOpen}>
+                {colors.map(c => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    aria-label={c.label}
+                    title={c.label}
+                    aria-pressed={activeColor === c.value}
+                    onClick={() => {
+                      onSelectColor(c.value);
+                      if (colorsOpen) palette.current?.focus();
+                      setColorsOpen(false);
+                    }}
+                  >
+                    <span style={{ background: c.value }} />
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -339,7 +338,7 @@ export function CornerDrawControl({
             disabled={!canUndo}
             onClick={onUndo}
           >
-            <Undo2 size={14} aria-hidden="true" />
+            <Undo2 size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -349,7 +348,7 @@ export function CornerDrawControl({
             ref={clearButton}
             onClick={() => setConfirmClear(true)}
           >
-            <Trash2 size={14} aria-hidden="true" />
+            <Trash2 size={18} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -466,8 +465,23 @@ export function FloatingMeasureOverlay({
     recompute();
   }, [recompute, flag?.note, mdMark?.label, pinningNote, isMoving, directorMode]);
 
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  // Keyboard users enter the measure actions from the active measure.
+  // Pointer selection keeps focus and scrolling on the page.
+  const shown = coords !== null;
+  useLayoutEffect(() => {
+    if (shown && document.activeElement?.matches(`[data-measure="${selectedMeasure}"]:focus-visible`)) {
+      pillWrapRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    }
+  }, [selectedMeasure, shown]);
+
+  const dismiss = () => {
+    if (pillWrapRef.current?.contains(document.activeElement)) {
+      scoreRootRef.current?.querySelector<HTMLElement>(`[data-measure="${selectedMeasure}"]`)?.focus({ preventScroll: true });
+    }
+    onClose();
+  };
+  const onCloseRef = useRef(dismiss);
+  onCloseRef.current = dismiss;
   const pinningRef = useRef(pinningNote);
   pinningRef.current = pinningNote;
 
@@ -570,7 +584,7 @@ export function FloatingMeasureOverlay({
         onSetMdMark={onSetMdMark}
         onRemoveMdMark={onRemoveMdMark}
         onLoop={onLoop}
-        onClose={onClose}
+        onClose={dismiss}
       />
     </div>
   );

@@ -218,7 +218,11 @@ for (const page of pages) {
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
   const fallback = `<div id="root"><div data-vu-prerender style="max-width:960px;margin:0 auto;padding:2rem;font:18px/1.6 system-ui,sans-serif"><header><nav aria-label="Site pages">${navigation}</nav></header><main><h1>${escapeHtml(page.heading)}</h1>${page.content}</main><footer><p>Vocal U A Cappella · University of Minnesota · ${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p></footer></div></div>`;
-  let html = baseHtml
+  const privateTools = ['/s', '/rehearsal', '/alumni/all-for-us'].includes(page.path);
+  const template = privateTools
+    ? baseHtml.replace(/<link[^>]+href="\/fonts\/yearbook-solid\.woff"[^>]*>/g, '')
+    : baseHtml;
+  let html = template
     .replace('</title>', `</title>\n${preloadEntries(page.path)}`)
     .replace('</head>', `${fallbackStyles}\n</head>`)
     .replace('<script type="module"', `<script type="module" onerror="document.documentElement.classList.add('vu-prerender-visible')"`)

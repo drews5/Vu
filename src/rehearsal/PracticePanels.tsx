@@ -1,18 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  AudioLines, Bookmark, BookOpen, Check, Download, FileMusic, FileText, Gauge, Link2, Pencil,
-  SlidersHorizontal, Trash2, X,
-} from 'lucide-react';
+import { Check, Download, Link2, Pencil, Trash2, X } from 'lucide-react';
 import { fileUrl, formatPartLabel, formatTime, type MusicFile } from './catalog';
 import type { PracticeBookmark } from './targets';
+import './listening.css';
 
-const panes = [
-  { title: 'Playback', icon: Gauge },
-  { title: 'Mixer', icon: SlidersHorizontal },
-  { title: 'Score', icon: BookOpen },
-  { title: 'Markers', icon: Bookmark },
-] as const;
-export type PracticePane = (typeof panes)[number]['title'];
+const panes = ['Playback', 'Mixer', 'Score', 'Markers'] as const;
+export type PracticePane = typeof panes[number];
 
 export function PracticePanel({ pane, choose, close, children, withScore, withAudio }: {
   pane: PracticePane;
@@ -29,38 +22,29 @@ export function PracticePanel({ pane, choose, close, children, withScore, withAu
     const stage = element?.closest('.vu-song');
     const player = element?.closest('.vu-transport');
     if (!element || !stage || !player) return;
-    // The available space also changes as loop banners or warnings appear.
-    const topRow = stage.querySelector('.vu-song-main-row');
+    // Keep the menu above the player, including active loops or warnings.
     const fit = () => {
-      const top = stage.getBoundingClientRect().top;
-      const bottom = element.parentElement!.getBoundingClientRect().top;
-      const edge = Math.max(top, topRow?.getBoundingClientRect().bottom ?? top);
-      const available = bottom - edge - 19;
-      element.style.setProperty('--vu-panel-height', Math.max(160, Math.floor(available)) + 'px');
+      const space = player.getBoundingClientRect().top - stage.getBoundingClientRect().top - 16;
+      element.style.setProperty('--listen-height', Math.max(120, Math.floor(space)) + 'px');
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(stage);
     observer.observe(player);
-    if (topRow) observer.observe(topRow);
     nav.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true });
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={panel} className="vu-settings-popover" role="dialog" aria-label="Practice settings">
-      <div className="vu-settings-head">
-        <strong>Practice settings</strong>
-        <button type="button" aria-label="Close settings" onClick={close}><X size={19} /></button>
+    <div ref={panel} className="listen-menu" role="dialog" aria-label="Practice settings">
+      <div className="listen-nav" role="group" ref={nav} aria-label="Settings sections">
+        {panes.map(title => (title !== 'Score' || withScore) && (title !== 'Mixer' || withAudio) && (
+          <button key={title} type="button" aria-pressed={title === pane} onClick={() => choose(title)}>
+            {title}
+          </button>
+        ))}
+        <button type="button" aria-label="Close settings" onClick={close}><X /></button>
       </div>
-      <div className="vu-settings-nav" role="group" ref={nav} aria-label="Settings sections">
-        {panes.map(({ icon: Icon, title }) =>
-          (title !== 'Score' || withScore) && (title !== 'Mixer' || withAudio) && (
-            <button key={title} type="button" aria-pressed={title === pane} onClick={() => choose(title)}>
-              <Icon size={17} aria-hidden="true" /> {title}
-            </button>
-          ))}
-      </div>
-      <div className="vu-settings-body" key={pane}>{children}</div>
+      <div className="listen-body" key={pane}>{children}</div>
     </div>
   );
 }
@@ -69,12 +53,11 @@ export type PageMode = 1 | 2 | 'legacy';
 export function PageOptions({ mode, change, hasLegacy }: {
   mode: PageMode; change: (value: PageMode) => void; hasLegacy: boolean;
 }) {
-  return <div className="vu-setting-block">
+  return <div className="listen-section-block">
     <span>Systems per page</span>
-    <div className="vu-system-options" role="group" aria-label="Systems per page">
+    <div className="listen-choices" role="group" aria-label="Systems per page">
       {([1, 2] as const).map(value => (
         <button key={value} type="button" aria-pressed={mode === value} onClick={() => change(value)}>
-          <span className="vu-system-preview" aria-hidden="true"><i />{value === 2 && <i />}</span>
           {value} {value === 1 ? 'system' : 'systems'}
         </button>
       ))}
@@ -82,7 +65,7 @@ export function PageOptions({ mode, change, hasLegacy }: {
     {hasLegacy && <button type="button" aria-pressed={mode === 'legacy'} onClick={() => change('legacy')}>
       View earlier annotations
     </button>}
-    <p>Each layout keeps its own drawings and pinned notes. Bookmarks follow the music.</p>
+    <p>Drawings stay with their page layout</p>
   </div>;
 }
 
@@ -95,9 +78,9 @@ export function BookmarkEditor({ bookmarks, jump, edit, remove, toTrack }: {
 }) {
   const [editing, setEditing] = useState<number>();
   const [confirm, setConfirm] = useState<number>();
-  if (!bookmarks.length) return <p>Save a starting point to revisit it here.</p>;
+  if (!bookmarks.length) return <p>No bookmarks yet</p>;
   return (
-    <div className="vu-mark-list">
+    <div className="listen-marks">
       {bookmarks.map(mark => {
         const label = mark.measure ? 'm. ' + mark.measure : formatTime(toTrack(mark.time));
         if (editing === mark.time) return (
@@ -113,8 +96,8 @@ export function BookmarkEditor({ bookmarks, jump, edit, remove, toTrack }: {
                 event.stopPropagation();
                 setEditing(undefined);
               }} />
-            <button type="submit" aria-label="Save note"><Check size={16} /></button>
-            <button type="button" aria-label="Cancel edit" onClick={() => setEditing(undefined)}><X size={16} /></button>
+            <button type="submit" aria-label="Save note"><Check size={18} /></button>
+            <button type="button" aria-label="Cancel edit" onClick={() => setEditing(undefined)}><X size={18} /></button>
           </form>
         );
         if (confirm === mark.time) return (
@@ -131,10 +114,10 @@ export function BookmarkEditor({ bookmarks, jump, edit, remove, toTrack }: {
               <span>{mark.note || mark.section || mark.label}</span>
             </button>
             <button type="button" aria-label={'Edit bookmark ' + label} onClick={() => setEditing(mark.time)}>
-              <Pencil size={15} />
+              <Pencil size={18} />
             </button>
             <button type="button" aria-label={'Remove bookmark ' + label} onClick={() => setConfirm(mark.time)}>
-              <Trash2 size={15} />
+              <Trash2 size={18} />
             </button>
           </div>
         );
@@ -166,10 +149,10 @@ export function PracticeLink({ songId, measure, scoreTime, loop }: {
       setResult({ manual: link.href });
     }
   }
-  return <div className="vu-setting-block vu-practice-link">
-    <button type="button" onClick={() => void copy()}><Link2 size={15} /> Copy link to {position}</button>
+  return <div className="listen-section-block listen-share">
+    <button type="button" onClick={() => void copy()}><Link2 size={18} /> Copy link to {position}</button>
     {result && ('copied' in result
-      ? <p role="status">Link copied for {result.copied}. Members sign in to open it.</p>
+      ? <p role="status">Link copied for {result.copied}</p>
       : <input type="text" readOnly autoFocus aria-label="Practice link to copy" value={result.manual}
           onFocus={event => event.currentTarget.select()} onClick={event => event.currentTarget.select()} />)}
   </div>;
@@ -189,9 +172,8 @@ export function SongFiles({ files, close }: { files: MusicFile[]; close: () => v
           <span>{kind === 'audio' ? 'Recordings' : kind === 'score' ? 'Sheet music' : 'Source'}</span>
           {matches.map(file => (
             <a key={file.key} href={fileUrl(file.key)} target="_blank" rel="noreferrer" download={file.name}>
-              {kind === 'audio' ? <AudioLines size={16} /> : kind === 'source' ? <FileMusic size={16} /> : <FileText size={16} />}
               <span>{kind === 'source' ? file.name : formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}</span>
-              <Download size={15} aria-hidden="true" />
+              <Download size={18} aria-hidden="true" />
             </a>
           ))}
         </div>;

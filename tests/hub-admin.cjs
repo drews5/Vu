@@ -54,6 +54,14 @@ async function exercise(page, data, check) {
   await button('Save member').click();
   await visible(button('Edit Claire Treble'));
   assert.equal(hub.people[1].role, 'officer');
+  const access = button('Manage access for Claire Treble');
+  assert.equal(await access.getAttribute('aria-expanded'), 'false');
+  assert.equal(await button('Reset password').count(), 0);
+  assert.equal(await button('Turn off access').count(), 0);
+  await access.click();
+  await visible(button('Reset password'));
+  assert.equal(await access.getAttribute('aria-expanded'), 'true');
+  await check('roster-access');
   await button('Reset password').click();
   await button('Keep as is').click();
   assert.equal(data.resets, 0, 'Cancelling a reset must leave the account intact');

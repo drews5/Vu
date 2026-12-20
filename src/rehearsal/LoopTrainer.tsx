@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, Check, Minus, Play, Plus, Repeat2, X } from 'lucide-react';
+import { Bookmark, Check, Minus, Play, Plus, X } from 'lucide-react';
 import { getLoopRange, type Chart } from './chart';
 import { formatLoopTime, savedRanges, suggestedRange, validRange, type LoopPlan, type LoopRange } from './loopPlan';
 import { usePracticeSettings } from './settings';
@@ -36,16 +36,16 @@ function Stepper({ label, min, max, value, change, seconds }: {
     change(String(Math.round(clamped * 10) / 10));
   };
   return (
-    <div className="vu-trainer-input">
+    <div className="listen-drill-input">
       <span>{label}</span>
       <div>
         <button type="button" aria-label={'Decrease ' + label.toLowerCase()} disabled={Number(value) <= min}
-          onClick={() => update(-1)}><Minus size={16} /></button>
+          onClick={() => update(-1)}><Minus size={18} /></button>
         <input type="number" inputMode={seconds ? 'decimal' : 'numeric'} min={min} max={max} step={seconds ? 0.1 : 1}
           aria-label={label} required value={value} onFocus={event => event.currentTarget.select()}
           onChange={event => change(event.target.value)} />
         <button type="button" aria-label={'Increase ' + label.toLowerCase()} disabled={Number(value) >= max}
-          onClick={() => update(1)}><Plus size={16} /></button>
+          onClick={() => update(1)}><Plus size={18} /></button>
       </div>
     </div>
   );
@@ -105,7 +105,7 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
   }
 
   return (
-    <dialog className="vu-trainer" ref={dialog} aria-labelledby="vu-trainer-title" onClose={close}
+    <dialog className="listen-drill" ref={dialog} aria-labelledby="listen-drill-title" onClose={close}
       onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
       <form onSubmit={event => {
         event.preventDefault();
@@ -117,37 +117,40 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
         dialog.current?.close();
       }}>
         <header>
-          <Repeat2 size={21} />
-          <h2 id="vu-trainer-title">Loop trainer</h2>
-          <button type="button" aria-label="Close loop trainer" onClick={() => dialog.current?.close()}><X size={19} /></button>
+          <h2 id="listen-drill-title">Loop trainer</h2>
+          <button type="button" aria-label="Close loop trainer" onClick={() => dialog.current?.close()}><X size={18} /></button>
         </header>
-        <div className="vu-trainer-body">
-          {matching.length > 0 && (
-            <div className="vu-trainer-saved" role="group" aria-label="Saved ranges">
-              <Bookmark size={15} aria-hidden="true" />
-              {matching.map((item, index) => (
-                <button key={index} type="button" aria-pressed={favorite === item} onClick={() => choose(trackRange(item))}>
-                  {labelOf(trackRange(item))}
-                </button>
-              ))}
-            </div>
-          )}
-          {chart && sections.length > 0 && (
-            <select aria-label="Choose a section" value="" onChange={event => {
-              const index = Number(event.target.value);
-              choose({ start: sections[index][0], end: (sections[index + 1]?.[0] ?? limit + 1) - 1, unit });
-            }}>
-              <option disabled value="">Choose a section…</option>
-              {sections.map(([num, name], i) => <option key={i} value={i}>{name} · m. {num}</option>)}
-            </select>
-          )}
-          <div className="vu-trainer-pair">
+        <div className="listen-drill-body">
+          {(matching.length > 0 || sections.length > 0) && <div className="listen-drill-jump">
+            {matching.length > 0 && (
+              <div role="group" aria-label="Saved ranges">
+                <select aria-label="Saved ranges" value="" onChange={event => {
+                  choose(trackRange(matching[Number(event.target.value)]));
+                }}>
+                  <option disabled value="">Saved ranges</option>
+                  {matching.map((item, index) => (
+                    <option key={index} value={index}>{labelOf(trackRange(item))}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {sections.length > 0 && (
+              <select aria-label="Choose a section" value="" onChange={event => {
+                const index = Number(event.target.value);
+                choose({ start: sections[index][0], end: (sections[index + 1]?.[0] ?? limit + 1) - 1, unit });
+              }}>
+                <option disabled value="">Choose section</option>
+                {sections.map(([num, name], i) => <option key={i} value={i}>{name} · m. {num}</option>)}
+              </select>
+            )}
+          </div>}
+          <div className="listen-drill-pair">
             <Stepper label={chart ? 'First measure' : 'Start (seconds)'} min={chart ? 1 : 0}
               max={chart ? limit : Math.round((limit - 0.4) * 10) / 10} value={from} change={setFrom} seconds={!chart} />
             <Stepper label={chart ? 'Last measure' : 'End (seconds)'} min={chart ? 1 : 0.4}
               max={limit} value={to} change={setTo} seconds={!chart} />
           </div>
-          <div className="vu-trainer-options" role="group" aria-label="Quick range">
+          <div className="listen-actions" role="group" aria-label="Quick range">
             <button type="button" onClick={() => choose(suggestedRange(unit, at, limit))}>From here</button>
             {(chart ? [1, 4, 8] : [5, 10, 20]).map(length => (
               <button type="button" key={length}
@@ -156,8 +159,7 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
               </button>
             ))}
           </div>
-          <div className="vu-trainer-rule" />
-          <div className="vu-trainer-options" role="group" aria-label="Number of passes">
+          <div className="listen-choices" role="group" aria-label="Number of passes">
             {[3, 5, 0].map(value => (
               <button key={value} type="button" aria-pressed={passes === value} onClick={() => setPasses(value)}>
                 {value ? value + ' passes' : 'Continuous'}
@@ -165,47 +167,46 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
             ))}
           </div>
           {!piano && (
-            <label className="vu-trainer-tempo">
+            <label className="listen-level">
               <span>Start speed</span>
               <input type="range" aria-label="Start speed" min="25" max="200" step="5" value={percent}
                 onChange={event => setSelectedSpeed(Number(event.target.value) / 100)} />
               <strong>{percent}%</strong>
             </label>
           )}
-          <div className="vu-trainer-switches">
+          <div className="listen-switches">
             <label>
-              <input type="checkbox" checked={count} onChange={event => setCount(event.target.checked)} />
               Four-beat count-in
+              <input type="checkbox" checked={count} onChange={event => setCount(event.target.checked)} />
             </label>
             {!piano && (
               <label>
+                Add 5% each pass, up to 100%
                 <input type="checkbox" checked={ramp && selectedSpeed < 1} onChange={event => {
                   setRamp(event.target.checked);
                   if (event.target.checked && selectedSpeed >= 1) setSelectedSpeed(0.8);
                 }} />
-                Add 5% each pass, up to 100%
               </label>
             )}
             {voice && (
               <label>
-                <input type="checkbox" checked={alternate} onChange={event => setAlternate(event.target.checked)} />
                 Mute {voice} every other pass
+                <input type="checkbox" checked={alternate} onChange={event => setAlternate(event.target.checked)} />
               </label>
             )}
           </div>
-          {piano && <p>Piano at {Math.round(speed * 100)}%. Change speed in Practice settings.
-            {!voice && ' Choose a voice part to alternate with and without it.'}</p>}
+          {piano && <p>Piano speed is {Math.round(speed * 100)}%. Adjust it in Playback.</p>}
         </div>
         <footer>
           <p role="status">{playable
-            ? labelOf(range) + ' · ' + Math.max(0.1, Math.round(secondsPerPass * 10) / 10) + ' sec on the first pass'
-            : chart ? 'Choose measures from 1 to ' + limit + ' in order.' : 'Choose at least 0.4 seconds within the track.'}</p>
+            ? labelOf(range) + ' · ' + Math.max(0.1, Math.round(secondsPerPass * 10) / 10) + (ramp && !piano && selectedSpeed < 1 ? ' sec on first pass' : ' sec per pass')
+            : chart ? 'Choose measures from 1 to ' + limit + ' in order' : 'Choose at least 0.4 seconds within the track'}</p>
           <div>
             <button type="button" disabled={!playable || (!favorite && saved.length >= 20)}
               aria-pressed={!!favorite} aria-label={favorite ? 'Remove saved range' : 'Save range'} onClick={toggleFavorite}>
-              {favorite ? <Check size={17} /> : <Bookmark size={17} />}{favorite ? 'Saved' : 'Save range'}
+              {favorite ? <Check size={18} /> : <Bookmark size={18} />}{favorite ? 'Saved' : 'Save range'}
             </button>
-            <button type="submit" disabled={!playable}><Play size={16} fill="currentColor" />Start loop</button>
+            <button type="submit" className="listen-primary" disabled={!playable}><Play size={18} fill="currentColor" />Start loop</button>
           </div>
           {saved.length >= 20 && !favorite && <p>20 ranges saved. Select a saved range and tap Saved to remove it.</p>}
         </footer>

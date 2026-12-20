@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, Check, Copy, ExternalLink, Plus, Share2, Trash2, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { copyText } from '../utils/clipboard';
-import { httpsLink, linkPreview, readFormBanners, type FormBanner } from './api';
+import { httpsLink, readFormBanners, type FormBanner } from './api';
 import { merch, openChecklist, useDoneForms } from './formState';
 import { LiveVoting } from './LiveVoting';
 import { pollVisible } from './liveApi';
@@ -44,10 +44,10 @@ function FormEditor({ record, busy, conflict, onSave, onCancel }: {
       </label>
       <div className="vu-hub-actions">
         {url && <a className="vu-hub-secondary" href={url} target="_blank" rel="noreferrer">
-          <ExternalLink size={15} aria-hidden="true" /> Test link
+          <ExternalLink size={18} aria-hidden="true" /> Test link
         </a>}
         <a className="vu-hub-secondary" href="https://docs.google.com/forms/create" target="_blank" rel="noreferrer">
-          <Plus size={15} aria-hidden="true" /> New Google Form
+          <Plus size={18} aria-hidden="true" /> New Google Form
         </a>
       </div>
     </div>
@@ -55,7 +55,6 @@ function FormEditor({ record, busy, conflict, onSave, onCancel }: {
       <input name="open" type="checkbox" defaultChecked={record?.open ?? true} />
       Show this link to members
     </label>
-    <p className="vu-hub-note">Closing a link hides it here. Manage responses in the original form.</p>
     {conflict && <p className="vu-hub-error" role="alert">Another officer changed this form. Copy your edits, then cancel and reopen the form.</p>}
     {error && <p className="vu-hub-error" role="alert">{error}</p>}
     <div className="vu-hub-actions">
@@ -94,14 +93,14 @@ function ManageForm({ form, busy, edit, save }: { form: FormBanner; busy: boolea
     <div className="vu-hub-actions">
       {url && <>
         <button type="button" className="vu-hub-secondary" onClick={() => void copy(url, 'Copied link')}>
-          <Copy size={15} aria-hidden="true" /> Copy link
+          <Copy size={18} aria-hidden="true" /> Copy link
         </button>
         <button type="button" className="vu-hub-secondary"
-          onClick={() => void copy('Hey everyone! Fill out ' + form.label + ' here: ' + url, 'Copied message')}>
-          <Copy size={15} aria-hidden="true" /> Copy message
+          onClick={() => void copy('Please fill out ' + form.label + ' ' + url, 'Copied message')}>
+          <Copy size={18} aria-hidden="true" /> Copy message
         </button>
         {typeof navigator.share === 'function' && <button type="button" className="vu-hub-secondary" onClick={() => void share()}>
-          <Share2 size={15} aria-hidden="true" /> Share
+          <Share2 size={18} aria-hidden="true" /> Share
         </button>}
       </>}
       <button type="button" className="vu-hub-secondary" disabled={busy} onClick={edit}>Edit</button>
@@ -111,7 +110,7 @@ function ManageForm({ form, busy, edit, save }: { form: FormBanner; busy: boolea
         <button type="button" className="vu-hub-button" disabled={busy} onClick={() => void save({ id: form.id }, 'remove')}>Confirm delete</button>
         <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setRemoving(false)}>Keep</button>
       </> : <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setRemoving(true)}>
-        <Trash2 size={15} aria-hidden="true" /> Delete
+        <Trash2 size={18} aria-hidden="true" /> Delete
       </button>)}
     </div>
     {feedback && <p className="vu-hub-note" role="status">{feedback}</p>}
@@ -198,22 +197,19 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
         const internal = form.id === merch.id;
         const url = internal ? merch.url : httpsLink(form.url);
         const content = <>
-          <div>
-            <strong>{form.label}</strong>
-            <span>{internal ? 'vocalu.org/merch' : linkPreview(form.url)}</span>
-          </div>
-          <span className="vu-hub-form-go">{form.open ? 'Open' : 'Preview'} <ArrowUpRight size={15} aria-hidden="true" /></span>
+          <span>{form.label}</span>
+          {!internal && <ArrowUpRight size={18} aria-hidden="true" />}
         </>;
         return <li key={form.id} className="vu-hub-form-item">
           <div className="vu-form-row">
             {internal ? <Link className="vu-hub-form-open-link" to={merch.url}>{content}</Link>
               : url ? <a className="vu-hub-form-open-link" href={url} target="_blank" rel="noreferrer">{content}</a>
                 : <strong>{form.label} · Edit to fix this link</strong>}
-            {url && form.open && <button type="button" className="vu-hub-secondary" onClick={() => {
+            {url && form.open && <button type="button" className="vu-check-action" aria-description={form.label} onClick={() => {
               setFormDoneState(form.id, !done);
-              setNotice(form.label + (done ? ' is back on your list.' : ' moved to Completed.'));
+              setNotice('');
             }}>
-              {done ? <><Undo2 size={15} aria-hidden="true" /> Undo</> : <><Check size={15} aria-hidden="true" /> Mark done</>}
+              {done ? <><Undo2 size={18} aria-hidden="true" /> Undo</> : <><Check size={18} aria-hidden="true" /> Mark done</>}
             </button>}
           </div>
           {officer && !internal && <ManageForm form={form} busy={busy || !!editing} save={save}
@@ -223,14 +219,14 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
     </ul>;
   }
 
-  return <div className="vu-hub-officers vu-forms-page">
+  return <div className="vu-forms-page">
     <LiveVoting token={token} officer={officer} hideEmptyForMember />
-    <section className="vu-hub-card">
+    <section className="vu-form-section">
       <div className="vu-hub-section-heading">
-        <h2>Forms</h2>
+        {open.length > 0 && <h2>To do</h2>}
         {officer && !editing && <button type="button" className="vu-hub-button" disabled={busy}
           onClick={() => { setNotice(''); setError(''); setEditing('new'); }}>
-          <Plus size={16} aria-hidden="true" /> Create form
+          <Plus size={18} aria-hidden="true" /> Create form
         </button>}
       </div>
       {officer && editing && <FormEditor record={record} busy={busy} conflict={conflict} onSave={save} onCancel={() => setEditing(null)} />}
@@ -241,21 +237,17 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
           onClick={() => { setLoading(true); setRetry(value => value + 1); }}>Retry</button>
       </div>}
       {loading && <p className="vu-hub-note" role="status">Loading forms…</p>}
-      {!!checklist.length && <div className="vu-form-progress">
-        <strong>{completed.length} of {checklist.length} done</strong>
-        <progress aria-label="Forms completed" value={completed.length} max={checklist.length} />
-        <p className="vu-hub-note">Submit each form using its link. Mark done updates your checklist {temporary ? 'until you leave this page' : 'on this device'}.</p>
-      </div>}
       {notice && <p role="status" className="vu-form-feedback">{notice}</p>}
-      {!!open.length ? rows(open) : !loading && !loadError && <p className="vu-hub-note">
-        {completed.length ? 'You’re all caught up.' : 'No forms to complete right now.'}
-      </p>}
+      {open.length > 0 ? rows(open) : !completed.length && !loading && !loadError && <p className="vu-hub-note">No open forms</p>}
     </section>
-    {!!completed.length && <section className="vu-hub-card">
+    {!!completed.length && <section className="vu-form-section">
       <div className="vu-hub-section-heading"><h2>Completed</h2></div>
       {rows(completed)}
     </section>}
-    {officer && !!closed.length && <section className="vu-hub-card">
+    {checklist.length > 0 && <p className="vu-form-local">
+      {temporary ? 'Checkmarks last until you leave this page' : 'Checkmarks are saved on this device'}
+    </p>}
+    {officer && !!closed.length && <section className="vu-form-section">
       <div className="vu-hub-section-heading"><h2>Closed forms</h2></div>
       {rows(closed)}
     </section>}

@@ -1,10 +1,8 @@
 import { useRef, useState } from 'react';
-import {
-  Activity, BarChart3, CalendarCheck2, Check, FileText, Flame, Radio,
-  Repeat2, Send, Star, Trash2, Users, X,
-} from 'lucide-react';
+import { Repeat2, Trash2, X } from 'lucide-react';
 import type { ProblemMeasureStat } from '../memberHub/api';
 import { UsageStatsCard } from '../memberHub/UsageStatsCard';
+import './director.css';
 import type { Song } from './catalog';
 import {
   MD_MARK_OPTIONS, QUICK_CALLOUTS,
@@ -117,90 +115,63 @@ export function DirectorPanel({
           <strong>{leaderRole}</strong>
           <span>{songTitle} · m. {measure}</span>
         </div>
-        <button type="button" className="vu-icon-btn" aria-label="Close director tools" onClick={onClose}>
-          <X size={15} />
+        <button type="button" className="vu-icon" aria-label="Close director tools" onClick={onClose}>
+          <X size={18} />
         </button>
       </div>
 
-      <div className="vu-director-sync-card">
-        <div className="vu-director-sync-info">
-          <Radio size={15} className={broadcasting ? 'is-live' : undefined} />
-          <div>
-            <strong>{broadcasting ? 'Live sync active' : 'Choir sync off'}</strong>
-            <small>
-              <Users size={11} /> {listenerCount} {listenerCount === 1 ? 'singer' : 'singers'} connected
-            </small>
-          </div>
-        </div>
-        <button
-          type="button"
-          className={broadcasting ? 'vu-director-live-btn is-on' : 'vu-director-live-btn'}
-          aria-pressed={broadcasting}
-          onClick={onToggleBroadcast}
-        >
-          {broadcasting ? 'Stop live' : 'Go live'}
+      <div className="vu-director-tabs" role="group" aria-label="Director tools">
+        <button type="button" aria-pressed={tab === 'live'} onClick={() => setTab('live')}>
+          Cues
         </button>
-      </div>
-
-      <div className="vu-director-quick-row">
-        <button
-          type="button"
-          className={heatmapOn ? 'vu-director-pill is-hot' : 'vu-director-pill'}
-          aria-pressed={heatmapOn}
-          onClick={onToggleHeatmap}
-        >
-          <Flame size={13} />
-          <span>{heatmapOn ? 'Heatmap on' : 'Problem heatmap'}</span>
+        <button type="button" aria-pressed={tab === 'heatmap'} onClick={() => setTab('heatmap')}>
+          Flags
         </button>
-        {onToggleRecommended && (
-          <button
-            type="button"
-            className={isRecommended ? 'vu-director-pill is-picked' : 'vu-director-pill'}
-            aria-pressed={Boolean(isRecommended)}
-            onClick={onToggleRecommended}
-          >
-            <Star size={13} fill={isRecommended ? 'currentColor' : 'none'} />
-            <span>{isRecommended ? 'Member Hub pick' : 'Set as Member Hub pick'}</span>
-          </button>
-        )}
-      </div>
-
-      <div className="vu-mix-segmented vu-director-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'live'} onClick={() => setTab('live')}>
-          <Radio size={13} /> Cues
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'heatmap'} onClick={() => setTab('heatmap')}>
-          <Flame size={13} /> Hotspots{problemMeasures.length ? ` (${problemMeasures.length})` : ''}
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'notes'} onClick={() => setTab('notes')}>
-          <FileText size={13} /> Notes
+        <button type="button" aria-pressed={tab === 'notes'} onClick={() => setTab('notes')}>
+          Notes
         </button>
         {canViewUsageStats && usageToken && (
-          <button type="button" role="tab" aria-selected={tab === 'usage'} onClick={() => setTab('usage')}>
-            <BarChart3 size={13} /> Stats
+          <button type="button" aria-pressed={tab === 'usage'} onClick={() => setTab('usage')}>
+            Stats
           </button>
         )}
       </div>
 
       {tab === 'live' ? (
         <div className="vu-director-section">
+          <div className="vu-director-sync-card">
+            <div className="vu-director-sync-info">
+              <strong>{broadcasting ? 'Sharing playback' : 'Share playback'}</strong>
+              <small>
+                {listenerCount} {listenerCount === 1 ? 'singer' : 'singers'} connected
+              </small>
+            </div>
+            <button
+              type="button"
+              className={broadcasting ? 'vu-director-live-btn is-on' : 'vu-director-live-btn'}
+              aria-pressed={broadcasting}
+              onClick={onToggleBroadcast}
+            >
+              {broadcasting ? 'Stop' : 'Go live'}
+            </button>
+          </div>
           <div className="vu-director-row-head">
-            <span className="vu-popover-label">Call out dynamics &amp; cues</span>
+            <span className="vu-popover-label">Send a cue</span>
             <label className="vu-director-check">
               <input type="checkbox" checked={stampOnCallout} onChange={e => setStampOnCallout(e.target.checked)} />
-              <span>Stamp m. {measure}</span>
+              <span>Mark m. {measure}</span>
             </label>
           </div>
 
           <div className="vu-director-callouts">
             {QUICK_CALLOUTS.map(cue => (
               <button
-                key={cue.label}
+                key={cue.kind === 'breath' ? 'Breath' : cue.label}
                 type="button"
                 className="vu-director-cue-btn"
                 onClick={() => onSendCallout(cue.text, cue.kind, stampOnCallout)}
               >
-                {cue.label}
+                {cue.kind === 'breath' ? 'Breath' : cue.label}
               </button>
             ))}
           </div>
@@ -215,17 +186,15 @@ export function DirectorPanel({
             <input
               type="text"
               maxLength={90}
-              placeholder={`Custom cue at m. ${measure}…`}
+              aria-label="Custom cue" placeholder="Custom cue"
               value={calloutText}
               onChange={e => setCalloutText(e.target.value)}
             />
-            <button type="submit" className="vu-primary" aria-label="Send callout"><Send size={13} /></button>
+            <button type="submit" className="vu-primary" disabled={!calloutText.trim()}>Send</button>
           </form>
 
-          <div className="vu-director-subbox">
-            <div className="vu-director-row-head">
-              <span className="vu-popover-label">Quick stamp on m. {measure}</span>
-            </div>
+          <details className="vu-director-subbox">
+            <summary>Add a marking at m. {measure}</summary>
             <div className="vu-director-stamp-row">
               {MD_MARK_OPTIONS.map(opt => (
                 <button
@@ -234,20 +203,16 @@ export function DirectorPanel({
                   title={opt.label}
                   onClick={() => onStampMark(measure, opt.kind, opt.short)}
                 >
-                  {opt.short}
+                  {opt.kind === 'breath' ? 'Breath' : opt.short}
                 </button>
               ))}
             </div>
-          </div>
-
-          <div className="vu-director-subbox">
-            <div className="vu-director-row-head">
-              <span className="vu-popover-label">Tap live tempo</span>
-              {tapBpm && <strong>{tapBpm} BPM</strong>}
-            </div>
+          </details>
+          <details className="vu-director-subbox">
+            <summary>Tap tempo</summary>
             <div className="vu-director-tap-row">
               <button type="button" className="vu-outline" onClick={recordTap}>
-                <Activity size={14} /> Tap beat
+                Tap beat
               </button>
               {tapRatio && (
                 <button type="button" className="vu-outline" onClick={() => onApplyTapSpeed(tapRatio)}>
@@ -255,19 +220,22 @@ export function DirectorPanel({
                 </button>
               )}
             </div>
-          </div>
+          </details>
         </div>
       ) : tab === 'heatmap' ? (
         <div className="vu-director-section">
           <div className="vu-director-row-head">
-            <span className="vu-popover-label">Most flagged &amp; spotted areas</span>
+            <label className="vu-director-check">
+              <input type="checkbox" checked={heatmapOn} onChange={onToggleHeatmap} />
+              Highlight on score
+            </label>
             {heatmapMemberCount > 0 && (
               <small className="vu-director-meta">{heatmapMemberCount} {heatmapMemberCount === 1 ? 'member' : 'members'}</small>
             )}
           </div>
           {problemMeasures.length > 0 ? (
             <div className="vu-director-marks-list">
-              {problemMeasures.slice(0, 14).map(item => (
+              {problemMeasures.map(item => (
                 <div key={item.measure} className="vu-director-mark-item">
                   <button type="button" onClick={() => { onJumpMeasure(item.measure); onClose(); }}>
                     <strong>m. {item.measure}</strong>
@@ -285,7 +253,7 @@ export function DirectorPanel({
                       aria-label={`Loop measure ${item.measure}`}
                       onClick={() => { onLoopMeasure(item.measure); onClose(); }}
                     >
-                      <Repeat2 size={12} />
+                      <Repeat2 size={16} />
                     </button>
                   )}
                 </div>
@@ -306,15 +274,21 @@ export function DirectorPanel({
         />
       ) : (
         <div className="vu-director-section">
+          {onToggleRecommended && (
+            <label className="vu-director-check">
+              <input type="checkbox" checked={Boolean(isRecommended)} onChange={onToggleRecommended} />
+              Recommend in Member Hub
+            </label>
+          )}
           <div className="vu-director-subbox">
             <div className="vu-director-row-head">
-              <span className="vu-popover-label">Song MD notes</span>
-              {noteSaved && <span className="vu-director-saved"><Check size={12} /> Saved</span>}
+              <span className="vu-popover-label">Song notes</span>
+              {noteSaved && <span className="vu-director-saved">Saved</span>}
             </div>
             <textarea
               rows={2}
               maxLength={600}
-              placeholder="Dynamics, breath marks, or cues for singers…"
+              aria-label="Song notes" placeholder="Dynamics, breaths or cues"
               value={noteDraft}
               onChange={e => { setNoteDraft(e.target.value); setNoteSaved(false); }}
             />
@@ -326,7 +300,7 @@ export function DirectorPanel({
                 setNoteSaved(true);
               }}
             >
-              <Check size={13} /> Save song notes
+              Save notes
             </button>
           </div>
 
@@ -336,12 +310,12 @@ export function DirectorPanel({
               <div className="vu-director-marks-list">
                 {mdMarks.map(mark => (
                   <div key={mark.measure} className="vu-director-mark-item">
-                    <button type="button" onClick={() => onJumpMeasure(mark.measure)}>
+                    <button type="button" onClick={() => { onJumpMeasure(mark.measure); onClose(); }}>
                       <strong>m. {mark.measure}</strong>
                       <span>{mark.label}{mark.note ? ` · ${mark.note}` : ''}</span>
                     </button>
                     <button type="button" aria-label={`Remove mark at measure ${mark.measure}`} onClick={() => onRemoveMark(mark.measure)}>
-                      <Trash2 size={12} />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 ))}
@@ -362,12 +336,12 @@ export function DirectorPanel({
               <textarea
                 rows={2}
                 maxLength={500}
-                placeholder="Recap or practice notes for members…"
+                aria-label="Rehearsal recap" placeholder="What to practice next"
                 value={recapDraft}
                 onChange={e => setRecapDraft(e.target.value)}
               />
               <div className="vu-director-recap-actions">
-                <button type="submit" className="vu-primary">Save recap</button>
+                <button type="submit" className="vu-primary" disabled={!recapDraft.trim()}>Save recap</button>
                 {hasScheduleAccess && onPostRecapToSchedule && recaps[0] && (
                   <button
                     type="button"
@@ -377,7 +351,7 @@ export function DirectorPanel({
                       setScheduleStatus(ok ? 'Added to next rehearsal.' : 'Could not update schedule.');
                     }}
                   >
-                    <CalendarCheck2 size={13} /> Post latest to schedule
+                    Post latest to schedule
                   </button>
                 )}
               </div>
@@ -393,7 +367,7 @@ export function DirectorPanel({
                       <small>{entry.author} · {new Date(entry.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</small>
                     </div>
                     <button type="button" aria-label="Delete recap" onClick={() => onRemoveRecap(entry.id)}>
-                      <Trash2 size={12} />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 ))}

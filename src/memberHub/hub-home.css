@@ -1,279 +1,146 @@
 .vh-home {
-  --inset: clamp(18px, 1.85vw, 28px);
   display: grid;
-  grid-template-columns: minmax(0, 1.54fr) minmax(320px, 1fr);
-  grid-template-areas: "plan practice" "music upcoming" "resources resources";
-  gap: var(--vh-gap);
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  grid-template-areas: "plan practice" "music upcoming" "links links";
+  gap: 32px 64px;
   align-items: start;
-  line-height: 1.4;
 }
-.vh-home :is(.vh-panel, .vh-plan) {
-  min-width: 0;
-  background: white;
-  border-radius: 16px;
-  border: 1px solid var(--hub-line);
-}
-.vh-home .vh-panel { padding: var(--inset); }
+.vh-home > section { min-width: 0; overflow-wrap: anywhere; }
+.vh-plan { grid-area: plan; }
+.vh-practice { grid-area: practice; }
+.vh-upcoming { grid-area: upcoming; }
+.vh-music { grid-area: music; }
+.vh-resources { grid-area: links; }
 .vh-panel-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: var(--vh-control);
+  margin-bottom: 8px;
+}
+.vh-home .vh-panel-title h2 { font: 600 16px/24px var(--font-body); }
+.vh-home :is(.vh-panel-title a, .vh-text-button, .vh-pick button, .vh-resume-action) {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--vh-accent);
+  font: 500 14px/20px var(--font-body);
+  min-height: var(--vh-control);
+}
+.vh-home :is(.vh-panel-title a, .vh-text-button, .vh-pick button, summary):hover,
+.vh-home .vh-day:hover time, .vh-home .vh-resume:hover .vh-resume-action { text-decoration: underline; text-underline-offset: 4px; }
+.vh-home strong { font-weight: 500; min-width: 0; }
+.vh-home small { color: var(--vh-secondary); font-size: 13px; }
+.vh-home :is(ul,ol) { margin: 0; padding: 0; list-style: none; }
+.vh-home :is(li, .vh-pick, .vh-subaction) { border-top: 1px solid var(--vh-line); }
+.vh-home li a:hover, .vh-subaction:hover, .vh-pick a:hover { background: var(--vh-paper); }
+.vh-home :is(a,button,summary):focus-visible { outline-offset: -2px; }
+.vh-home p { margin: 8px 0; color: var(--vh-secondary); }
+
+/* The left edge follows rehearsal order. Measures and loop controls line up across songs. */
+.vh-day, .vh-resume {
+  display: grid;
+  gap: 4px 12px;
+  align-items: center;
+  padding-bottom: 16px;
+  color: var(--vh-secondary);
+}
+.vh-day time, .vh-resume strong { font: 500 24px/32px var(--font-body); color: var(--vh-ink); }
+.vh-resume { grid-template-columns: minmax(0,1fr) auto; }
+.vh-resume-action { grid-column: 2; grid-row: 1 / 3; }
+.vh-plan li, .vh-plan li a, .vh-subaction, .vh-pick, .vh-pick a, .vh-pick label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.vh-plan li { gap: 4px; }
+.vh-plan li a, .vh-subaction, .vh-pick a { min-height: 44px; padding-block: 8px; }
+.vh-plan li a:first-child, .vh-pick a, .vh-pick label { flex: 1; min-width: 0; }
+.vh-index { flex: none; width: 20px; color: var(--vh-muted); }
+.vh-measure { margin-left: auto; white-space: nowrap; color: var(--vh-accent); }
+.vh-plan li a:last-child { flex: none; width: 44px; justify-content: center; color: var(--vh-secondary); }
+.vh-plan summary { line-height: 44px; color: var(--vh-secondary); }
+.vh-plan .vh-notes { white-space: pre-line; }
+.vh-subaction, .vh-pick a { justify-content: space-between; }
+.vh-pick small { text-align: right; }
+.vh-pick select { min-width: 0; flex: 1; }
+.vh-pick button { flex-shrink: 0; }
+.vh-pick button:has(svg) { width: var(--vh-control); justify-content: center; }
+
+/* Song index and dates */
+.vh-music-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(48%, 240px);
+  padding: 0 12px;
+  background: var(--vh-paper);
+  color: var(--vh-secondary);
+  border-radius: 8px;
+}
+.vh-home .vh-music-find input[type=search] {
+  border: 0;
+  background: transparent;
+  outline: 0;
+  min-width: 0;
+  min-height: var(--vh-control);
+  padding: 0;
+  font: inherit;
+  color: var(--vh-ink);
+}
+.vh-music-find:focus-within { outline: 2px solid var(--vh-accent); }
+.vh-filter { display: flex; gap: 24px; }
+.vh-filter button {
+  position: relative;
+  color: var(--vh-secondary);
+  font: 500 14px/20px var(--font-body);
+  min-height: var(--vh-control);
+}
+.vh-filter button:hover, .vh-filter button[aria-pressed=true] { color: var(--vh-accent); }
+.vh-filter button[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: currentColor;
+}
+.vh-music-results a, .vh-resources a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 15px;
-}
-.vh-home .vh-panel-title h2 {
-  font: 400 clamp(1.25rem, 1.9vw, 1.6rem)/1.16 var(--font-yearbook-stack);
-}
-.vh-home :is(.vh-panel-title a, .vh-text-button) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--hub-navy);
-  font-weight: 680;
-  font-size: .875rem;
+  gap: 12px;
   min-height: 44px;
-  text-align: left;
+  padding-block: 8px;
 }
-.vh-panel-title a { margin-block: -7px; }
-.vh-home :is(.vh-panel-title a, .vh-text-button):hover { text-decoration: underline; text-underline-offset: 3px; }
-.vh-home :is(strong, small) { display: block; overflow-wrap: anywhere; }
-.vh-home strong { font-weight: 680; }
-.vh-home small { font-size: .855rem; color: var(--hub-muted); }
-.vh-home :is(ol, ul) { padding: 0; margin: 0; list-style: none; }
-.vh-home li + li { border-top: 1px solid #e2e9f2; }
-.vh-home :is(ol, ul) a { border-radius: 9px; }
-.vh-home :is(ol, ul) a:hover { background: var(--hub-desk); }
-.vh-home :is(ol, ul) a:focus-visible { outline-offset: -2px; }
-
-/* Next rehearsal and running order */
-.vh-plan { grid-area: plan; overflow: hidden; }
-.vh-plan-main {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  align-items: center;
-  min-height: 200px;
-  padding: clamp(20px, 2vw, 30px) var(--inset);
-  background: var(--hub-navy);
-  color: white;
+.vh-music-results small { text-align: right; max-width: 48%; }
+.vh-music-results svg { display: inline-block; margin-left: 8px; vertical-align: middle; color: var(--vh-secondary); }
+.vh-upcoming li a { display: grid; grid-template-columns: 56px minmax(0,1fr); gap: 12px; padding-block: 12px; }
+.vh-upcoming time { color: var(--vh-secondary); }
+.vh-upcoming small, .vh-resources small { display: block; }
+.vh-note-snippet { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vh-resources ul { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); column-gap: 32px; }
+.vh-resources svg { color: var(--vh-muted); }
+@media (max-width: 1080px) {
+  .vh-home { column-gap: 40px; }
+  .vh-resources ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.vh-plan-main img {
-  position: absolute;
-  inset: 0 0 0 auto;
-  width: 47%;
-  height: 100%;
-  z-index: -1;
-  object-fit: cover;
-  object-position: 44% 50%;
-  clip-path: polygon(12% 0, 100% 0, 100% 100%, 0 100%);
+@media (max-width: 840px) {
+  .vh-home { grid-template-columns: minmax(0,1fr); grid-template-areas: "plan" "practice" "upcoming" "music" "links"; gap: 24px; }
+  .vh-panel-title { margin-bottom: 4px; }
+  .vh-home .vh-music-find input[type=search] { font-size: 16px; }
+  .vh-filter { gap: 16px; }
 }
-.vh-plan-copy { width: 53%; overflow-wrap: anywhere; }
-.vh-home .vh-plan-copy h2 {
-  font: 670 .8rem/1.3 var(--font-body);
-  letter-spacing: .085em;
-  text-transform: uppercase;
-  color: #d2e5ff;
+@media (max-width: 540px) {
+  .vh-resources ul { grid-template-columns: minmax(0,1fr); }
+  .vh-filter { justify-content: space-between; gap: 8px; }
+  .vh-plan .vh-panel-title { gap: 4px; }
+  .vh-plan .vh-panel-title a { font-size: 13px; gap: 4px; }
+  .vh-day time, .vh-resume strong { font-size: 22px; line-height: 28px; }
+  .vh-practice .vh-resume strong { font-size: 18px; line-height: 24px; }
 }
-.vh-day { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
-.vh-day:hover { text-decoration: underline; text-underline-offset: 4px; }
-.vh-plan-copy .vh-day:focus-visible { outline-color: white; }
-.vh-plan-copy time, .vh-plan-copy p {
-  display: block;
-  margin: 7px 0;
-  font-size: clamp(1.35rem, 2.04vw, 1.85rem);
-  font-weight: 690;
-  line-height: 1.16;
-  letter-spacing: -.025em;
-}
-.vh-plan-copy p { font-size: 1.1rem; }
-.vh-logistics { display: flex; align-items: center; gap: 7px 14px; flex-wrap: wrap; font-size: .94rem; }
-.vh-logistics span { display: inline-flex; min-width: 0; align-items: center; gap: 5px; }
-.vh-plan-start {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  border-radius: 10px;
-  margin-top: 21px;
-  background: white;
-  color: #223f5f;
-  padding: 10px 16px;
-  font-size: .925rem;
-  font-weight: 720;
-}
-.vh-plan-start:hover { background: #dbe9fa; }
-.vh-home .vh-plan-start:focus-visible { outline-color: white; }
-.vh-plan-body { padding: 4px var(--inset) 6px; }
-.vh-plan-body li { display: flex; gap: 6px; align-items: center; min-height: 52px; }
-.vh-plan-body li > a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px; }
-.vh-plan-body li > a:first-child { flex: 1; min-width: 0; margin-left: -6px; }
-.vh-plan-body li > a:last-child { width: 44px; justify-content: center; margin-right: -8px; color: var(--hub-navy); }
-.vh-index { color: var(--hub-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
-.vh-measure {
-  margin-left: auto;
-  padding: 4px 9px;
-  border-radius: 7px;
-  font-size: .84rem;
-  font-weight: 670;
-  white-space: nowrap;
-  background: #edf2f8;
-  color: var(--hub-navy);
-}
-.vh-plan-body ol + details { border-top: 1px solid var(--hub-line); }
-.vh-plan-body summary {
-  padding-block: 12px 8px;
-  min-height: 44px;
-  color: var(--hub-muted);
-  font-size: .9rem;
-  font-weight: 600;
-}
-.vh-plan-body summary:hover { color: var(--hub-ink); }
-.vh-notes { padding: 10px 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: .935rem; line-height: 1.5; }
-
-/* Personal practice controls */
-.vh-home .vh-practice { grid-area: practice; padding-bottom: 13px; }
-.vh-resume, .vh-subaction, .vh-pick, .vh-pick :is(a, button) { display: flex; align-items: center; gap: 12px; }
-.vh-resume { padding: 18px 15px; border-radius: 12px; background: #e6effb; }
-.vh-resume:hover { background: #d5e4f6; }
-.vh-play {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 48px;
-  height: 48px;
-  padding-left: 3px;
-  border-radius: 50%;
-  background: var(--hub-navy);
-  color: white;
-}
-.vh-resume > span:nth-child(2), .vh-pick a > span { flex: 1; min-width: 0; }
-.vh-resume small { color: var(--hub-navy); font-weight: 580; }
-.vh-resume strong { font-size: clamp(1.15rem, 1.6vw, 1.4rem); line-height: 1.15; letter-spacing: -.02em; margin: 4px 0; }
-.vh-resume > span > span { display: block; font-size: .9rem; color: var(--hub-navy); overflow-wrap: anywhere; }
-.vh-subaction { gap: 9px; min-height: 52px; margin-top: 6px; font-size: .94rem; font-weight: 660; }
-.vh-subaction span { font-size: .8rem; font-weight: 500; color: var(--hub-muted); }
-.vh-subaction svg:last-child { margin-left: auto; }
-.vh-pick { border-top: 1px solid var(--hub-line); min-height: 62px; padding-top: 7px; }
-.vh-pick a, .vh-pick label { flex: 1; min-width: 0; min-height: 44px; }
-.vh-pick button { min-width: 44px; min-height: 44px; justify-content: center; font-weight: 630; font-size: .9rem; border-radius: 9px; }
-.vh-pick button:hover { background: var(--hub-desk); }
-.vh-home :is(.vh-subaction, .vh-pick a):hover { color: #426c9b; }
-.vh-pick label { font-weight: 660; font-size: .84rem; }
-
-/* Library, upcoming dates and links */
-.vh-music { grid-area: music; }
-.vh-home .vh-music { padding-bottom: 10px; }
-.vh-music-find { position: relative; display: flex; align-items: center; color: var(--hub-muted); }
-.vh-music-find svg { position: absolute; left: 13px; }
-.vh-music .vh-music-find input[type=search] { padding-inline: 40px 12px; background: white; border-color: #bfcee0; }
-.vh-music-find input::placeholder { color: #536d89; opacity: 1; }
-.vh-filter { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 0 4px; }
-.vh-filter button {
-  padding: 0 13px;
-  min-height: 40px;
-  font-weight: 610;
-  font-size: .89rem;
-  border-radius: 10px;
-  color: var(--hub-muted);
-}
-.vh-filter button:hover { background: var(--hub-desk); }
-.vh-filter button[aria-pressed=true] { background: var(--hub-navy); color: white; }
-.vh-home :is(.vh-music-results, .vh-upcoming ul, .vh-resources ul) a {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-inline: -8px;
-  padding: 10px 8px;
-  min-height: 48px;
-}
-.vh-home :is(.vh-music-results, .vh-upcoming ul, .vh-resources ul) a span { flex: 1; min-width: 0; }
-.vh-music-results a span { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px; }
-.vh-music-results small { overflow-wrap: anywhere; }
-.vh-music > p { padding: 8px 0; }
-.vh-upcoming { grid-area: upcoming; }
-.vh-home .vh-upcoming { padding-bottom: 10px; }
-.vh-upcoming .vh-panel-title, .vh-resources .vh-panel-title { margin-bottom: 3px; }
-.vh-upcoming time {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  flex: none;
-  height: 53px;
-  width: 48px;
-  font-size: .77rem;
-  font-weight: 660;
-  background: var(--hub-powder);
-  border-radius: 9px;
-  color: var(--hub-navy);
-}
-.vh-upcoming b { font-size: 1.18rem; line-height: 1.1; }
-.vh-upcoming a[data-due=true] time { color: #872d3c; background: #fcedee; }
-.vh-upcoming a[data-due=true] strong { color: #872d3c; }
-.vh-upcoming small, .vh-resources small { margin-top: 3px; }
-.vh-note-snippet { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vh-home .vh-resources { grid-area: resources; padding-bottom: 10px; }
-@media (min-width: 770px) {
-  .vh-home .vh-practice {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    max-height: 410px;
-  }
-  .vh-practice .vh-resume { flex: 1 0 auto; }
-  .vh-practice .vh-pick { min-height: 72px; }
-  .vh-practice .vh-resume strong, .vh-practice .vh-pick strong {
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  }
-  .vh-practice .vh-resume > span > span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-  .vh-resources ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 264px), 1fr)); gap: 0 32px; }
-  .vh-resources ul li { border-top: 1px solid #e2e9f2; }
-  .vh-resources .vh-panel-title { margin-bottom: 10px; }
-}
-@media (min-width: 980px) and (max-width: 1100px), (min-width: 770px) and (max-width: 842px) {
-  .vh-home { grid-template-columns: minmax(0, 1fr) minmax(305px, .8fr); }
-  .vh-plan-main img { width: 39%; }
-  .vh-plan-copy { width: 60%; }
-  .vh-resume { gap: 9px; padding-inline: 12px; }
-  .vh-filter { gap: 3px; }
-  .vh-filter button { padding-inline: 8px; }
-}
-@media (max-width: 769px) {
-  .vh-home {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "plan" "practice" "upcoming" "music" "resources";
-    --inset: 18px;
-  }
-  .vh-plan-main { min-height: 168px; }
-  .vh-plan-start { margin-top: 15px; }
-  .vh-home .vh-panel-title h2 { font-size: 1.34rem; }
-  .vh-practice .vh-panel-title { margin-bottom: 12px; }
-  .vh-resume { padding-block: 12px; }
-}
-@media (max-width: 530px) {
-  .vh-home { --inset: 15px; }
-  .vh-plan-main { padding-block: 17px; }
-  .vh-plan-main img { width: 38%; object-position: 33% center; }
-  .vh-plan-copy { width: 62%; }
-  .vh-plan-copy time { font-size: clamp(1.08rem, 5.15vw, 1.42rem); }
-  .vh-day svg { width: 14px; }
-  .vh-home .vh-plan-copy h2 { font-size: .735rem; }
-  .vh-logistics { font-size: .875rem; gap: 6px 10px; }
-  .vh-logistics svg { width: 14px; }
-  .vh-plan-start { font-size: .89rem; padding: 9px 12px; }
-  .vh-plan-body li { min-height: 48px; }
-  .vh-plan-body li > a { gap: 8px; padding-block: 4px; }
-  .vh-home .vh-measure { font-size: .8rem; padding-inline: 6px; }
-  .vh-filter { gap: 2px; justify-content: space-between; }
-  .vh-filter button { padding-inline: 8px; font-size: .84rem; min-height: 44px; }
-  .vh-music-results a span { display: block; }
-}
-@media (max-width: 375px) {
-  .vh-home { --inset: 13px; }
-  .vh-plan-main img { width: 33%; }
-  .vh-plan-copy { width: 68%; }
-  .vh-index { display: none; }
-  .vh-filter button { padding-inline: 5px; font-size: .8rem; }
-  .vh-home .vh-panel-title h2 { font-size: 1.21rem; }
-  .vh-play { width: 42px; height: 42px; }
+@media (max-width: 360px) {
+  .vh-plan-start svg, .vh-music-find svg { display: none; }
+  .vh-filter button { font-size: 13px; }
 }

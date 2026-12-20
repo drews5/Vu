@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, CircleUserRound, LogOut, UserCheck } from 'lucide-react';
+import { ChevronDown, CircleUserRound } from 'lucide-react';
 import '../styles/account-menu.css';
 
 export function AccountMenu({
@@ -78,10 +78,10 @@ export function AccountMenu({
           setOpen(true);
         }}
       >
-        <CircleUserRound size={17} aria-hidden="true" />
+        <CircleUserRound size={18} strokeWidth={1.5} aria-hidden="true" />
         <span className="vu-account-name">{firstName}</span>
         {detectedPart && <span className="vu-account-part">{detectedPart}</span>}
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={18} strokeWidth={1.5} aria-hidden="true" />
       </button>
       {open && (
         <div className="vu-account-popover" id={id} role="menu" aria-label="Account">
@@ -102,7 +102,6 @@ export function AccountMenu({
                 onToggleMemberView();
               }}
             >
-              <UserCheck size={15} aria-hidden="true" />
               <span>{memberView ? 'Exit member preview' : 'Preview as member'}</span>
             </button>
           )}
@@ -116,7 +115,6 @@ export function AccountMenu({
               onSignOut();
             }}
           >
-            <LogOut size={15} aria-hidden="true" />
             <span>Sign out</span>
           </button>
         </div>

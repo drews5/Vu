@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Rehearsal } from './api';
 import type { HubEvent } from './upcomingEvents';
@@ -12,6 +12,7 @@ const daysShort = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+export const scheduleDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const compactDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const fromIso = (value: string) => new Date(value + 'T00:00:00Z');
 const toIso = (date: Date) => date.toISOString().slice(0, 10);
@@ -52,18 +53,13 @@ function tagLabel(category: CalendarCategory, rows: Entry[]) {
 }
 
 function eventDetails(event: HubEvent) {
-  const category = eventCategory(event);
   return (
     <div className="vu-cal-detail-body">
-      <div className="vu-calendar-detail-title">
-        <strong>{event.title}</strong>
-        <span className="vu-calendar-kind" data-type={category}>{category === 'showcase' ? 'Showcase' : 'Event'}</span>
+      <div className="vu-cal-when">
+        <div className="vu-calendar-detail-title"><time dateTime={event.day}>{scheduleDate.format(fromIso(event.day))}</time></div>
+        <p className="vu-cal-meta">{[event.displayTime, event.location].filter(Boolean).join(' · ')}</p>
       </div>
-      <p className="vu-hub-note vu-cal-meta">
-        <span><CalendarDays size={14} aria-hidden="true" /> {event.dateLabel} · {event.displayTime}</span>
-        {event.location && <span><MapPin size={14} aria-hidden="true" /> {event.location}</span>}
-      </p>
-      <Link className="vu-hub-secondary" to={event.path}>Event details</Link>
+      <Link className="vu-cal-start" to={event.path}>{event.title}</Link>
     </div>
   );
 }
@@ -97,17 +93,17 @@ function Agenda({ entries, today, details }: { entries: Entry[]; today: string; 
       <div className="vu-agenda-filters">
         <div className="vu-calendar-view" role="group" aria-label="Date range">
           {[false, true].map(showPast => (
-            <button key={String(showPast)} type="button" className="vu-hub-secondary" aria-pressed={past === showPast}
+            <button key={String(showPast)} type="button" aria-pressed={past === showPast}
               onClick={() => { setPast(showPast); setLimit(pageSize); }}>{showPast ? 'Past' : 'Upcoming'}</button>
           ))}
         </div>
-        <input type="search" aria-label="Search agenda" placeholder="Search songs, rooms or dates"
+        <input type="search" aria-label="Search agenda" placeholder="Search agenda"
           value={query} onChange={event => { setQuery(event.currentTarget.value); setLimit(pageSize); }} />
       </div>
       <p className={matches.length ? 'sr-only' : 'vu-hub-note'} role="status">
-        {matches.length ? `${matches.length} items` : search ? 'No matches in this date range.' : past ? 'No past dates.' : 'No upcoming dates posted.'}
+        {matches.length ? `${matches.length} items` : search ? 'No matches in this date range' : past ? 'No past dates' : 'No upcoming dates posted'}
       </p>
-      <ul className="vu-hub-list vu-hub-dates">
+      <ul className="vu-hub-dates">
         {matches.slice(0, limit).map(entry => (
           <li key={entryKey(entry)}>{'targets' in entry ? details(entry) : eventDetails(entry)}</li>
         ))}
@@ -214,14 +210,14 @@ export function RehearsalCalendar({
           </h3>
           <div className="vu-calendar-nav">
             {awayFromFocus && (
-              <button type="button" className="vu-hub-secondary vu-cal-jump" onClick={jumpToNext}>
+              <button type="button" className="vu-cal-jump" onClick={jumpToNext}>
                 {nextUpcoming ? 'Next up' : 'Today'}
               </button>
             )}
             <div className="vu-cal-arrows" role="group" aria-label={mode === 'semester' ? 'Change semester' : 'Change month'}>
               <button
                 type="button"
-                className="vu-hub-icon-btn"
+                className="vu-cal-arrow"
                 onClick={() => move(-1)}
                 aria-label={mode === 'semester' ? 'Previous semester' : 'Previous month'}
                 title={mode === 'semester' ? 'Previous semester' : 'Previous month'}
@@ -230,7 +226,7 @@ export function RehearsalCalendar({
               </button>
               <button
                 type="button"
-                className="vu-hub-icon-btn"
+                className="vu-cal-arrow"
                 onClick={() => move(1)}
                 aria-label={mode === 'semester' ? 'Next semester' : 'Next month'}
                 title={mode === 'semester' ? 'Next semester' : 'Next month'}
@@ -268,9 +264,6 @@ export function RehearsalCalendar({
                     )}
                   </div>
                   <span className="vu-cal-tag">{tagLabel(primaryCat, day.rows)}</span>
-                  <span className="vu-cal-dots" aria-hidden="true">
-                    {day.categories.map(c => <i key={c} data-dot={c} />)}
-                  </span>
                 </button>
               ) : (
                 <div key={iso} className="vu-calendar-day" data-empty aria-current={iso === today ? 'date' : undefined}>
@@ -331,12 +324,6 @@ export function RehearsalCalendar({
           </div>
         )}
 
-        <ul className="vu-calendar-legend" aria-label="Calendar legend">
-          <li data-cat="rehearsal">Rehearsal</li>
-          <li data-cat="due">Due dates</li>
-          <li data-cat="event">Event</li>
-          <li data-cat="showcase">Showcase</li>
-        </ul>
       </div>
 
       <div className="vu-calendar-details" aria-live="polite" ref={panel}>
@@ -344,7 +331,6 @@ export function RehearsalCalendar({
           <>
             {mode === 'semester' && activeDay && onChangeMode && (
               <div className="vu-semester-detail-nav">
-                <span>{dateLabel.format(fromIso(activeDay))}</span>
                 <button
                   type="button"
                   className="vu-hub-secondary vu-cal-open-month"
@@ -373,13 +359,8 @@ export function RehearsalCalendar({
         ) : (
           <div className="vu-cal-empty-detail">
             <p className="vu-hub-note">
-              No dates posted for {mode === 'semester' ? formatSemesterTitle(semester) : monthLabel.format(beginning)}.
+              No dates posted for {mode === 'semester' ? formatSemesterTitle(semester) : monthLabel.format(beginning)}
             </p>
-            {nextUpcoming && (
-              <button type="button" className="vu-hub-secondary" onClick={jumpToNext}>
-                Next scheduled date
-              </button>
-            )}
           </div>
         )}
       </div>

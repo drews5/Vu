@@ -6,33 +6,23 @@
   min-height: 0;
   width: 100%;
   background: white;
+  font: 400 14px/20px var(--font-body);
+  color: #545e69;
 }
 .vu-opening[data-stage=false] { height: 100dvh; }
 .vu-content-shell > .vu-opening { width: auto; margin-inline: -12px; }
-.vu-opening-top, .vu-opening-bottom {
-  background: #233f5f;
+.vu-opening-top {
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  padding-inline: 16px;
+  color: #1d2229;
+  font-weight: 500;
+  border-bottom: 1px solid #e6e8eb;
 }
-.vu-opening-top {
-  min-height: 56px;
-  color: white;
-  font: 700 1rem var(--font-body);
-  padding-inline: clamp(10px, 1.3vw, 20px);
-}
-.vu-opening-top img { border-radius: 7px; }
-.vu-opening-paper {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  border-top: 1px solid #e2eaf4;
-  margin-top: 4rem;
-}
-.vu-opening-paper .vu-equalizer { animation: vu-opening-show .2s .35s both; }
-.vu-opening-bottom { min-height: 62px; }
+.vu-opening-paper { display: grid; flex: 1; place-items: center; }
+.vu-opening-paper span { animation: vu-opening-show 160ms 900ms both; }
+.vu-opening-bottom { min-height: 56px; border-top: 1px solid #e6e8eb; }
 @keyframes vu-opening-show { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 768px) { .vu-content-shell > .vu-opening { margin-inline: -50px; } }
-@media (max-width: 900px) { .vu-opening-top, .vu-opening-bottom { min-height: 52px; } }
-@media (max-height: 490px) { .vu-opening-top { min-height: 46px; } }
-@media (prefers-reduced-motion: reduce) { .vu-opening-paper :is(.vu-equalizer, .vu-equalizer span) { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .vu-opening-paper span { animation-duration: 0s; } }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, Bookmark, CalendarDays, ChevronRight, FileText, Headphones, Link2, ListMusic, Music2, Repeat2, Search, ShieldCheck, X } from 'lucide-react';
+import { ArrowUpRight, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { matchesSong, songPracticeUrl, type Song } from '../rehearsal/catalog';
 import { targetPracticeUrl, upcomingRehearsals } from '../rehearsal/targets';
@@ -10,7 +10,7 @@ import { rehearsalType } from './rehearsalTypes';
 import { centralDate } from './upcomingEvents';
 import './hub-search.css';
 
-type Result = { path: string; title: string; detail: string; Icon: typeof Search };
+type Result = { path: string; title: string; detail: string };
 
 function plain(value: string) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '');
@@ -35,8 +35,8 @@ function passages(query: string, songs: Song[], last?: Song): Result[] {
     };
     const detail = [label, song.collection].filter(Boolean).join(' · ');
     return [
-      { path: targetPracticeUrl(target), title: 'Open ' + song.title, detail, Icon: Music2 },
-      ...(end ? [{ path: targetPracticeUrl(target, true), title: 'Loop ' + song.title, detail, Icon: Repeat2 }] : []),
+      { path: targetPracticeUrl(target), title: 'Open ' + song.title, detail },
+      ...(end ? [{ path: targetPracticeUrl(target, true), title: 'Loop ' + song.title, detail }] : []),
     ];
   });
 }
@@ -56,30 +56,30 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
     return term.split(/\s+/).every(word => haystack.includes(word));
   };
   const pages: Result[] = [
-    { path: '/s?view=rehearsals', title: 'Schedule', detail: 'Calendar and rehearsal notes', Icon: CalendarDays },
-    { path: '/s?view=forms', title: 'Forms', detail: 'Open forms and song voting', Icon: FileText },
-    { path: '/rehearsal?library=1', title: 'Practice room', detail: 'Song library and scores', Icon: Headphones },
-    { path: '/rehearsal?queue=1', title: 'Practice queue', detail: 'Your saved order', Icon: ListMusic },
+    { path: '/s?view=rehearsals', title: 'Schedule', detail: 'Calendar and rehearsal notes' },
+    { path: '/s?view=forms', title: 'Forms', detail: 'Open forms and song voting' },
+    { path: '/rehearsal?library=1', title: 'Practice room', detail: 'Song library and scores' },
+    { path: '/rehearsal?queue=1', title: 'Practice queue', detail: 'Your saved order' },
     ...(officer ? [
-      { path: '/s?view=officers', title: 'Officer tools', detail: 'Edit rehearsals', Icon: ShieldCheck },
-      { path: '/s?view=officers&tool=links', title: 'Edit links', detail: 'Member resources', Icon: Link2 },
-      { path: '/rehearsal?upload=1', title: 'Upload song', detail: 'Practice room', Icon: Music2 },
+      { path: '/s?view=officers', title: 'Officer tools', detail: 'Edit rehearsals' },
+      { path: '/s?view=officers&tool=links', title: 'Edit links', detail: 'Member resources' },
+      { path: '/rehearsal?upload=1', title: 'Upload song', detail: 'Practice room' },
     ] : []),
   ];
   const cues: Result[] = music.bookmarks.map(mark => ({
-    path: mark.path, title: mark.title, detail: mark.song.title + ' · ' + mark.position, Icon: Bookmark,
+    path: mark.path, title: mark.title, detail: mark.song.title + ' · ' + mark.position,
   }));
   const links: Result[] = mergeQuickLinks(resources).flatMap(link => {
     const path = httpsLink(link.url);
-    return path ? [{ path, title: link.label, detail: link.detail || new URL(path).hostname, Icon: Link2 }] : [];
+    return path ? [{ path, title: link.label, detail: link.detail || new URL(path).hostname }] : [];
   });
   const dates: Result[] = upcomingRehearsals(rehearsals, centralDate()).map(item => ({
     path: '/s?view=rehearsals&day=' + item.day, title: rehearsalType(item) + ' · ' + new Date(item.day + 'T00:00:00Z')
       .toLocaleDateString('en-US', { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' }),
-    detail: [item.room, item.time, item.targets].filter(Boolean).join(' · '), Icon: CalendarDays,
+    detail: [item.room, item.time, item.targets].filter(Boolean).join(' · '),
   }));
   const tracks: Result[] = (term ? songs.filter(song => matchesSong(song, term)) : music.recent.slice(0, 3))
-    .map(song => ({ path: songPracticeUrl(song, songs), title: song.title, detail: song.collection, Icon: Music2 }));
+    .map(song => ({ path: songPracticeUrl(song, songs), title: song.title, detail: song.collection }));
 
   const groups = [
     { label: 'Go to measure', rows: passages(query, songs, music.last) },
@@ -114,24 +114,24 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
   return <dialog className="vh-search" ref={dialog} onKeyDown={navigate}
     onCancel={close} onClick={event => { if (event.target === dialog.current) close(); }} aria-label="Search the hub">
     <div className="vh-query">
-      <Search size={21} aria-hidden="true" />
+      <Search size={18} strokeWidth={1.5} aria-hidden="true" />
       <input type="search" value={query} autoComplete="off" ref={input}
-        aria-label="Search songs, bookmarks, dates and links" placeholder="Songs, bookmarks, dates, links…"
+        aria-label="Search songs, bookmarks, dates and links" placeholder="Search the hub"
         onChange={event => { setQuery(event.target.value); resultsRef.current?.scrollTo(0, 0); }} />
-      <button type="button" aria-label="Close search" onClick={close}><X size={19} /></button>
+      <button type="button" aria-label="Close search" onClick={close}>Close</button>
     </div>
     <div className="vh-results" ref={resultsRef}>
       {!term && !!songs.length && <p className="vh-search-hint">
-        Jump to a passage with “{(music.last ?? songs[0]).title} m. 12–16”.
+        Try “{(music.last ?? songs[0]).title} m. 12–16” to open a passage
       </p>}
       {groups.every(group => !group.rows.length) && <p role="status">No matches. Try a song, room or link name.</p>}
       {groups.map(group => group.rows.length > 0 && <section key={group.label}>
         <h2>{group.label}</h2>
-        {group.rows.map(({ title, detail, path, Icon }, i) => {
+        {group.rows.map(({ title, detail, path }, i) => {
           const outside = path.startsWith('https:');
           const content = <>
-            <Icon size={18} aria-hidden="true" /><span><strong>{title}</strong><small>{detail}</small></span>
-            {outside ? <ArrowUpRight size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
+            <span><strong>{title}</strong><small>{detail}</small></span>
+            {outside && <ArrowUpRight size={18} strokeWidth={1.5} aria-hidden="true" />}
           </>;
           return outside ? <a key={path + i} onClick={close} href={path} target="_blank" rel="noreferrer">{content}</a> :
             <Link key={path + i} onClick={close} to={path}>{content}</Link>;

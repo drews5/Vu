@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, Eye, EyeOff, Headphones } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import photo from '../assets/icca-2025.webp';
 import { readRoster, type RosterEntry } from './api';
 import { getLocalHubEvents } from './upcomingEvents';
 import { isListedEventUpcoming } from '../utils/eventDate';
@@ -45,7 +44,7 @@ function MemberForm({ submit, busy }: {
     <label>Your name
       <select name="username" required value={id} disabled={loading || busy} autoComplete="username"
         onChange={event => { setId(event.target.value); setShow(false); }}>
-        <option value="">{loading ? 'Loading roster…' : 'Choose your name'}</option>
+        <option value="">Choose your name</option>
         {members.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
       </select>
     </label>
@@ -56,19 +55,18 @@ function MemberForm({ submit, busy }: {
           maxLength={72} disabled={!member || busy} required autoComplete={member && !member.claimed ? 'new-password' : 'current-password'} />
         <button type="button" aria-label={show ? 'Hide password' : 'Show password'} disabled={!member || busy}
           onClick={() => setShow(value => !value)}>
-          {show ? <EyeOff size={18} /> : <Eye size={18} />}
+          {show ? <EyeOff size={18} strokeWidth={1.5} /> : <Eye size={18} strokeWidth={1.5} />}
         </button>
       </div>
-      {member && !member.claimed && <p className="vu-hub-note">Use at least 8 characters.</p>}
+      {member && !member.claimed && <p className="vu-hub-note">Use at least 8 characters</p>}
     </div>
     {member && !member.claimed && member.requiresSetup && <label key={id + '-setup'}>Officer setup code
       <input name="setup" type="password" autoComplete="off" maxLength={32} required />
     </label>}
     <button className="vu-hub-button vu-hub-full" disabled={!member || busy || loading}>
       {busy ? 'Signing in…' : member && !member.claimed ? 'Set password' : 'Sign in'}
-      <ArrowRight size={17} aria-hidden="true" />
     </button>
-    <p className="vu-hub-note">Missing from the list or forgot your password? Ask an officer.</p>
+    <p className="vu-hub-note">Ask an officer for roster or password help.</p>
   </form>;
 }
 
@@ -77,27 +75,18 @@ export default function HubSignIn({ busy, submit, remembered, retrySession, sign
   remembered: boolean; retrySession: () => Promise<void>; signOut: () => void; forRehearsal: boolean; error: string;
 }) {
   const next = getLocalHubEvents().find(event => isListedEventUpcoming(event.slug, new Date(event.timestamp)));
-  return <div className="vh-door">
-    <div className="vh-performance">
-      <img src={photo} alt="Vocal U performing at the ICCA" />
-      <Link to="/"><ArrowLeft size={16} aria-hidden="true" /> Vocal U website</Link>
+  return <section className="vh-credentials">
+    <Link className="vh-site" to="/" aria-label="Vocal U website">Vocal U A Cappella</Link>
+    <h1>{forRehearsal ? 'Practice room' : 'Member Hub'}</h1>
+    {error && <div className="vu-hub-banner" role="alert">{error}</div>}
+    {remembered ? <div className="vu-hub-actions">
+      <button className="vu-hub-button" onClick={() => void retrySession()}>Retry</button>
+      <button className="vu-hub-secondary" onClick={signOut}>Sign out</button>
+    </div> : <MemberForm busy={busy} submit={submit} />}
+    <div className="vh-guest-links">
+      <Link to="/alumni/all-for-us">Try the practice room</Link>
+      <Link to={next?.path ?? '/events'}>
+        {next ? next.title + ' · ' + next.dateLabel : 'Public events'}</Link>
     </div>
-    <section className="vh-credentials">
-      <div className="vh-identity">
-        <img src="/app-icon-192.png" width={48} height={48} alt="" />
-        <span>Vocal U A Cappella</span>
-      </div>
-      <h1>{forRehearsal ? 'Practice room' : 'Member Hub'}</h1>
-      {error && <div className="vu-hub-banner" role="alert">{error}</div>}
-      {remembered ? <div className="vu-hub-actions">
-        <button className="vu-hub-button" onClick={() => void retrySession()}>Retry</button>
-        <button className="vu-hub-secondary" onClick={signOut}>Sign out</button>
-      </div> : <MemberForm busy={busy} submit={submit} />}
-      <div className="vh-guest-links">
-        <Link to="/alumni/all-for-us"><Headphones size={17} aria-hidden="true" />Try the practice room</Link>
-        <Link to={next?.path ?? '/events'}><CalendarDays size={17} aria-hidden="true" />
-          {next ? next.title + ' · ' + next.dateLabel : 'Public events'}</Link>
-      </div>
-    </section>
-  </div>;
+  </section>;
 }

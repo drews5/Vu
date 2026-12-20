@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2, X } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openScoreDocument } from './scoreDocument';
@@ -32,7 +32,7 @@ const noSpots: NoteSpot[] = [];
 const noHeat: ProblemSpotCoord[] = [];
 const noStrokes: DrawStroke[] = [];
 
-const ZOOM_PRESETS = [75, 90, 100, 115, 130, 150, 175, 200];
+const ZOOM_PRESETS = [60, 75, 90, 100, 115, 130, 150, 175, 200];
 
 function heatColor(intensity: number): string {
   if (intensity >= 0.7) return 'rgba(239, 68, 68, 0.36)';
@@ -400,6 +400,7 @@ const ScorePage = memo(function ScorePage({
 });
 
 type ScoreProps = {
+  sectionsMenu?: ReactNode;
   opening?: string;
   songId: string;
   file: MusicFile;
@@ -439,7 +440,7 @@ const estimate = (page: number, pages: number, duration: number) => duration * (
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export function Score({
-  opening, songId, file, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
+  sectionsMenu, opening, songId, file, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
   onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange,
@@ -874,43 +875,67 @@ export function Score({
 
   return (
     <section className="vu-score" ref={scoreRootRef} aria-label="Sheet music">
-      <div className="vu-corner-left-bar">
-        {count > 0 && (
-          <div
-            className="vu-corner-page-wrap"
-            ref={pageMenuRef}
-          >
-            <button
-              type="button"
-              className="vu-corner-page"
-              aria-label={`Page ${page} of ${count}. Select page.`}
-              aria-expanded={pageMenuOpen}
-              aria-haspopup="menu"
-              onClick={() => setPageMenuOpen(open => !open)}
+      <div className="vu-score-tools" role="group" aria-label="Score controls">
+        <div className="vu-corner-left-bar">
+          {count > 0 && (
+            <div
+              className="vu-corner-page-wrap"
+              ref={pageMenuRef}
             >
-              <span className="vu-tool-name">Page</span>
-              <span className="vu-position-count">{page}<span className="vu-position-total">/{count}</span></span>
-              <ChevronDown size={11} aria-hidden="true" />
-            </button>
-            {pageMenuOpen && (
-              <ScoreMenu label="Jump to page" close={() => setPageMenuOpen(false)}>
-                {pageOptions.map(opt => (
-                  <button
-                    key={opt.page}
-                    type="button"
-                    role="menuitem" tabIndex={-1}
-                    aria-current={opt.page === page ? 'page' : undefined}
-                    onClick={() => scrollToPageElement(opt.page)}
-                  >
-                    <strong>Page {opt.page}</strong>
-                    {opt.section && <span>{opt.section}</span>}
-                  </button>
-                ))}
-              </ScoreMenu>
-            )}
-          </div>
-        )}
-
+              <button
+                type="button"
+                className="vu-corner-page"
+                aria-label={`Page ${page} of ${count}. Select page.`}
+                aria-expanded={pageMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setPageMenuOpen(open => !open)}
+              >
+                <span className="vu-tool-name">Page</span>
+                <span className="vu-position-count">{page}<span className="vu-position-total">/{count}</span></span>
+                <ChevronDown size={18} aria-hidden="true" />
+              </button>
+              {pageMenuOpen && (
+                <ScoreMenu label="Jump to page" close={() => setPageMenuOpen(false)}>
+                  {pageOptions.map(opt => (
+                    <button
+                      key={opt.page}
+                      type="button"
+                      role="menuitem" tabIndex={-1}
+                      aria-current={opt.page === page ? 'page' : undefined}
+                      onClick={() => scrollToPageElement(opt.page)}
+                    >
+                      <strong>Page {opt.page}</strong>
+                      {opt.section && <span>{opt.section}</span>}
+                    </button>
+                  ))}
+                </ScoreMenu>
+              )}
+            </div>
+          )}
+          {sectionsMenu && <div className="vu-score-sections">{sectionsMenu}</div>}
+        </div>
+        <CornerMeasureControl
+          measure={measure}
+          totalMeasures={totalMeasures}
+          directorMode={directorMode}
+          isMoving={isMoving}
+          onSelectAndScroll={parsed => {
+            setSelection(undefined);
+            if (!isMoving) {
+              changeFollow(true);
+              seekPlayhead(parsed);
+              scrollToMeasureVisual(parsed);
+            } else {
+              changeFollow(false);
+              scrollToMeasureVisual(parsed);
+            }
+          }}
+          onScrubMeasure={targetM => {
+            changeFollow(true);
+            seekPlayhead(targetM);
+          }}
+          onNudgeMeasureTime={onNudgeMeasureTime}
+        />
         <CornerDrawControl
           drawOpen={drawOpen}
           drawTool={drawTool}
@@ -921,6 +946,7 @@ export function Score({
             setDrawOpen(next);
             if (next) {
               setPinNoteMode(false);
+              setSelection(undefined);
               if (!drawTool) setDrawTool('pen');
             } else {
               setDrawTool(null);
@@ -938,72 +964,48 @@ export function Score({
           onUndo={undoPdfStroke}
           onClear={() => persistStrokes(drawStrokes.filter(s => s.page === 0))}
         />
-      </div>
-
-      <div
-        className="vu-corner-zoom-wrap"
-        ref={zoomMenuRef}
-      >
-        <div className="vu-corner-zoom" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
-            <Minus size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="vu-zoom-percent-btn"
-            aria-label="Choose zoom percentage" aria-haspopup="menu"
-            aria-expanded={zoomMenuOpen}
-            onClick={() => setZoomMenuOpen(open => !open)}
-          >
-            {zoom}%
-          </button>
-          <button type="button" aria-label="Zoom in" onClick={() => setZoom(v => Math.min(200, v + 15))} disabled={zoom >= 200}>
-            <Plus size={14} aria-hidden="true" />
-          </button>
+        <div
+          className="vu-corner-zoom-wrap"
+          ref={zoomMenuRef}
+        >
+          <div className="vu-corner-zoom" role="group" aria-label="Zoom">
+            <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
+              <Minus size={18} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="vu-zoom-percent-btn"
+              aria-label="Choose zoom percentage" aria-haspopup="menu"
+              aria-expanded={zoomMenuOpen}
+              onClick={() => setZoomMenuOpen(open => !open)}
+            >
+              {zoom}%
+            </button>
+            <button type="button" aria-label="Zoom in" onClick={() => setZoom(v => Math.min(200, v + 15))} disabled={zoom >= 200}>
+              <Plus size={18} aria-hidden="true" />
+            </button>
+          </div>
+          {zoomMenuOpen && (
+            <ScoreMenu label="Zoom presets" right close={() => setZoomMenuOpen(false)}>
+              {ZOOM_PRESETS.map(preset => (
+                <button
+                  key={preset}
+                  type="button"
+                  role="menuitem" tabIndex={-1}
+                  aria-current={preset === zoom ? 'true' : undefined}
+                  onClick={() => { setZoom(preset); setZoomMenuOpen(false); }}
+                >
+                  {preset === 100 ? '100% (Fit)' : `${preset}%`}
+                </button>
+              ))}
+            </ScoreMenu>
+          )}
         </div>
-        {zoomMenuOpen && (
-          <ScoreMenu label="Zoom presets" right close={() => setZoomMenuOpen(false)}>
-            {ZOOM_PRESETS.map(preset => (
-              <button
-                key={preset}
-                type="button"
-                role="menuitem" tabIndex={-1}
-                aria-current={preset === zoom ? 'true' : undefined}
-                onClick={() => { setZoom(preset); setZoomMenuOpen(false); }}
-              >
-                {preset === 100 ? '100% (Fit)' : `${preset}%`}
-              </button>
-            ))}
-          </ScoreMenu>
-        )}
       </div>
-
-      <CornerMeasureControl
-        measure={measure}
-        totalMeasures={totalMeasures}
-        directorMode={directorMode}
-        isMoving={isMoving}
-        onSelectAndScroll={parsed => {
-          setSelection(undefined);
-          if (!isMoving) {
-            changeFollow(true);
-            seekPlayhead(parsed);
-            scrollToMeasureVisual(parsed);
-          } else {
-            changeFollow(false);
-            scrollToMeasureVisual(parsed);
-          }
-        }}
-        onScrubMeasure={targetM => {
-          changeFollow(true);
-          seekPlayhead(targetM);
-        }}
-        onNudgeMeasureTime={onNudgeMeasureTime}
-      />
 
       {dragRange && (
         <div className="vu-drag-loop-badge" role="status">
-          <Repeat2 size={13} aria-hidden="true" />
+          <Repeat2 size={18} aria-hidden="true" />
           <span>
             {dragRange[0] === dragRange[1]
               ? `Drag to loop from m. ${dragRange[0]}`
@@ -1014,8 +1016,8 @@ export function Score({
 
       {pendingLoopMeasure != null && !dragRange && (
         <div className="vu-drag-loop-badge is-interactive" role="status">
-          <Repeat2 size={13} aria-hidden="true" />
-          <span>Loop from m. {pendingLoopMeasure}. Click another measure</span>
+          <Repeat2 size={18} aria-hidden="true" />
+          <span>Choose the last measure for the loop from m. {pendingLoopMeasure}</span>
           {onCancelPendingLoop && (
             <button
               type="button"
@@ -1024,7 +1026,7 @@ export function Score({
               title="Cancel"
               onClick={onCancelPendingLoop}
             >
-              <X size={12} aria-hidden="true" />
+              <X size={18} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -1032,7 +1034,7 @@ export function Score({
 
       {!follow && selectedMeasure === undefined && !dragRange && pendingLoopMeasure == null && (
         <button type="button" className="vu-resume-follow" onClick={() => { changeFollow(true); scrollToActive(false); }}>
-          <LocateFixed size={14} aria-hidden="true" /> Follow
+          <LocateFixed size={18} aria-hidden="true" /> Follow
         </button>
       )}
 

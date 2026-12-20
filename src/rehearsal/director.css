@@ -1,0 +1,61 @@
+.vu-director-head, .vu-director-sync-card, .vu-director-row-head,
+.vu-director-mark-item, .vu-director-recap-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vu-director-head > div { flex: 1; min-width: 0; }
+.vu-director-head strong { display: block; font-size: 16px; }
+.vu-director-head span {
+  display: block;
+  font-size: 13px;
+  color: var(--subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vu-director-popover :is(button,summary) { min-height: 44px; min-width: 44px; }
+.vu-director-sync-info small, .vu-director-recap-item small, .vu-director-meta,
+.vu-director-empty, .vu-director-saved { display: block; font-size: 13px; color: var(--subtle); }
+.vu-director-live-btn { border-radius: 8px; padding: 4px 16px; background: var(--ink); color: #fff; }
+.vu-director-live-btn.is-on { color: #932a21; background: #fff; border: 1px solid currentColor; }
+.vu-director-check { display: flex; gap: 8px; min-height: 44px; align-items: center; cursor: pointer; font-size: 14px; }
+.vu-director-check input { width: 17px; height: 17px; accent-color: var(--ink); }
+.vu-director-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--edge); }
+.vu-director-tabs button { flex: 1; font-size: 14px; border-bottom: 2px solid transparent; color: var(--subtle); }
+.vu-director-tabs button[aria-pressed=true] { border-color: currentColor; color: var(--ink); font-weight: 600; }
+.vu-director-section, div.vu-director-subbox, .vu-director-recap-form {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+}
+.vu-director-section .vu-popover-label { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.vu-director-subbox:not(:first-child) { border-top: 1px solid var(--edge); padding-top: 8px; }
+.vu-director-subbox summary { cursor: pointer; line-height: 44px; color: var(--ink); }
+.vu-director-callouts { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+.vu-director-cue-btn, .vu-director-stamp-row button {
+  border: 1px solid var(--edge); border-radius: 7px; font-size: 14px; background: #fff;
+}
+.vu-director-stamp-row, .vu-director-tap-row, .vu-director-recap-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.vu-director-stamp-row button { padding: 4px 8px; }
+.vu-director-form-row { display: flex; gap: 8px; }
+.vu-director-form-row input, .vu-director-subbox textarea {
+  flex: 1; min-width: 0; width: 100%; resize: vertical; padding: 9px;
+  border: 1px solid #cbd0d6; border-radius: 8px; color: var(--ink);
+}
+.vu-director-popover .vu-primary { background: var(--ink); }
+.vu-director-popover .vu-director-save-btn { justify-self: start; }
+.vu-director-mark-item, .vu-director-recap-item { border-top: 1px solid var(--edge); padding-block: 6px; }
+.vu-director-mark-item button:first-child, .vu-director-recap-item > div {
+  flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere;
+}
+.vu-director-mark-item span { display: block; color: var(--subtle); font-size: 13px; }
+.vu-director-recap-item p { margin: 0; font-size: 14px; white-space: pre-wrap; }
+.vu-director-mark-item button:last-child:not(:first-child), .vu-director-recap-item button {
+  display: grid; place-items: center;
+}
+@media (max-width: 700px) {
+  .vu-rehearsal .vu-director-form-row input[type=text], .vu-director-subbox textarea { font-size: 16px; }
+}
