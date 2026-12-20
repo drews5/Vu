@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { gzipSync, gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync, deflateSync, crc32 } from 'node:zlib';
 import { PGlite } from '@electric-sql/pglite';
 
 const dir = 'supabase/migrations/';
 const migrations = readdirSync(dir).filter(name =>
   /^(20261128|20261130|20261220080305)/.test(name) ||
-  /_(member_bootstrap|member_live_notice|score_editions|score_openings)\.sql$/.test(name)
+  /_(member_bootstrap|member_live_notice|score_editions|score_openings|publish_score_opening)\.sql$/.test(name)
 ).sort();
 const db = new PGlite();
 const [member, officer, revoked, expired] = [1, 2, 3, 4].map(i => String(i).repeat(32));
@@ -27,6 +27,27 @@ function sample(layout) {
   head.writeUInt32BE(meta.length, 4);
   return Buffer.concat([head, meta, Buffer.from('%PDF-1.5\n%Sample\n%%EOF\n')]).toString('base64');
 }
+
+// Produce a real non-interlaced grayscale PNG, including chunk checksums.
+function preview(width = 640, height = 800) {
+  function chunk(name, data = Buffer.alloc(0)) {
+    const bytes = Buffer.alloc(data.length + 12);
+    bytes.writeUInt32BE(data.length);
+    bytes.write(name, 4);
+    data.copy(bytes, 8);
+    bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4);
+    return bytes;
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header[8] = 1;
+  const raster = Buffer.alloc(height * (1 + Math.ceil(width / 8)));
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(raster)), chunk('IEND')]).toString('base64');
+}
+const publish = (token, key, layout, data) => scalar(
+  'select public.vu_hub_publish_opening($1,$2,$3,$4)', [token, key, layout, data]);
 
 async function verify() {
   await db.exec('create role anon; create role authenticated;');
@@ -49,10 +70,16 @@ async function verify() {
     and p.oid in ('vu_hub.score_edition(text,text,int,int,text)'::regprocedure,
       'public.vu_hub_score_edition(text,text,int,int,text)'::regprocedure)
   `), 0);
-  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(64)]).toString('base64');
+  const png = preview();
+  assert.equal(await scalar("select prosecdef from pg_proc where oid='public.vu_hub_publish_opening(text,text,int,text)'::regprocedure"), false);
+  assert.equal(await scalar(`
+    select count(*)::int from pg_proc p, lateral aclexplode(p.proacl) a where a.grantee = 0
+    and p.oid in ('vu_hub.publish_opening(text,text,int,text)'::regprocedure,
+      'public.vu_hub_publish_opening(text,text,int,text)'::regprocedure)
+  `), 0);
   const cover = source('mscz');
   const hidden = source('pdf');
-  await db.query("insert into vu_hub.score_openings values ($1,2,decode($2,'base64')), ($3,0,decode($2,'base64'))",
+  await db.query("insert into vu_hub.score_openings(file_key, layout, image) values ($1,2,decode($2,'base64')), ($3,0,decode($2,'base64'))",
     [cover, png, hidden]);
   await db.query("insert into vu_hub.removed_practice_songs(song_id) values($1)", [hidden.split('/')[0]]);
   const sheets = (token, mode = 2, view = 'practice') => scalar(
@@ -67,8 +94,15 @@ async function verify() {
     assert.deepEqual((await sheets(member)).openings, { [cover + ':2']: png });
     assert.deepEqual((await sheets(member, 1)).openings, {});
     assert.equal((await scalar("select public.vu_hub_bootstrap($1,'practice')", [member])).openings, undefined);
-    await db.exec('reset role');
-    await db.exec('set role ' + role);
+    await assert.rejects(() => scalar('select * from vu_hub.opening_writes'), { code: '42501' });
+    await assert.rejects(() => scalar('select vu_hub.publish_opening($1,$2,0,$3)', [officer, hidden, png]), { code: '42501' });
+    for (const token of [null, '', 'invalid', revoked, expired])
+      await assert.rejects(() => publish(token, hidden, 0, png), { code: 'PT401' });
+    await assert.rejects(() => publish(member, cover, 2, png), { code: 'PT403' });
+    await scalar('select public.vu_hub_set_member_view($1,true)', [officer]);
+    await assert.rejects(() => publish(officer, cover, 2, png), { code: 'PT403' });
+    await scalar('select public.vu_hub_set_member_view($1,false)', [officer]);
+    assert.equal(await publish(officer, hidden, 0, png), null);
     const key = source(role === 'anon' ? 'mscz' : 'mscx');
     await assert.rejects(() => scalar('select * from vu_hub.score_editions'), { code: '42501' });
     await assert.rejects(() => scalar('select vu_hub.score_edition($1, $2, 2, 1, null)', [member, key]), { code: '42501' });
@@ -96,6 +130,32 @@ async function verify() {
       assert.equal(await edition(officer, key, mode, 1, sample(3-mode)), 'ready');
       assert.equal(await edition(member, key, mode), sample(mode));
     }
+    const pdf = key.split('/')[0] + '/' + randomUUID() + '.pdf';
+    for (const [bad, layout] of [[null,0], ['a.pdf',0], [key,0], [key,3], [key,null],
+      [pdf,1], [pdf,2], [pdf.replace('/', '//'),0], [source('mscz'),1]]) {
+      await assert.rejects(() => publish(officer, bad, layout, png), { code: 'PT400' });
+    }
+    const corrupt = offset => {
+      const bytes = Buffer.from(png,'base64');
+      bytes[offset] ^= 1;
+      return bytes.toString('base64');
+    };
+    for (const bad of [null, '', '!!!', 'A'.repeat(53337), Buffer.alloc(40001).toString('base64'),
+      preview(199,100), preview(1025,100), preview(200,99), preview(200,2049),
+      ...[0,10,16,20,24,25,28,35,38,Buffer.from(png,'base64').length - 1].map(corrupt)]) {
+      await assert.rejects(() => publish(officer,pdf,0,bad), { code: 'PT400' });
+    }
+    assert.equal(await publish(officer,pdf,0,png), 'ready');
+    assert.equal((await sheets(member,1)).openings[pdf + ':0'], png);
+    const small = preview(200,100), large = preview(1024,2048);
+    assert.equal(await publish(officer,key,1,small), 'ready');
+    assert.equal(await publish(officer,key,2,small), 'ready');
+    assert.equal(await publish(officer,key,2,large), 'ready');
+    assert.deepEqual((await sheets(member,1)).openings, { [key + ':1']: small });
+    assert.deepEqual((await sheets(member,2)).openings, { [cover + ':2']: png, [key + ':2']: large });
+    assert.equal(await publish(officer,pdf,0,png), 'ready');
+    assert.deepEqual((await sheets(member,1)).openings, { [pdf + ':0']: png });
+    assert.deepEqual((await sheets(member,2)).openings, { [cover + ':2']: png, [pdf + ':0']: png });
     await db.exec('reset role');
     await db.query('insert into vu_hub.removed_practice_songs(song_id) values ($1)', [key.split('/')[0]]);
     await db.exec('set role ' + role);
@@ -146,6 +206,45 @@ async function verify() {
     await db.exec('reset role');
     console.log('PASS', records.length, 'real editions,', total, 'bytes,', bars, 'bars,', singles, 'single-system pages and', pairs, 'compact pages');
   }
+  // Optional private fixture, used together with EDITIONS. No assets in git.
+  if (process.env.OPENINGS) {
+    const records = JSON.parse(readFileSync(process.env.OPENINGS, 'utf8'));
+    await db.exec('set role anon');
+    for (const { key, layout, data, size, hash } of records) {
+      const bytes = Buffer.from(data, 'base64');
+      assert.equal(bytes.length, size);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), hash);
+      assert.equal(await publish(officer, key, layout, data), 'ready');
+      const pages = (await sheets(member, layout || 2)).openings;
+      assert.ok(pages[key + ':' + layout] === data, 'The new opening did not round-trip');
+    }
+    await db.exec('reset role');
+    console.log('PASS', records.length, 'real previews through officer writes and member bootstrap.');
+  }
+  // Seed oversized history, then ensure both the most recent and last-used
+  // songs survive the byte cap. Replacing a song counts toward the write limit.
+  const newest = source('pdf'), resumed = source('pdf');
+  await db.query("insert into vu_hub.score_openings(file_key,layout,image,published_at) values($1,0,decode($2,'base64'),'-infinity')", [resumed,png]);
+  await db.query(`
+    insert into vu_hub.practice_settings(member_id,key,value)
+    select id,'last-song',to_jsonb($1::text) from vu_hub.members where name='Test singer 1'
+  `, [resumed.split('/')[0]]);
+  await db.exec(`
+    insert into vu_hub.score_openings(file_key,layout,image)
+    select gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.pdf',0,
+      decode('89504e470d0a1a0a','hex') || decode(repeat('00',39992),'hex')
+    from generate_series(1,6);
+    update vu_hub.opening_writes set writes=119;
+    set role anon;
+  `);
+  assert.equal(await publish(officer,newest,0,png), 'ready');
+  await assert.rejects(() => publish(officer,newest,0,preview(200,100)), { code: 'PT429' });
+  const pages = (await sheets(member)).openings;
+  assert.equal(pages[resumed + ':0'], png);
+  assert.equal(pages[newest + ':0'], png);
+  assert.ok(Object.values(pages).reduce((sum,x) => sum+Buffer.from(x,'base64').length,0) <= 180000);
+  await db.exec('reset role');
+  console.log('PASS opening replacement, rate limit, last-song priority and bootstrap byte cap.');
   await db.exec(`
     insert into vu_hub.score_editions(source_key,layout,version,payload)
     select gen_random_uuid()::text || '/' || gen_random_uuid()::text || '.mscz', 2, 1, convert_to('VUE1' || repeat('0',40), 'UTF8')

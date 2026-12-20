@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'r
 import { Check, FileAudio, FileMusic, FileText, Plus, Trash2, Upload as UploadIcon, X } from 'lucide-react';
 import { unzip } from 'fflate';
 import { formatChartSections } from './chart';
+import { readMemberSession } from '../memberHub/session';
 import { publishEditions } from './scoreEdition';
 import { deleteSong, fileUrl, inferLabel, publishSong, uploadFile, type MusicFile, type Song } from './catalog';
 
@@ -193,6 +194,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
     if (!valid || busy) return;
     setBusy('publishing');
     setError('');
+    const publisher = readMemberSession();
     const done = new Set(files.filter(draft => draft.saved).map(draft => draft.item.key));
     setUploaded(done.size);
     try {
@@ -211,7 +213,15 @@ export function Upload({ collections, song: initialSong, close, published, delet
       const local = source && files.find(draft => draft.item.key === source.key)?.file;
       // The catalog write succeeded. Build both reader layouts in the
       // background only for a new or replaced source, including retries.
-      if (source && local) void publishEditions(source, local).catch(() => {});
+      if (publisher && publisher === readMemberSession()) {
+        if (source && local) void publishEditions(source, local).catch(() => {});
+        if (!source) {
+          const key = song.files.find(item => item.kind === 'score')?.key;
+          const pdf = key && files.find(draft => draft.item.key === key)?.file;
+          if (key && pdf) void import('./publishOpening')
+            .then(m => m.publishOpening(publisher, key, 0, pdf)).catch(() => {});
+        }
+      }
       published(song);
     } catch (reason) {
       setFiles(rows => rows.map(draft => ({ ...draft, saved: done.has(draft.item.key) })));

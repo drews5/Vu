@@ -191,19 +191,26 @@ const fallbackStyles = `<style>
 </style>
 <noscript><style>[data-vu-prerender] { display: block; color: #2B4C6F; }</style></noscript>`;
 
-// Start fetching the correct route and its backend client during HTML parsing.
+// Start only the route and the shared modules it imports on every visit.
+// The full Supabase SDK is loaded on demand for realtime features.
 const assets = await readdir(resolve(buildDir, 'assets'));
+const memberModules = ['usage', 'supabaseConfig'];
 function preloadEntries(path) {
-  const names = path === '/s' ? ['MemberHub', 'supabase']
-    : path === '/rehearsal' ? ['Rehearsal', 'supabase']
-    : path === '/alumni/all-for-us' ? ['Rehearsal', 'Player']
+  const alumni = path === '/alumni/all-for-us';
+  const names = path === '/s' ? ['MemberHub', ...memberModules]
+    : path === '/rehearsal' ? ['Rehearsal', ...memberModules]
+    : alumni ? ['Rehearsal', 'Player', ...memberModules]
     : path === '/merch' ? [] : ['PublicLayout'];
-  return names.flatMap(name => assets
+  // Vite requests lazy styles with anonymous CORS. The preload must match
+  // that credentials mode, otherwise Chromium fetches the stylesheet twice.
+  const entries = names.flatMap(name => assets
     .filter(file => file.startsWith(name + '-') && (file.endsWith('.js') || file.endsWith('.css')))
     .map(file => file.endsWith('.js')
       ? `<link rel="modulepreload" crossorigin href="/assets/${file}" />`
-      : `<link rel="preload" as="style" href="/assets/${file}" />`)
-  ).join('\n');
+      : `<link rel="preload" as="style" crossorigin href="/assets/${file}" />`)
+  );
+  if (alumni) entries.push('<link rel="preload" as="image" href="/practice/all-for-us/opening-v1.png" fetchpriority="high" />');
+  return entries.join('\n');
 }
 
 for (const page of pages) {

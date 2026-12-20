@@ -25,7 +25,17 @@ export function acceptOpenings(token: string, layout?: 1 | 2, pages?: Record<str
   openings = { token, layout, pages };
 }
 
+export function rememberOpening(token: string, key: string, layout: number, image: string) {
+  if (openings?.token === token && (!layout || layout === openings.layout)) {
+    openings.pages[key + ':' + layout] = image;
+  }
+}
+
 export function firstSheet(key: string | undefined, layout: number) {
+  // The two public alumni PDFs have their own small, static images. Never
+  // use a member's cached arrangement for a public song of the same name.
+  if (key === '/practice/all-for-us/All%20For%20Us%20FINAL%20SCORE.pdf') return '/practice/all-for-us/opening-v1.png';
+  if (key === '/practice/all-for-us/All_For_Us.pdf') return '/practice/all-for-us/alternate-v1.png';
   if (!key || !openings || openings.token !== readMemberSession()) return;
   const data = openings.pages[key + ':' + layout];
   if (typeof data === 'string' && data.startsWith('iVBORw0KGgo') && data.length < 54000) return 'data:image/png;base64,' + data;

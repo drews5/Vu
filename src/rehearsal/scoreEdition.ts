@@ -179,7 +179,10 @@ export async function publishEditions(source: MusicFile, file?: File) {
       const edition = { ...result, tracks: arrangement.tracks };
       saveLocalEdition(source, layout, edition);
       const data = await encodeEdition(edition);
-      if (token !== readMemberSession() || await editionRpc(token, source.key, layout, data) !== 'ready') return;
+      if (token !== readMemberSession()) return;
+      if (await editionRpc(token, source.key, layout, data) !== 'ready') continue;
+      // An unavailable preview service must not block the second layout.
+      void import('./publishOpening').then(m => m.publishOpening(token, source.key, layout, edition.pdf)).catch(() => {});
     } catch { /* The original remains usable even if one layout cannot be prepared. */ }
   }
 }
