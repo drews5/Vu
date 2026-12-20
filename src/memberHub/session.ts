@@ -3,6 +3,17 @@ const memberKey = 'vocal-u-session-member';
 let session = '';
 let member = '';
 
+// Other tabs may have signed out or switched accounts on this device.
+export function watchSession(token: string) {
+  const changed = (event: StorageEvent) => {
+    if ((event.key === key || event.key === null) && (event.newValue ?? '') !== token) {
+      window.location.reload();
+    }
+  };
+  window.addEventListener('storage', changed);
+  return () => window.removeEventListener('storage', changed);
+}
+
 export function readMemberSession() {
   try { return localStorage.getItem(key) || session; }
   catch { return session; }

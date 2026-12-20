@@ -685,7 +685,7 @@ export function useMeasureDragLoop({
   }, []);
 
   const handleMeasurePointerDown = useCallback((measure: number, event: React.PointerEvent<HTMLElement>) => {
-    if (disabled || !onLoopRange || callbacksRef.current.scrollContainer?.dataset.pinching === 'true') return;
+    if (disabled || !callbacksRef.current.onLoopRange || callbacksRef.current.scrollContainer?.dataset.pinching === 'true') return;
     if (event.pointerType === 'pen') return; // Stylus draws cleanly instead of drag-looping
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
@@ -714,7 +714,7 @@ export function useMeasureDragLoop({
     }
 
     dragStateRef.current = state;
-  }, [disabled, onLoopRange]);
+  }, [disabled]);
 
   const consumeSuppressedClick = useCallback(() => {
     return performance.now() < suppressClickUntilRef.current;

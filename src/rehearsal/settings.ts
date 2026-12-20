@@ -14,9 +14,10 @@ const shared = /^(?:part|speed|last-song|recent-songs|music-on|follow-score|high
 export function createPracticeSettings(token: string, profile: PracticeData) {
   const scope = 'account:' + profile.memberId;
   const cache = readSetting<Cached>(scope, { values: {}, pending: {} });
-  const pending = cache.pending;
+  const pending = cache?.pending && typeof cache.pending === 'object' ? cache.pending : {};
   const values = { ...cache.values, ...profile.settings, ...pending };
   let sending = false;
+  let timer: number | undefined;
 
   // Import old device settings once, while preserving anything already saved to the account.
   if (!readSetting('imported-account', '')) {
@@ -24,6 +25,7 @@ export function createPracticeSettings(token: string, profile: PracticeData) {
       for (const storageKey of Object.keys(localStorage)) {
         if (!storageKey.startsWith('vu-rehearsal:')) continue;
         const key = storageKey.slice('vu-rehearsal:'.length);
+        if (key === 'score-part:usage-v1') continue;
         if (!(shared.test(key) || key.startsWith('time:')) || Object.hasOwn(values, key)) continue;
         const value = readSetting<unknown>(key, undefined);
         if (value === undefined) continue;
@@ -34,10 +36,19 @@ export function createPracticeSettings(token: string, profile: PracticeData) {
     } catch { /* Browser storage may be unavailable. */ }
   }
 
+  // Previously these controls were device-wide. Only migrate them to the
+  // account that imported this browser's original settings.
+  if (readSetting<string>('imported-account', '') === profile.memberId) {
+    for (const key of ['audio-mode', 'blend-level', 'systems-per-page', 'piano-preference', 'metronome', 'show-md-marks']) {
+      const old = readSetting<unknown>(key, undefined);
+      if (old !== undefined && !Object.hasOwn(values, key)) values[key] = old;
+    }
+  }
   const persist = () => saveSetting(scope, { values, pending });
   persist();
 
   async function flush() {
+    window.clearTimeout(timer);
     if (sending || !Object.keys(pending).length || !navigator.onLine) return;
     const changes = Object.fromEntries(Object.entries(pending).slice(0, 5));
     sending = true;
@@ -61,9 +72,13 @@ export function createPracticeSettings(token: string, profile: PracticeData) {
     save<T>(key: string, value: T) {
       if (Object.is(values[key], value)) return;
       values[key] = value;
-      if (shared.test(key)) pending[key] = value;
+      const synced = shared.test(key);
+      if (synced) pending[key] = value;
       persist();
-      void flush();
+      if (!synced) return;
+      // Coalesce the player’s startup writes and rapid slider changes.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 350);
     },
     flush,
   };

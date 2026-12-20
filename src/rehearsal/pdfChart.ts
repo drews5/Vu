@@ -1,9 +1,7 @@
-import { getDocument, GlobalWorkerOptions, OPS, Util, type PDFPageProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { fileUrl, type MusicFile } from './catalog';
+import { OPS, Util, type PDFPageProxy } from 'pdfjs-dist';
+import type { MusicFile } from './catalog';
+import { openScoreDocument } from './scoreDocument';
 import type { Chart, ScoreSystem } from './chart';
-
-GlobalWorkerOptions.workerSrc = workerUrl;
 
 type Line = [x: number, y: number, endX: number, endY: number];
 type Staff = { top: number; bottom: number; left: number; right: number; bars: number[] };
@@ -123,8 +121,10 @@ function locate(items: TextItem[], staff: Staff, bounds: [number, number]) {
     .sort((a, b) => a.x - b.x);
 }
 
-export async function analyzePdf(file: MusicFile, audioDuration: number, source?: Chart): Promise<Chart | undefined> {
-  const task = getDocument({ url: fileUrl(file.key), isEvalSupported: false });
+export async function analyzePdf(file: MusicFile, audioDuration: number, source?: Chart, signal?: AbortSignal): Promise<Chart | undefined> {
+  signal?.throwIfAborted();
+  const task = openScoreDocument(file.key);
+  signal?.addEventListener('abort', task.release, { once: true });
   try {
     const document = await task.promise;
     if (document.numPages > 80) return;
@@ -135,6 +135,7 @@ export async function analyzePdf(file: MusicFile, audioDuration: number, source?
     const meters = new Map<number, number>();
     let first = 1;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+      signal?.throwIfAborted();
       const page = await document.getPage(pageNumber);
       const { lines, view } = await scoreLines(page);
       const content = await page.getTextContent();
@@ -198,7 +199,7 @@ export async function analyzePdf(file: MusicFile, audioDuration: number, source?
       }
     }
     if (source) return source.times.length === first ? { ...source, systems } : source;
-    if (!tempos.length || first < 3 || !audioDuration) return;
+    if (!tempos.length || first < 3) return;
     tempos.sort(([a], [b]) => a - b);
     const times = [0];
     let meter = 4;
@@ -206,9 +207,12 @@ export async function analyzePdf(file: MusicFile, audioDuration: number, source?
       meter = meters.get(measure) ?? meter;
       times.push(times.at(-1)! + 60 * meter / (tempos.findLast(([bar]) => bar <= measure)?.[1] || tempos[0][1]));
     }
-    if (Math.abs(times.at(-1)! - audioDuration) > Math.max(7, audioDuration * .085)) return;
+    if (audioDuration > 0 && Math.abs(times.at(-1)! - audioDuration) > Math.max(7, audioDuration * .085)) return;
     const parts = [...new Set(systems.flatMap(system => Object.keys(system.staffs)))];
     return { file: file.name, parts, times, tempos, sections: [...new Map(sections.sort(([a], [b]) => a - b)).entries()],
       systems, lyrics, notes: {}, tracks: {}, quality: 'estimated' };
-  } finally { await task.destroy(); }
+  } finally {
+    signal?.removeEventListener('abort', task.release);
+    task.release();
+  }
 }

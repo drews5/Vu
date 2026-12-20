@@ -37,6 +37,8 @@
     "build": "vite build",
     "postbuild": "node scripts/prerender-public-pages.mjs",
     "typecheck": "tsc --noEmit",
+    "test:members": "node scripts/check-member-tools.mjs",
+    "check": "npm run typecheck && npm run test:members && npm run build",
     "preview": "vite preview",
     "events:upsert": "node scripts/upsert-upcoming-events.js",
     "convert:musescore": "node scripts/convert-musescore.mjs",

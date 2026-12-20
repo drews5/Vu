@@ -1,0 +1,60 @@
+/* Member schedule. Keep the controls and selected date clear of the sticky navigation. */
+.vu-hub-schedule .vu-hub-schedule-form,
+.vu-hub-schedule .vu-calendar-details {
+  scroll-margin-block: 68px calc(84px + env(safe-area-inset-bottom, 0px));
+}
+
+.vu-hub-schedule .vu-agenda-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.vu-hub-schedule .vu-agenda-filters input[type=search] {
+  flex: 1 1 260px;
+  max-width: 400px;
+}
+
+.vu-hub-schedule .vu-date-actions,
+.vu-hub-schedule .vu-semester-return { margin-top: 12px; }
+
+.vu-hub-schedule .vu-semester-return { display: none; }
+.vu-hub-schedule .vu-calendar-save { margin-top: 4px; }
+.vu-hub-schedule .vu-hub-dates li { padding-block: 18px; }
+.vu-hub-schedule .vu-cal-detail-body { grid-template-columns: minmax(0, 1fr); }
+.vu-hub-schedule .vu-cal-meta,
+.vu-hub-schedule .vu-hub-targets { font-size: 0.95rem; }
+.vu-hub-schedule .vu-cal-meta span { align-items: baseline; }
+.vu-hub-schedule .vu-cal-meta svg { align-self: flex-start; margin-top: 5px; }
+.vu-hub-schedule .vu-hub-target-main { min-height: 44px; }
+.vu-hub-schedule .vu-hub-target-loop { flex: 0 0 44px; }
+
+/* A semester can span several screens when the detail panel is below the grid. */
+@media (max-width: 960px) {
+  .vu-hub-schedule .vu-semester-return { display: inline-flex; }
+  .vu-hub-schedule .vu-semester-month-head,
+  .vu-hub-schedule .vu-semester-day { min-height: 32px; font-size: 0.85rem; }
+}
+
+@media (max-width: 610px) {
+  .vu-hub-schedule .vu-calendar-controls { margin-bottom: 10px; }
+  .vu-hub-schedule .vu-calendar-view { width: 100%; }
+  .vu-hub-schedule .vu-calendar-view > button { flex: 1; min-height: 40px; padding-inline: 5px; }
+  .vu-hub-schedule .vu-agenda-filters input[type=search] { max-width: none; }
+  .vu-hub-schedule .vu-calendar-grid { gap: 4px; }
+  .vu-hub-schedule .vu-calendar-day { padding-inline: 1px; }
+  .vu-hub-schedule .vu-cal-day-top { gap: 1px; }
+  .vu-hub-schedule .vu-cal-dots { gap: 2px; }
+  .vu-hub-schedule .vu-cal-dots i { width: 6px; height: 6px; }
+  .vu-hub-schedule .vu-cal-arrows button { width: 44px; height: 44px; }
+  .vu-hub-schedule .vu-calendar-legend { gap: 6px 12px; }
+  .vu-hub-schedule .vu-semester-month-head,
+  .vu-hub-schedule .vu-semester-day { min-height: 36px; }
+}
+
+@media (max-width: 365px) {
+  .vu-hub-schedule .vu-cal-count { display: none; }
+}

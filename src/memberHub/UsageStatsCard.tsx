@@ -22,20 +22,32 @@ export function UsageStatsCard({
   const [report, setReport] = useState<UsageReport | null>(null);
   const [tab, setTab] = useState<'songs' | 'members'>('songs');
 
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     if (!token) return;
     let active = true;
-    const load = () => {
-      readUsageReport(token)
-        .then(data => { if (active) setReport(data); })
-        .catch(() => {
-          if (active) setReport(prev => prev ?? buildLocalFallbackUsageReport(memberId, memberName, personalUsageRaw));
-        });
+    let loading = false;
+    const load = async () => {
+      if (loading || document.hidden || !navigator.onLine) return;
+      loading = true;
+      try {
+        const result = await readUsageReport(token);
+        if (active) { setReport(result); setUnavailable(false); }
+      } catch {
+        if (active) setUnavailable(true);
+      } finally { loading = false; }
     };
-    load();
-    const id = window.setInterval(load, 25000);
-    return () => { active = false; window.clearInterval(id); };
-  }, [token, memberId, memberName, personalUsageRaw]);
+    void load();
+    const timer = window.setInterval(load, 60000);
+    document.addEventListener('visibilitychange', load);
+    window.addEventListener('online', load);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', load);
+      window.removeEventListener('online', load);
+    };
+  }, [token]);
 
   const songTitles = useMemo(() => {
     const map = new Map<string, string>();
@@ -59,6 +71,7 @@ export function UsageStatsCard({
         </div>
       </div>
 
+      {unavailable && <p role="status">{report ? 'Showing the last available report.' : 'Group stats unavailable. Showing your practice on this account.'}</p>}
       <div className="vu-usage-kpis">
         <div className="vu-usage-kpi">
           <span><Clock size={13} aria-hidden="true" /> Total time</span>

@@ -6,16 +6,19 @@ import {
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
-import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, songSlug, type Song } from '../rehearsal/catalog';
-import { endSession, HubError, readHub, readPracticeData, readRehearsals, readRoster, setMemberView as updateMemberView, type Rehearsal as RehearsalEvent } from '../memberHub/api';
+import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, matchesSong, resetCatalog, songParam, songSlug, type Song } from '../rehearsal/catalog';
+import { appendRecap, endSession, HubError, readHub, readPracticeData, readRehearsals, setMemberView as updateMemberView, type Rehearsal as RehearsalEvent } from '../memberHub/api';
+import { centralDate } from '../memberHub/upcomingEvents';
 import { AccountMenu } from '../memberHub/AccountMenu';
-import { readMemberId, readMemberSession, saveMemberSession } from '../memberHub/session';
+import { readMemberId, readMemberSession, saveMemberSession, watchSession } from '../memberHub/session';
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
-import { Player, type MemberDirectorInfo } from '../rehearsal/Player';
-import { defaultPartForMember, isMusicDirectorRole, isPresidentRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
+import type { MemberDirectorInfo } from '../rehearsal/Player';
+import { defaultPartForMember, isMusicDirectorRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
 import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
 import '../styles/rehearsal.css';
 
+const loadPlayer = () => import('../rehearsal/Player').then(module => ({ default: module.Player }));
+const Player = lazy(loadPlayer);
 const Upload = lazy(() => import('../rehearsal/Upload').then(module => ({ default: module.Upload })));
 
 type FullscreenDocument = Document & {
@@ -28,12 +31,19 @@ function fullscreenElement() {
 }
 
 const rehearsalDateFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-function todayCentral() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+function startLibrary(token: string) {
+  // Start the independent reads together, even on a cold deep link. Never
+  // display catalog results until the member session has been checked.
+  const songs = fetchSongs();
+  const agenda = readRehearsals(token);
+  void songs.catch(() => {});
+  void agenda.catch(() => {});
+  void loadPlayer().catch(() => {});
+  return { songs, agenda };
 }
 
 function SongList({
-  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming,
+  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming, mobileOpen,
 }: {
   songs: Song[];
   selected?: string;
@@ -47,6 +57,7 @@ function SongList({
   error: string;
   reload: () => void;
   upcoming?: RehearsalEvent;
+  mobileOpen: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [onlyStarred, setOnlyStarred] = useState(false);
@@ -62,25 +73,29 @@ function SongList({
   const targets = useMemo(() => parseRehearsalTargets(upcoming, songs), [upcoming, songs]);
   const groups = Array.from(new Set(songs.map(song => song.collection))).sort((a, b) =>
     Number(b === 'Fall 2026') - Number(a === 'Fall 2026') || a.localeCompare(b));
-  const normalized = search.trim().toLocaleLowerCase();
-  const matches = songs.filter(song => (!onlyStarred || starred(song.id)) && (
-    song.title.toLocaleLowerCase().includes(normalized) ||
-    (song.collection !== 'Fall 2026' && song.collection.toLocaleLowerCase().includes(normalized))
-  ));
+  const normalized = search.trim();
+  const matches = songs.filter(song => (!onlyStarred || starred(song.id)) && matchesSong(song, normalized));
+  const grouped = new Map<string, Song[]>();
+  for (const song of matches) {
+    const list = grouped.get(song.collection) ?? [];
+    list.push(song);
+    grouped.set(song.collection, list);
+  }
 
-  return <aside className="vu-song-list" aria-label="Song library">
+  return <aside className="vu-song-list" id="vu-library" aria-label="Song library"
+    role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined}>
     <div className="vu-list-heading">
-      <h2>Songs</h2>
+      <h2>Songs <span className="vu-library-count">{matches.length}</span></h2>
       <button type="button" className="vu-icon vu-close-list" aria-label="Hide songs" title="Hide songs" onClick={close}>
         <PanelLeftClose size={19} />
       </button>
     </div>
 
-    {upcoming && targets.length > 0 && !normalized && (
+    {upcoming && targets.length > 0 && !normalized && !onlyStarred && (
       <section className="vu-upcoming-box" aria-label="Next rehearsal targets">
         <div className="vu-upcoming-head">
           <span><CalendarDays size={13} /> {rehearsalDateFmt.format(new Date(upcoming.day + 'T00:00:00Z'))}</span>
-          <Link to="/s?view=rehearsals">Schedule</Link>
+          <Link to={'/s?view=rehearsals&day=' + upcoming.day}>Schedule</Link>
         </div>
         {(upcoming.time || upcoming.room) && (
           <p className="vu-upcoming-meta">{[upcoming.time, upcoming.room].filter(Boolean).join(' · ')}</p>
@@ -102,16 +117,26 @@ function SongList({
       </section>
     )}
 
-    <label className="vu-song-search"><Search size={16} aria-hidden="true" /><input aria-label="Search songs" placeholder="Search songs" value={search} onChange={event => setSearch(event.target.value)} /></label>
-    <button type="button" className="vu-outline vu-star-filter" aria-pressed={onlyStarred} onClick={() => setOnlyStarred(!onlyStarred)}>
-      <Star size={14} fill={onlyStarred ? 'currentColor' : 'none'} /> Starred songs
-    </button>
+    <div className="vu-library-tools">
+      <label className="vu-song-search">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" aria-label="Search songs" placeholder="Find a song or part" value={search}
+          onChange={event => setSearch(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && matches.length === 1) openSong(matches[0].id);
+          }} />
+      </label>
+      <button type="button" className="vu-outline vu-star-filter" aria-pressed={onlyStarred}
+        title="Starred songs" aria-label="Starred songs" onClick={() => setOnlyStarred(!onlyStarred)}>
+        <Star size={17} fill={onlyStarred ? 'currentColor' : 'none'} />
+      </button>
+    </div>
 
     <nav className="vu-song-groups" aria-label="Songs">
       {groups.map(collection => {
-        const collectionSongs = matches.filter(song => song.collection === collection);
+        const collectionSongs = grouped.get(collection) ?? [];
         return collectionSongs.length > 0 && <div className="vu-song-group" key={collection}>
-          {collection !== 'Fall 2026' && <h3>{collection}</h3>}
+          <h3>{collection}</h3>
           {collectionSongs.map(song => <div className="vu-song-entry" key={song.id}>
             <button type="button" aria-current={selected === song.id ? 'true' : undefined} onClick={() => openSong(song.id)}>
               <span>{song.title}</span>
@@ -131,7 +156,10 @@ function SongList({
       })}
       {loading && <p role="status">Loading songs…</p>}
       {error && <div className="vu-list-error" role="alert"><p>{error}</p><button type="button" onClick={reload}>Try again</button></div>}
-      {!matches.length && !loading && !error && <p>{normalized ? 'No songs match your search.' : onlyStarred ? 'No starred songs yet.' : 'No songs yet.'}</p>}
+      {!matches.length && !loading && !error && <div className="vu-list-error" role="status">
+        <p>{normalized ? 'No matching songs.' : onlyStarred ? 'Star songs to find them here.' : 'No songs yet.'}</p>
+        {(normalized || onlyStarred) && <button type="button" onClick={() => { setOnlyStarred(false); setSearch(''); }}>Show all songs</button>}
+      </div>}
     </nav>
     {canAddSong && (
       <button type="button" className="vu-add-song" onClick={openUpload}><Plus size={18} /> Add song</button>
@@ -140,11 +168,12 @@ function SongList({
 }
 
 function Workspace({
-  alumni, token, memberDefaultPart, memberInfo, accountStaff = false, memberView = false,
+  alumni, token, library, memberDefaultPart, memberInfo, accountStaff = false, memberView = false,
   onToggleMemberView, onSignOut, fullscreen, toggleFullscreen,
 }: {
   alumni: boolean;
   token?: string;
+  library?: ReturnType<typeof startLibrary>;
   memberDefaultPart?: string;
   memberInfo?: MemberDirectorInfo;
   accountStaff?: boolean;
@@ -160,6 +189,7 @@ function Workspace({
   const [rehearsals, setRehearsals] = useState<RehearsalEvent[]>([]);
   const [loading, setLoading] = useState(!alumni);
   const [error, setError] = useState('');
+  const [scheduleFailed, setScheduleFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [upload, setUpload] = useState(false);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
@@ -175,6 +205,13 @@ function Workspace({
     autoLoop?: boolean;
   }>();
   const listButton = useRef<HTMLButtonElement>(null);
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 900px)');
+    function changed() { setCompact(query.matches); setMobileList(false); }
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
+  }, []);
 
   const effectiveMemberInfo = useMemo(() => memberInfo && (memberView ? {
     ...memberInfo,
@@ -207,7 +244,8 @@ function Workspace({
     const controller = new AbortController();
     setLoading(true);
     setError('');
-    fetchSongs(controller.signal).then(result => {
+    const request = !reload && library ? library.songs : fetchSongs(controller.signal);
+    request.then(result => {
       if (!controller.signal.aborted) setSongs(result);
     }).catch(() => {
       if (!controller.signal.aborted) setError('Couldn’t load the song library.');
@@ -215,31 +253,47 @@ function Workspace({
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [alumni, reload]);
+  }, [alumni, reload, library]);
 
   useEffect(() => {
     if (alumni || !token) return;
     let active = true;
-    readRehearsals(token).then(list => {
-      if (active) setRehearsals(list);
-    }).catch(() => {});
+    (library?.agenda ?? readRehearsals(token)).then(list => {
+      if (active) { setRehearsals(list); setScheduleFailed(false); }
+    }).catch(() => { if (active) setScheduleFailed(true); });
     return () => { active = false; };
-  }, [alumni, token]);
+  }, [alumni, token, library]);
 
   useEffect(() => {
     if (!mobileList) return;
+    const drawer = document.getElementById('vu-library');
+    drawer?.querySelector<HTMLButtonElement>('.vu-close-list')?.focus();
     function exit(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      setMobileList(false);
+      if (document.querySelector('dialog[open]')) return;
+      if (event.key === 'Escape') {
+        setMobileList(false);
+        listButton.current?.focus();
+      } else if (event.key === 'Tab' && drawer) {
+        const controls = Array.from(drawer.querySelectorAll<HTMLElement>('a[href],button:enabled,input:enabled'));
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first)?.focus();
+        }
+      }
     }
     window.addEventListener('keydown', exit);
     return () => window.removeEventListener('keydown', exit);
   }, [mobileList]);
 
   const requested = params.get('song') ?? readSetting('last-song', '');
-  const song = alumni ? alumniSong : findSongByParam(songs, requested) ?? songs[0];
+  const matched = findSongByParam(songs, requested);
+  const missingLink = !alumni && Boolean(params.get('song')) && !matched && songs.length > 0;
+  const song = alumni ? alumniSong : missingLink ? undefined : matched ?? songs[0];
   const collections = ['Fall 2026', ...new Set(songs.map(item => item.collection).filter(name => name !== 'Fall 2026'))];
-  const upcoming = useMemo(() => nextTargetRehearsal(rehearsals, todayCentral()), [rehearsals]);
+  const today = centralDate();
+  const upcoming = useMemo(() => nextTargetRehearsal(rehearsals, today), [rehearsals, today]);
   const consumedUrlTarget = useRef('');
 
   useEffect(() => {
@@ -250,7 +304,7 @@ function Workspace({
     const end = Number(params.get('end'));
     const loop = params.get('loop') === '1';
     const hasMeasure = Number.isInteger(m) && m > 0;
-    if (!hasMeasure && !loop) return;
+    if (!hasMeasure && !loop) { consumedUrlTarget.current = ''; return; }
     const key = `${song.id}:${hasMeasure ? m : ''}:${Number.isInteger(end) && end > 0 ? end : ''}:${loop}`;
     if (consumedUrlTarget.current === key) return;
     consumedUrlTarget.current = key;
@@ -263,9 +317,9 @@ function Workspace({
     });
   }, [alumni, params, song]);
 
-  function openSong(id: string) {
-    const target = songs.find(item => item.id === id) ?? findSongByParam(songs, id);
-    const paramValue = target ? (songSlug(target.title) || target.id) : id;
+  function openSong(id: string, available = songs) {
+    const target = findSongByParam(available, id);
+    const paramValue = target ? songParam(target, available) : id;
     saveSetting('last-song', target?.id ?? id);
     setParams({ song: paramValue }, { replace: false });
     if (mobileList) listButton.current?.focus();
@@ -297,30 +351,17 @@ function Workspace({
 
   const postRecapToSchedule = useCallback(async (recapText: string) => {
     if (!token || alumni || !canManageSongs) return false;
-    const targetRehearsal = upcoming ?? rehearsals[0];
-    if (!targetRehearsal) return false;
+    if (!upcoming) return false;
     try {
-      const stamped = `MD Recap: ${recapText}`;
-      const existingTargets = targetRehearsal.targets.trim();
-      const updatedTargets = existingTargets
-        ? `${existingTargets}\n\n${stamped}`.slice(0, 3500)
-        : stamped.slice(0, 3500);
-      const updated = await readRehearsals(token, 'save', {
-        id: targetRehearsal.id,
-        day: targetRehearsal.day,
-        time: targetRehearsal.time,
-        room: targetRehearsal.room,
-        targets: updatedTargets,
-      });
-      setRehearsals(updated);
+      await appendRecap(token, upcoming.id, recapText);
       return true;
     } catch {
       return false;
     }
-  }, [token, alumni, canManageSongs, upcoming, rehearsals]);
+  }, [token, alumni, canManageSongs, upcoming]);
 
   function toggleLibrary() {
-    if (window.innerWidth <= 900) {
+    if (compact) {
       setMobileList(open => !open);
     } else {
       const next = !desktopSidebarOpen;
@@ -330,7 +371,7 @@ function Workspace({
   }
 
   function closeLibrary() {
-    if (window.innerWidth <= 900) {
+    if (compact) {
       setMobileList(false);
     } else {
       setDesktopSidebarOpen(false);
@@ -339,7 +380,7 @@ function Workspace({
     listButton.current?.focus();
   }
 
-  const sidebarExpanded = typeof window !== 'undefined' && window.innerWidth <= 900 ? mobileList : desktopSidebarOpen;
+  const sidebarExpanded = compact ? mobileList : desktopSidebarOpen;
 
   return <>
     {!fullscreen && (
@@ -350,6 +391,7 @@ function Workspace({
               ref={listButton}
               type="button"
               className="vu-outline vu-show-list"
+              aria-controls="vu-library"
               aria-expanded={sidebarExpanded}
               aria-label={sidebarExpanded ? 'Hide songs' : 'Show songs'}
               onClick={toggleLibrary}
@@ -400,6 +442,7 @@ function Workspace({
         <SongList
           songs={songs}
           selected={song?.id}
+          mobileOpen={mobileList}
           canAddSong={canManageSongs}
           openSong={openSong}
           openTarget={openTarget}
@@ -407,12 +450,19 @@ function Workspace({
           onEditSong={canManageSongs ? target => { setMobileList(false); setEditingSong(target); setUpload(true); } : undefined}
           close={closeLibrary}
           loading={loading}
-          error={error}
-          reload={() => setReload(value => value + 1)}
+          error={error || (scheduleFailed ? 'Rehearsal notes unavailable.' : '')}
+          reload={() => {
+            if (error) setReload(value => value + 1);
+            if (scheduleFailed && token) void readRehearsals(token).then(list => {
+              setRehearsals(list);
+              setScheduleFailed(false);
+            }).catch(() => {});
+          }}
           upcoming={upcoming}
         />
       </>}
       {song ? (
+        <Suspense fallback={<div className="vu-empty-song" role="status">Opening {song.title}…</div>}>
         <Player
           key={song.id}
           song={song}
@@ -426,18 +476,21 @@ function Workspace({
           memberInfo={effectiveMemberInfo}
           onSelectSong={openSong}
           onEditSong={canManageSongs ? () => { setEditingSong(song); setUpload(true); } : undefined}
-          onPostRecapToSchedule={canManageSongs ? postRecapToSchedule : undefined}
+          onPostRecapToSchedule={canManageSongs && upcoming ? postRecapToSchedule : undefined}
           fullscreen={fullscreen}
           toggleFullscreen={toggleFullscreen}
           initialTarget={pendingTarget?.songId === song.id ? pendingTarget : undefined}
           onConsumedTarget={clearPendingTarget}
         />
+        </Suspense>
       ) : (
         <div className="vu-empty-song">
           <Headphones size={28} />
           <h1>Practice</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
             loading ? <p role="status">Loading songs…</p> :
+            missingLink ? <><p>This song isn’t in the library anymore.</p>
+              <button className="vu-primary" type="button" onClick={() => { setDesktopSidebarOpen(true); setMobileList(compact); }}>Choose a song</button></> :
             canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button> :
             <p>No songs posted yet.</p>}
         </div>
@@ -450,10 +503,11 @@ function Workspace({
         song={editingSong ?? undefined}
         close={() => { setUpload(false); setEditingSong(null); }}
         published={newSong => {
-          setSongs(previous => [...previous.filter(item => item.id !== newSong.id), newSong].sort((a, b) => a.title.localeCompare(b.title)));
+          const updated = [...songs.filter(item => item.id !== newSong.id), newSong].sort((a, b) => a.title.localeCompare(b.title));
+          setSongs(updated);
           setUpload(false);
           setEditingSong(null);
-          openSong(newSong.id);
+          openSong(newSong.id, updated);
         }}
         deleted={deletedId => {
           const remaining = songs.filter(item => item.id !== deletedId);
@@ -473,10 +527,13 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const [token, setToken] = useState(readMemberSession);
   const [loadingPractice, setLoadingPractice] = useState(Boolean(token) && !alumni);
   const [practice, setPractice] = useState<ReturnType<typeof createPracticeSettings> | null>(null);
+  const [library, setLibrary] = useState<ReturnType<typeof startLibrary>>();
+  useEffect(() => watchSession(token), [token]);
   const [memberDefaultPart, setMemberDefaultPart] = useState<string>();
   const [memberInfo, setMemberInfo] = useState<MemberDirectorInfo>();
   const [accountStaff, setAccountStaff] = useState(false);
   const [memberView, setMemberView] = useState(false);
+  const [viewError, setViewError] = useState(false);
   const [practiceError, setPracticeError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -526,25 +583,26 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     let active = true;
     setLoadingPractice(true);
     setPracticeError(false);
+    const requests = startLibrary(token);
+    setLibrary(requests);
     Promise.all([
       readPracticeData(token),
-      readRoster().catch(() => []),
-      readHub(token).catch(() => null),
-    ]).then(([profile, roster, hub]) => {
-      if (!active) return;
+      readHub(token).catch(error => {
+        if (error instanceof HubError && error.code === 'PT401') throw error;
+        return null;
+      }),
+    ]).then(([profile, hub]) => {
+      if (!active || token !== readMemberSession()) return;
       saveMemberSession(token, profile.memberId);
-      const member = roster.find(entry => entry.id === profile.memberId);
-      const memberName = hub?.member.name ?? member?.name ?? 'Member';
+      const memberName = hub?.member.name ?? 'Member';
       const defaultMd = isMusicDirectorRole(memberName);
-      const isPresident = isPresidentRole(memberName) || Boolean(hub?.member.canManageRoster) || Boolean((member as { officer?: boolean } | undefined)?.officer);
-      const isOfficer = hub?.member.role === 'officer' || isPresident;
-      // If the Hub role/preview state cannot be loaded, never grant officer tools.
+      const isOfficer = hub?.member.role === 'officer';
       const memberPreview = Boolean(hub?.member.memberView);
-      const canUseOfficerTools = Boolean(hub) && !memberPreview;
-      const canDirect = canUseOfficerTools && (defaultMd || isOfficer);
+      const canUseOfficerTools = isOfficer && !memberPreview;
+      const canDirect = canUseOfficerTools;
       const canSeeUsage = canUseOfficerTools && isUsageStatsRole(memberName);
-      const canUpload = canUseOfficerTools && (defaultMd || isOfficer);
-      setAccountStaff(Boolean(hub) && isOfficer);
+      const canUpload = canUseOfficerTools;
+      setAccountStaff(isOfficer);
       setMemberView(memberPreview);
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
@@ -562,7 +620,12 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       if (!active) return;
       setMemberInfo(undefined);
       setAccountStaff(false);
-      if (problem instanceof HubError && problem.code === 'PT401') saveMemberSession('');
+      if (problem instanceof HubError && problem.code === 'PT401') {
+        saveMemberSession('');
+        resetCatalog();
+        setPractice(null);
+        setToken('');
+      }
       else {
         const id = readMemberId();
         if (id) setPractice(createPracticeSettings(token, { memberId: id, settings: {} }));
@@ -577,8 +640,17 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     const flush = () => void practice.flush();
     flush();
     const timer = window.setInterval(flush, 15000);
+    const hide = () => { if (document.hidden) flush(); };
     window.addEventListener('online', flush);
-    return () => { window.clearInterval(timer); window.removeEventListener('online', flush); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', flush);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+      flush();
+    };
   }, [practice]);
 
   useEffect(() => {
@@ -660,25 +732,31 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     if (!token) return;
     const next = !memberView;
     try {
+      setViewError(false);
       await updateMemberView(token, next);
       setMemberView(next);
       setRetry(value => value + 1);
-    } catch { /* Ignore preview toggle errors. */ }
+    } catch { setViewError(true); }
   }, [token, memberView]);
 
   const handleSignOut = useCallback(() => {
     if (token) void endSession(token).catch(() => {});
     saveMemberSession('');
+    resetCatalog();
     setToken('');
     setPractice(null);
+    setLibrary(undefined);
   }, [token]);
 
   return <div className="vu-rehearsal" data-fullscreen={fullscreen} data-standalone={standalone} ref={rootRef}>
     <Seo title={alumni ? 'All For Us | Vocal U' : 'Practice | Vocal U'} path={alumni ? '/alumni/all-for-us' : '/rehearsal'}
       description={alumni ? 'All For Us tracks and sheet music for Vocal U alumni.' : 'Vocal U practice tracks and sheet music.'} noindex />
+    {viewError && <button className="vu-form-error" type="button" role="alert" onClick={() => setViewError(false)}>
+      Couldn’t change member view. Tap to dismiss.
+    </button>}
     {alumni ? <Workspace alumni fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       : practice ? <PracticeSettings.Provider value={practice}>
-        <Workspace alumni={alumni} token={token} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
+        <Workspace alumni={alumni} token={token} library={library} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
           accountStaff={accountStaff} memberView={memberView}
           onToggleMemberView={() => void handleToggleMemberView()} onSignOut={handleSignOut}
           fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />

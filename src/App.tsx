@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig } from 'motion/react';
+import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Header } from './components/Header';
-import { Footer } from './components/Footer';
 import { GlobalHaptics } from './components/GlobalHaptics';
 import { HelmetProvider } from 'react-helmet-async';
 import { springShowcasePath } from './utils/eventRoutes';
 import { isStandaloneApp } from './utils/standaloneApp';
 import currentShowcase from './data/currentShowcase.json';
 
+const PublicLayout = lazy(() => import('./components/PublicLayout'));
 const Analytics = lazy(() => import('@vercel/analytics/react').then((m) => ({ default: m.Analytics })));
 const SpeedInsights = lazy(() => import('@vercel/speed-insights/react').then((m) => ({ default: m.SpeedInsights })));
 const Home = lazy(() => import('./pages/Home').then(m => ({ default: m.Home })));
@@ -27,6 +25,21 @@ const SpringShowcase = lazy(() => import('./pages/SpringShowcase').then(m => ({ 
 const Contact = lazy(() => import('./pages/Contact').then(m => ({ default: m.Contact })));
 const Auditions = lazy(() => import('./pages/Auditions').then(m => ({ default: m.Auditions })));
 const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.NotFound })));
+
+class MemberPageBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div role="alert" className="mx-auto flex min-h-[60dvh] max-w-sm flex-col items-center justify-center gap-4 p-6 text-center text-[#2e4c6d]">
+        <p>This page couldn’t finish loading. Check your connection and reload to try again.</p>
+        <button className="rounded-xl bg-[#2e4c6d] px-5 py-3 text-white" onClick={() => window.location.reload()}>Reload</button>
+        <a href="/s" className="underline">Back to Member Hub</a>
+      </div>
+    );
+  }
+}
 
 function PageLoader() {
   const [visible, setVisible] = useState(false);
@@ -93,61 +106,62 @@ function AppContent() {
   const path = launchRehearsal ? '/rehearsal' : location.pathname.replace(/\/$/, '');
   const hideHeaderFooter = ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
 
+  const routes = (
+    <Routes location={location} key={location.pathname}>
+      <Route path="/" element={launchRehearsal ? <Navigate to="/rehearsal" replace /> : <Home />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/members" element={<Members />} />
+      <Route path="/media" element={<Media />} />
+      <Route path="/alumni/all-for-us" element={<Rehearsal alumni />} />
+      <Route path="/s" element={<MemberHub />} />
+      <Route path="/rehearsal" element={<Rehearsal />} />
+      <Route path="/program" element={<Program />} />
+      <Route path="/p" element={<Navigate to="/program" replace />} />
+      <Route path="/donate" element={<Donate />} />
+      <Route path="/merch" element={<Merch />} />
+      <Route path="/sing" element={<Sing />} />
+      <Route path="/birthday" element={<Navigate to="/sing" replace />} />
+      <Route path="/birthday.html" element={<Navigate to="/sing" replace />} />
+      <Route path="/birthdays" element={<Navigate to="/sing" replace />} />
+      <Route path={currentShowcase.path} element={<EventDetail showcase />} />
+      <Route path="/showcase" element={<Navigate to={currentShowcase.path} replace />} />
+      <Route path="/events" element={<Events />} />
+      <Route path={springShowcasePath} element={<SpringShowcase />} />
+      <Route path={`/event/${currentShowcase.slug}`} element={<Navigate to={currentShowcase.path} replace />} />
+      <Route path="/event/:eventId" element={<EventDetail />} />
+      <Route path="/contact" element={<Contact />} />
+      <Route path="/auditions" element={<Auditions />} />
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
+  const fallback = hideHeaderFooter
+    ? <div className="grid min-h-[60dvh] place-items-center text-[#2e4c6d]" role="status">Opening {path === '/s' ? 'Member Hub' : path === '/merch' ? 'merch' : 'practice'}…</div>
+    : <PageLoader />;
+
   return (
     <div className="vu-site-shell min-h-screen bg-white">
       <ScrollToTop />
       <GlobalHaptics />
       <ProductionInstrumentation />
       <div className="vu-frame vu-content-shell">
-        {!hideHeaderFooter && <Header />}
-        <main className={location.pathname !== '/' && !hideHeaderFooter ? 'md:pt-[110px]' : ''}>
-          <Suspense fallback={<PageLoader />}>
-            <AnimatePresence mode="wait">
-              <Routes location={location} key={location.pathname}>
-                <Route path="/" element={launchRehearsal ? <Navigate to="/rehearsal" replace /> : <Home />} />
-                <Route path="/about" element={<About />} />
-                <Route path="/members" element={<Members />} />
-                <Route path="/media" element={<Media />} />
-                <Route path="/alumni/all-for-us" element={<Rehearsal alumni />} />
-                <Route path="/s" element={<MemberHub />} />
-                <Route path="/rehearsal" element={<Rehearsal />} />
-                <Route path="/program" element={<Program />} />
-                <Route path="/p" element={<Navigate to="/program" replace />} />
-                <Route path="/donate" element={<Donate />} />
-                <Route path="/merch" element={<Merch />} />
-                <Route path="/sing" element={<Sing />} />
-                <Route path="/birthday" element={<Navigate to="/sing" replace />} />
-                <Route path="/birthday.html" element={<Navigate to="/sing" replace />} />
-                <Route path="/birthdays" element={<Navigate to="/sing" replace />} />
-                <Route path={currentShowcase.path} element={<EventDetail showcase />} />
-                <Route path="/showcase" element={<Navigate to={currentShowcase.path} replace />} />
-                <Route path="/events" element={<Events />} />
-                <Route path={springShowcasePath} element={<SpringShowcase />} />
-                <Route path={`/event/${currentShowcase.slug}`} element={<Navigate to={currentShowcase.path} replace />} />
-                <Route path="/event/:eventId" element={<EventDetail />} />
-                <Route path="/contact" element={<Contact />} />
-                <Route path="/auditions" element={<Auditions />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </AnimatePresence>
-          </Suspense>
-        </main>
-        {!hideHeaderFooter && <Footer />}
+        <Suspense fallback={fallback}>
+          {hideHeaderFooter ? (
+            <main><MemberPageBoundary key={path}>{routes}</MemberPageBoundary></main>
+          ) : (
+            <PublicLayout home={location.pathname === '/'} fallback={fallback}>{routes}</PublicLayout>
+          )}
+        </Suspense>
       </div>
     </div>
   );
 }
 
-
-
 export default function App() {
   return (
     <HelmetProvider>
-      <MotionConfig reducedMotion="user">
-        <Router>
-          <AppContent />
-        </Router>
-      </MotionConfig>
+      <Router>
+        <AppContent />
+      </Router>
     </HelmetProvider>
   );
 }

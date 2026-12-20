@@ -4,7 +4,8 @@ import type { Chart } from './chart';
 import type { PianoMix, loadPianoArrangement } from './pianoMixer';
 import type { SystemsPerPage } from './rehearsalArrangement';
 
-export function useScoreArrangement(source: MusicFile | undefined, layout: SystemsPerPage, rate: number) {
+export function useScoreArrangement(source: MusicFile | undefined, layout: SystemsPerPage, rate: number, preparePiano: boolean) {
+  const [preview, setPreview] = useState<{ source: string; chart: Chart }>();
   const [engraved, setEngraved] = useState<{ source: string; file: MusicFile; chart: Chart; layout: SystemsPerPage }>();
   const [scoreFailed, setScoreFailed] = useState(false);
   const [piano, setPiano] = useState<{ source: string; clock: MusicFile; mix: PianoMix }>();
@@ -18,8 +19,16 @@ export function useScoreArrangement(source: MusicFile | undefined, layout: Syste
     if (!source) return;
     setScoreFailed(false);
     let current = true;
-    import('./rehearsalArrangement').then(module => module.arrangeRehearsalPdf(source, layout)).then(result => {
+    // Provide measure timing to the transport as soon as it is available.
+    // Do not separately fetch the raw source and analyze the exported PDF.
+    import('./rehearsalArrangement').then(async module => {
       if (!current) return;
+      const arrangement = await module.rehearsalArrangement(source);
+      if (!current) return;
+      setPreview({ source: source.key, chart: arrangement.chart });
+      return module.arrangeRehearsalPdf(source, layout);
+    }).then(result => {
+      if (!current || !result) return;
       const file = { ...source, key: URL.createObjectURL(result.pdf), kind: 'score' as const, label: 'Full score',
         name: source.name.replace(/\.msc[xz]$/i, '') + ' - MuseScore.pdf' };
       setEngraved({ source: source.key, file, chart: result.chart, layout });
@@ -35,7 +44,11 @@ export function useScoreArrangement(source: MusicFile | undefined, layout: Syste
   }, [engraved]);
 
   useEffect(() => {
-    if (!source) return;
+    if (!source || !preparePiano) {
+      setRecordingSource(undefined);
+      setPiano(undefined);
+      return;
+    }
     const controller = new AbortController();
     const { signal } = controller;
     let url: string | undefined;
@@ -60,10 +73,10 @@ export function useScoreArrangement(source: MusicFile | undefined, layout: Syste
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [source]);
+  }, [source, preparePiano]);
 
   useEffect(() => {
-    if (!recordingSource || recordingSource.source !== source?.key) return;
+    if (!preparePiano || !recordingSource || recordingSource.source !== source?.key) return;
     const controller = new AbortController();
     const { signal } = controller;
     setSpeedFailed(false);
@@ -76,11 +89,12 @@ export function useScoreArrangement(source: MusicFile | undefined, layout: Syste
       setSpeedFailed(true);
     });
     return () => controller.abort();
-  }, [recordingSource, source?.key, rate]);
+  }, [recordingSource, source?.key, rate, preparePiano]);
 
   return {
+    preview: preview?.source === source?.key ? preview?.chart : undefined,
     engraved: engraved?.source === source?.key ? engraved : undefined, scoreFailed,
-    piano: piano?.source === source?.key ? piano : undefined,
+    piano: preparePiano && piano?.source === source?.key ? piano : undefined,
     pianoFailed, speedFailed,
   };
 }

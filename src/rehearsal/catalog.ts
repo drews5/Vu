@@ -41,8 +41,20 @@ export function findSongByParam(songs: Song[], param: string | null | undefined)
     ?? (slug ? songs.find(song => songSlug(song.title) === slug) : undefined);
 }
 
-export function songPracticeUrl(song: Song): string {
-  return `/rehearsal?song=${encodeURIComponent(songSlug(song.title) || song.id)}`;
+export function songParam(song: Song, songs: Song[]) {
+  const slug = songSlug(song.title);
+  return slug && songs.filter(s => songSlug(s.title) === slug).length === 1 ? slug : song.id;
+}
+
+export function songPracticeUrl(song: Song, songs: Song[]): string {
+  return `/rehearsal?song=${encodeURIComponent(songParam(song, songs))}`;
+}
+
+export function matchesSong(song: Song, query: string) {
+  const simplify = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const text = simplify(song.title + ' ' + song.collection + ' ' + song.files.map(f => f.label).join(' '));
+  return simplify(query).split(' ').every(term => text.includes(term));
 }
 
 export const alumniSong: Song = {
@@ -123,16 +135,35 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return body;
 }
 
-export async function fetchSongs(signal?: AbortSignal) {
+// Keep only one short-lived, in-memory catalog. The removed-song list is
+// account-dependent. Never reuse results after signing out or editing the library.
+let catalog: { token: string; until: number; request: Promise<Song[]> } | undefined;
+export function resetCatalog() { catalog = undefined; }
+
+export async function fetchSongs(signal?: AbortSignal): Promise<Song[]> {
   const token = readMemberSession();
-  const [result, removed] = await Promise.all([
-    request<{ songs: Song[] }>('/songs', { signal }),
-    removedSongIds(token),
-  ]);
-  const hidden = new Set(removed);
-  return result.songs
-    .filter(song => song.collection !== '__deleted__' && !hidden.has(song.id))
-    .sort((a, b) => a.title.localeCompare(b.title));
+  if (!token) throw new Error('Sign in to open the library.');
+  if (!catalog || token !== catalog.token || catalog.until < Date.now()) {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const pending = Promise.all([
+      request<{ songs: Song[] }>('/songs', { signal: controller.signal }),
+      removedSongIds(token, undefined, controller.signal),
+    ]).then(([result, removed]) => {
+      const hidden = new Set(removed);
+      return result.songs
+        .filter(song => song.collection !== '__deleted__' && !hidden.has(song.id))
+        .sort((a, b) => a.title.localeCompare(b.title));
+    }).catch(error => {
+      if (catalog?.request === pending) resetCatalog();
+      throw error;
+    }).finally(() => window.clearTimeout(timeout));
+    catalog = { token, request: pending, until: Date.now() + 30000 };
+  }
+  // A cancelled subscriber must not abort another view's in-flight request.
+  const songs = await catalog.request;
+  if (signal?.aborted || token !== readMemberSession()) throw new DOMException('Cancelled', 'AbortError');
+  return songs;
 }
 
 export function uploadFile(key: string, file: File) {
@@ -145,15 +176,17 @@ export async function publishSong(song: Song) {
   const result = await request<{ song: Song }>('/songs/' + song.id, {
     method: 'PUT', body: JSON.stringify(song), headers: { 'Content-Type': 'application/json' },
   });
+  resetCatalog();
   return result.song;
 }
 
-async function removedSongIds(token: string, songId?: string): Promise<string[]> {
+async function removedSongIds(token: string, songId?: string, signal?: AbortSignal): Promise<string[]> {
   if (!token) throw new Error('Sign in again to continue.');
   const client = await loadSupabase();
-  const { data, error } = await client.rpc('vu_hub_removed_practice_songs', {
+  const query = client.rpc('vu_hub_removed_practice_songs', {
     p_token: token, p_song: songId ?? null,
   });
+  const { data, error } = await (signal ? query.abortSignal(signal) : query);
   if (error) throw new Error(error.message || 'Could not update the song library.');
   if (!Array.isArray(data)) throw new Error('Invalid song library response.');
   return data as string[];
@@ -161,4 +194,5 @@ async function removedSongIds(token: string, songId?: string): Promise<string[]>
 
 export async function deleteSong(song: Song) {
   await removedSongIds(readMemberSession(), song.id);
+  resetCatalog();
 }

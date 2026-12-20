@@ -35,17 +35,24 @@ type RawEventRow = {
   description: string;
 };
 
-function chicagoDayIso(date: Date): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Chicago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date);
+const central = 'America/Chicago';
+const centralDay = new Intl.DateTimeFormat('en-US', {
+  timeZone: central, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const centralTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: central, hour: 'numeric', minute: '2-digit',
+});
+
+export function centralDate(date = new Date()): string {
+  // en-CA can produce MM/DD/YYYY on some devices. Keep day keys sortable everywhere.
+  const parts = Object.fromEntries(centralDay.formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 function toHubEvent(row: RawEventRow): HubEvent | null {
-  const fullDate = new Date(row.date);
+  // A date without a time is a calendar day, not a UTC midnight.
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(row.date);
+  const fullDate = new Date(dateOnly ? row.date + 'T12:00:00Z' : row.date);
   if (Number.isNaN(fullDate.getTime())) {
     return null;
   }
@@ -55,11 +62,11 @@ function toHubEvent(row: RawEventRow): HubEvent | null {
     id: row.id ?? row.slug,
     slug: row.slug,
     title: isShowcase ? currentShowcase.title : getEventDisplayTitle(row.slug, row.title),
-    day: isShowcase ? currentShowcase.date.slice(0, 10) : chicagoDayIso(fullDate),
+    day: isShowcase ? currentShowcase.date.slice(0, 10) : centralDate(fullDate),
     dateLabel: isShowcase ? currentShowcase.dateLabel : presentation.full,
     displayTime: isShowcase
       ? currentShowcase.display_time
-      : getEventDisplayTime(row.slug, row.display_time || fullDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+      : getEventDisplayTime(row.slug, row.display_time || (dateOnly ? 'Time TBD' : centralTime.format(fullDate) + ' CT')),
     location: row.location,
     address: row.address,
     description: row.description,

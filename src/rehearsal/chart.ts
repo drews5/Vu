@@ -80,13 +80,13 @@ export function withCueOverrides(times: number[], overrides?: Record<number, num
     const m = Number(key);
     if (!Number.isInteger(m) || m < 2 || m >= next.length || typeof val !== 'number' || !Number.isFinite(val)) continue;
     const min = next[m - 2] + 0.25;
-    const max = m < next.length - 1 ? next[m] - 0.25 : Infinity;
+    const max = next[m] - 0.25;
     if (max > min) next[m - 1] = Math.min(max, Math.max(min, val));
   }
   return next;
 }
 
-export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number): Promise<Chart | undefined> {
+export async function loadChart(song: Song, score: MusicFile | undefined, audioDuration: number, signal?: AbortSignal): Promise<Chart | undefined> {
   const normalizedTitle = song.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const source = song.files.find(file => file.kind === 'source');
   const generatedScore = Boolean(source && score?.name.endsWith(rehearsalScoreSuffix));
@@ -105,7 +105,7 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
     const { analyzeMuseScore } = await import('./museScore');
     sourceChart = await analyzeMuseScore(
       source.name,
-      fetch(fileUrl(source.key)).then(response => {
+      fetch(fileUrl(source.key), { signal }).then(response => {
         if (!response.ok) throw new Error('Score source could not load');
         return response.arrayBuffer();
       }),
@@ -120,11 +120,12 @@ export async function loadChart(song: Song, score: MusicFile | undefined, audioD
       };
     }
   }
-  if (!score || (!audioDuration && !sourceChart)) {
+  if (!score || (audio && !audioDuration && !sourceChart)) {
     return sourceChart ? { ...sourceChart, sections: formatChartSections(sourceChart.sections) } : undefined;
   }
+  signal?.throwIfAborted();
   const { analyzePdf } = await import('./pdfChart');
-  const finalChart = await analyzePdf(score, audioDuration, sourceChart).catch(() => sourceChart);
+  const finalChart = await analyzePdf(score, audioDuration, sourceChart, signal).catch(() => sourceChart);
   return finalChart ? { ...finalChart, sections: formatChartSections(finalChart.sections) } : undefined;
 }
 

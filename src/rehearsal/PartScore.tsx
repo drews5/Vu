@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2, X } from 'lucide-react';
 import { Accidental, Barline, Dot, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
 import type { ProblemMeasureStat } from '../memberHub/api';
-import { readSetting, saveSetting } from './catalog';
+import { usePracticeSettings } from './settings';
 import { sectionAt, tempoAt, type Chart, type ScoreNote } from './chart';
 import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { InkLayer, useInkInput, useInkStore } from './ink';
@@ -52,21 +52,34 @@ type SvgMeasureProps = {
   onToggleNote: (measure: number, noteIndex: number) => void;
 };
 
-function SvgMeasure({
+const SvgMeasure = memo(function SvgMeasure({
   number, notes, beats, clef, lyric, soloLyric, active, selected, looped, dragLooped, bookmarked,
   heat, maxHeat, flag, mdMark, highlightedNoteIndex, pinNoteMode,
   onMeasurePointerDown, onSelectMeasure, onDoubleClickMeasure, onToggleNote,
 }: SvgMeasureProps) {
   const notation = useRef<HTMLDivElement>(null);
+  const [nearby, setNearby] = useState(number <= 4);
+  const width = Math.max(195, Math.min(460, 115 + notes.length * 28));
   const pinModeRef = useRef(pinNoteMode);
   pinModeRef.current = pinNoteMode;
 
+  // Leave a correctly sized target for jumping and scrolling. VexFlow only
+  // needs to build notation in and near the viewport, even for a long medley.
   useEffect(() => {
     const element = notation.current;
     if (!element) return;
+    if (typeof IntersectionObserver === 'undefined') { setNearby(true); return; }
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting),
+      { root: element.closest('.vu-notation'), rootMargin: '900px 0px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const element = notation.current;
+    if (!element || !nearby) return;
     element.replaceChildren();
     const renderer = new Renderer(element, Renderer.Backends.SVG);
-    const width = Math.max(195, Math.min(460, 115 + notes.length * 28));
     renderer.resize(width, 108);
     const context = renderer.getContext();
     const stave = new Stave(6, 10, width - 16).addClef(clef).setEndBarType(Barline.type.SINGLE);
@@ -128,7 +141,7 @@ function SvgMeasure({
       element.textContent = 'See PDF score';
     }
     return () => element.replaceChildren();
-  }, [notes, beats, clef, highlightedNoteIndex, number, onToggleNote]);
+  }, [nearby, width, notes, beats, clef, highlightedNoteIndex, number, onToggleNote]);
 
   const cellStyle: CSSProperties | undefined = heat && heat.total > 0
     ? { background: heatBg(heat.total / Math.max(1, maxHeat)) }
@@ -159,12 +172,12 @@ function SvgMeasure({
           </span>
         </div>
         {soloLyric && <span className="vu-notation-solo-cue">Solo: {soloLyric}</span>}
-        <div className="vu-notation-svg" ref={notation} aria-hidden="true" />
+        <div className="vu-notation-svg" style={{ aspectRatio: width / 108 }} ref={notation} aria-hidden="true" />
         {lyric && <span className="vu-notation-lyric">{lyric}</span>}
       </button>
     </div>
   );
-}
+});
 
 export function PartScore({
   songId, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
@@ -220,8 +233,11 @@ export function PartScore({
     penDetected, pinNoteMode, isOverlay: isUiOverlayTarget, onPenDetected: () => setPenDetected(true),
     onCommit: addStroke, onErase: eraseStroke, onEraseEnd: finishErase });
 
+  const { read, save } = usePracticeSettings();
+  const actions = useRef({ seek, onCompleteLoopMeasure });
+  actions.current = { seek, onCompleteLoopMeasure };
   const [highlightedNotes, setHighlightedNotes] = useState<Record<number, number>>(() =>
-    readSetting('svg-notes:' + songId + ':' + part, {}),
+    read('svg-notes:' + songId + ':' + part, {}),
   );
   const sectionMenuRef = useRef<HTMLDivElement>(null);
   const zoomMenuRef = useRef<HTMLDivElement>(null);
@@ -232,7 +248,7 @@ export function PartScore({
   onCancelPendingLoopRef.current = onCancelPendingLoop;
 
   useEffect(() => {
-    if (!sectionMenuOpen && !zoomMenuOpen && pendingLoopMeasure == null) return;
+    if (!sectionMenuOpen && !zoomMenuOpen && pendingLoopMeasure == null && !pinNoteMode) return;
     function onPointer(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       if (sectionMenuOpen && !sectionMenuRef.current?.contains(event.target)) setSectionMenuOpen(false);
@@ -243,7 +259,7 @@ export function PartScore({
         setSectionMenuOpen(false);
         setZoomMenuOpen(false);
         setPinNoteMode(false);
-        onCancelPendingLoopRef.current?.();
+        if (pendingLoopMeasure != null) onCancelPendingLoopRef.current?.();
       }
     }
     document.addEventListener('pointerdown', onPointer);
@@ -252,7 +268,7 @@ export function PartScore({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [sectionMenuOpen, zoomMenuOpen, pendingLoopMeasure]);
+  }, [sectionMenuOpen, zoomMenuOpen, pendingLoopMeasure, pinNoteMode]);
 
   const flaggedMeasures = useMemo(() => {
     const map = new Map<number, PracticeBookmark>();
@@ -319,7 +335,7 @@ export function PartScore({
   }, [measure, follow, scrollToMeasureCell]);
 
   const selectMeasureSingle = useCallback((number: number, anchor?: MeasureSelection['anchor']) => {
-    if (onCompleteLoopMeasure?.(number)) {
+    if (actions.current.onCompleteLoopMeasure?.(number)) {
       setSelection(undefined);
       setPinNoteMode(false);
       return;
@@ -327,9 +343,9 @@ export function PartScore({
     setSelection({ measure: number, anchor });
     setPinNoteMode(false);
     if (!isMovingRef.current) {
-      seek(chart.times[number - 1]);
+      actions.current.seek(chart.times[number - 1]);
     }
-  }, [chart.times, seek, onCompleteLoopMeasure]);
+  }, [chart.times]);
 
   const {
     dragRange,
@@ -353,25 +369,25 @@ export function PartScore({
   }, [consumeSuppressedClick, selectMeasureSingle]);
 
   const handleDoubleClickMeasure = useCallback((number: number) => {
-    seek(chart.times[number - 1]);
+    actions.current.seek(chart.times[number - 1]);
     setSelection(current => current?.measure === number ? current : { measure: number });
-  }, [chart.times, seek]);
+  }, [chart.times]);
 
   const handleToggleNote = useCallback((barNumber: number, noteIndex: number) => {
     setHighlightedNotes(prev => {
       const next = { ...prev };
       if (next[barNumber] === noteIndex) delete next[barNumber];
       else next[barNumber] = noteIndex;
-      saveSetting('svg-notes:' + songId + ':' + part, next);
+      save('svg-notes:' + songId + ':' + part, next);
       return next;
     });
     setPinNoteMode(false);
-  }, [songId, part]);
+  }, [songId, part, save]);
 
   const activeSection = sectionAt(chart, measure)?.[1] ?? 'Score';
   const selectedFlag = selectedMeasure ? flaggedMeasures.get(selectedMeasure) : undefined;
   const selectedMdMark = selectedMeasure ? mdMarksByMeasure.get(selectedMeasure) : undefined;
-  const sheetStrokes = drawStrokes.filter(s => s.page === 0);
+  const sheetStrokes = useMemo(() => drawStrokes.filter(s => s.page === 0), [drawStrokes]);
   const activeDrawColor = drawTool === 'highlighter' ? highlightColor : penColor;
   const effectiveDrawMode = drawTool && !penDetected ? drawTool : undefined;
 

@@ -1,78 +1,94 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, Check, Copy, ExternalLink, Plus, Share2, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { copyText } from '../utils/clipboard';
 import { merchIsOpen } from '../utils/merchSubmission';
 import { httpsLink, linkPreview, readFormBanners, type FormBanner } from './api';
-import { liveSource } from './liveApi';
-import { LiveVoting } from './LiveVoting';
+import { liveSource, pollVisible } from './liveApi';
 import { readMemberId } from './session';
 
-function doneFormsKey() {
-  const memberId = readMemberId();
-  return memberId ? `vu-forms-done:${memberId}` : 'vu-forms-done';
-}
+const LiveVoting = lazy(() => import('./LiveVoting').then(module => ({ default: module.LiveVoting })));
 
-function readDoneForms(): Set<string> {
+function readDoneForms(key: string): Set<string> {
   try {
-    const raw = JSON.parse(localStorage.getItem(doneFormsKey()) ?? '[]');
+    const raw = JSON.parse(localStorage.getItem(key) ?? '[]');
     return new Set(Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : []);
   } catch {
     return new Set();
   }
 }
 
-function setFormDoneState(formId: string, done: boolean) {
-  const next = readDoneForms();
-  if (done) next.add(formId);
-  else next.delete(formId);
-  try {
-    localStorage.setItem(doneFormsKey(), JSON.stringify([...next]));
-  } catch { /* Ignore storage errors. */ }
-  window.dispatchEvent(new Event('vu:forms-changed'));
+function useDoneForms() {
+  const [key] = useState(() => {
+    const memberId = readMemberId();
+    return memberId ? `vu-forms-done:${memberId}` : 'vu-forms-done';
+  });
+  const [doneIds, setDoneIds] = useState(() => readDoneForms(key));
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) setDoneIds(readDoneForms(key));
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, [key]);
+
+  function setFormDoneState(formId: string, done: boolean) {
+    const next = new Set(doneIds);
+    if (done) next.add(formId);
+    else next.delete(formId);
+    setDoneIds(next);
+    try { localStorage.setItem(key, JSON.stringify([...next])); }
+    catch { /* Keep the change on this screen if storage is unavailable. */ }
+  }
+  return { doneIds, setFormDoneState };
 }
 
 export function OpenForms({ token, hidden = false }: { token: string; hidden?: boolean }) {
+  // The Forms screen already follows both feeds. Unmount these reads while it's open.
+  if (hidden || (!token && !merchIsOpen())) return null;
+  return <FormNotices key={token ? readMemberId() || 'member' : 'guest'} token={token} />;
+}
+
+function FormNotices({ token }: { token: string }) {
   const [forms, setForms] = useState<FormBanner[]>([]);
-  const [songsOpen, setSongsOpen] = useState(false);
-  const [merchOpen, setMerchOpen] = useState(merchIsOpen);
-  const [doneIds, setDoneIds] = useState<Set<string>>(readDoneForms);
+  const [songKey, setSongKey] = useState('');
+  const { doneIds, setFormDoneState } = useDoneForms();
 
   useEffect(() => {
-    let active = true;
-    function refresh() {
-      setMerchOpen(merchIsOpen());
-      setDoneIds(readDoneForms());
-      if (!token) return;
-      void liveSource(token).read().then(data => {
-        if (active) setSongsOpen(data.session?.phase === 'submissions' || data.session?.phase === 'live');
-      }).catch(() => {});
-      void readFormBanners(token).then(data => { if (active) setForms(data.filter(form => form.open)); }).catch(() => {});
-    }
-    if (!token) { setSongsOpen(false); setForms([]); }
-    refresh();
-    const timer = window.setInterval(refresh, 12000);
-    window.addEventListener('focus', refresh);
-    window.addEventListener('vu:forms-changed', refresh);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('vu:forms-changed', refresh);
-    };
+    if (!token) return;
+    const source = liveSource(token);
+    return pollVisible(12000, async signal => {
+      try {
+        const { session } = await source.read(signal);
+        if (signal.aborted) return;
+        // A submission dismissal must never hide the live vote or a later session.
+        setSongKey(session && session.phase !== 'finished' ? `songs:${session.id}:${session.phase}` : '');
+      } catch { /* Keep the last notice until the next refresh. */ }
+    });
   }, [token]);
 
-  const visibleSongs = songsOpen && !doneIds.has('__songs__');
+  useEffect(() => {
+    if (!token) return;
+    return pollVisible(30000, async signal => {
+      try {
+        const list = await readFormBanners(token);
+        if (!signal.aborted) setForms(list.filter(form => form.open));
+      } catch { /* Refresh on return or at the next interval. */ }
+    });
+  }, [token]);
+
+  const visibleSongs = Boolean(songKey) && !doneIds.has(songKey);
+  const merchOpen = merchIsOpen();
   const visibleMerch = merchOpen && !doneIds.has('__merch__');
   const visibleForms = forms.filter(form => !doneIds.has(form.id));
 
-  if (hidden || (!visibleMerch && !visibleSongs && !visibleForms.length)) return null;
+  if (!visibleMerch && !visibleSongs && !visibleForms.length) return null;
   return (
     <section className="vu-open-forms" aria-label="Open forms">
       {visibleSongs && (
         <div className="vu-open-form-row">
-          <Link to="/s?view=forms">Song selection is open <strong>Open forms</strong></Link>
-          <button type="button" className="vu-open-form-done" title="Mark as done" onClick={() => setFormDoneState('__songs__', true)}>
+          <Link to="/s?view=forms">{songKey.endsWith(':live') ? 'Join live voting' : 'Submit a song'} <strong>Open forms</strong></Link>
+          <button type="button" className="vu-open-form-done" title="Mark as done" onClick={() => setFormDoneState(songKey, true)}>
             <Check size={14} aria-hidden="true" /> Done
           </button>
         </div>
@@ -163,66 +179,49 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
   const [copiedId, setCopiedId] = useState('');
   const [livePhase, setLivePhase] = useState<string | null>(null);
   const [merchOpen] = useState(merchIsOpen);
-  const [doneIds, setDoneIds] = useState<Set<string>>(readDoneForms);
+  const { doneIds, setFormDoneState } = useDoneForms();
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [removing, setRemoving] = useState('');
+  const writing = useRef(false);
+  const revision = useRef(0);
 
-  useEffect(() => {
-    const syncDone = () => setDoneIds(readDoneForms());
-    window.addEventListener('vu:forms-changed', syncDone);
-    return () => window.removeEventListener('vu:forms-changed', syncDone);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const list = await readFormBanners(token);
-        if (active) setForms(list);
-      } catch (problem) {
-        if (active) setError(problem instanceof Error ? problem.message : 'Couldn’t load forms.');
-      } finally {
-        if (active) setLoading(false);
-      }
+  useEffect(() => pollVisible(30000, async signal => {
+    if (writing.current) return;
+    const snapshot = revision.current;
+    try {
+      const list = await readFormBanners(token);
+      if (signal.aborted || snapshot !== revision.current) return;
+      setForms(list);
+      setLoadError('');
+    } catch (problem) {
+      if (signal.aborted || snapshot !== revision.current) return;
+      setLoadError(problem instanceof Error ? problem.message : 'Couldn’t load forms.');
+    } finally {
+      if (!signal.aborted && snapshot === revision.current) setLoading(false);
     }
-    void load();
-    const timer = window.setInterval(() => void load(), 15000);
-    const onFocus = () => void load();
-    window.addEventListener('focus', onFocus);
-    window.addEventListener('vu:forms-changed', onFocus);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('vu:forms-changed', onFocus);
-    };
-  }, [token]);
+  }), [token, retry]);
 
-  async function save(fields: Partial<FormBanner>): Promise<boolean> {
+  async function save(fields: Partial<FormBanner>, action: 'save' | 'remove' = 'save'): Promise<boolean> {
+    if (writing.current) return false;
+    writing.current = true;
+    // A list request started before this edit cannot overwrite its result.
+    revision.current++;
     setError('');
     setBusy(true);
     try {
-      setForms(await readFormBanners(token, fields, 'save'));
-      setEditing(null);
-      window.dispatchEvent(new Event('vu:forms-changed'));
+      setForms(await readFormBanners(token, fields, action));
+      setLoadError('');
+      setRemoving('');
+      if (action === 'save' || (editing !== 'new' && editing?.id === fields.id)) setEditing(null);
       return true;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Couldn’t save the form.');
+      setError(problem instanceof Error ? problem.message : 'Couldn’t update the form.');
       return false;
     } finally {
+      writing.current = false;
       setBusy(false);
-    }
-  }
-
-  async function remove(form: FormBanner) {
-    setError('');
-    setBusy(true);
-    try {
-      setForms(await readFormBanners(token, { id: form.id }, 'remove'));
-      if (editing !== 'new' && editing?.id === form.id) setEditing(null);
-      window.dispatchEvent(new Event('vu:forms-changed'));
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Couldn’t delete the form yet.');
-    } finally {
-      setBusy(false);
+      setLoading(false);
     }
   }
 
@@ -266,6 +265,12 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
         </div>
 
         {error && <p className="vu-hub-error" role="alert">{error}</p>}
+
+        {loadError && <div className="vu-hub-actions">
+          <p className="vu-hub-error" role="alert">{loadError}</p>
+          <button type="button" className="vu-hub-secondary" disabled={busy || loading}
+            onClick={() => { setLoading(true); setRetry(value => value + 1); }}>Retry</button>
+        </div>}
 
         {officer && editing && (
           <FormEditor
@@ -355,8 +360,8 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
               </li>
             )}
           </ul>
-        ) : hasAnyOpen ? (
-          <p className="vu-hub-note">Song selection is open below.</p>
+        ) : loadError ? null : hasAnyOpen ? (
+          <p className="vu-hub-note">{livePhase === 'live' ? 'Live voting is open above.' : 'Submit a song below.'}</p>
         ) : (
           <p className="vu-hub-note">No forms to complete right now.</p>
         )}
@@ -409,9 +414,16 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
                 <div className="vu-hub-actions">
                   <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => void save({ ...form, open: true })}>Reopen</button>
                   <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setEditing(form)}>Edit</button>
-                  <button type="button" className="vu-hub-secondary" disabled={busy} aria-label={`Delete ${form.label}`} onClick={() => void remove(form)}>
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
+                  {removing === form.id ? <>
+                    <button type="button" className="vu-hub-button" disabled={busy}
+                      onClick={() => void save({ id: form.id }, 'remove')}>Confirm delete</button>
+                    <button type="button" className="vu-hub-secondary" disabled={busy}
+                      onClick={() => setRemoving('')}>Keep</button>
+                  </> : (
+                    <button type="button" className="vu-hub-secondary" disabled={busy} aria-label={`Delete ${form.label}`} onClick={() => setRemoving(form.id)}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </li>
             ))}
@@ -419,7 +431,9 @@ export function FormsView({ token, officer }: { token: string; officer: boolean 
         </section>
       )}
 
-      <LiveVoting token={token} officer={officer} hideEmptyForMember onPhaseChange={setLivePhase} />
+      <Suspense fallback={<p className="vu-hub-note" role="status">Checking song selection…</p>}>
+        <LiveVoting token={token} officer={officer} hideEmptyForMember onPhaseChange={setLivePhase} />
+      </Suspense>
     </div>
   );
 }

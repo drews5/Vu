@@ -1,59 +1,124 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Rehearsal } from './api';
 import type { HubEvent } from './upcomingEvents';
+import { rehearsalCategory, rehearsalType, type CalendarCategory } from './rehearsalTypes';
 
-export type CalendarCategory = 'rehearsal' | 'due' | 'event' | 'showcase';
+export { rehearsalCategory, rehearsalType, type CalendarCategory };
 
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const daysShort = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
 const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const compactDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const fromIso = (value: string) => new Date(value + 'T00:00:00Z');
 const toIso = (date: Date) => date.toISOString().slice(0, 10);
-
-export function rehearsalType(item: Rehearsal) {
-  if (/^(?:due(?:\s+date)?|deadline)\b/i.test(item.targets) || /\b(?:due|deadline|closes?|submit\s+by|payment\s+due)\b/i.test(item.targets) || /^due\b/i.test(item.room)) {
-    return 'Due date';
-  }
-  if (/\bshowcase\b/i.test(item.targets)) return 'Showcase';
-  if (/^tentative\b/i.test(item.targets)) return 'Tentative';
-  if (/^dress rehearsal\b/i.test(item.targets)) return 'Dress';
-  return 'Rehearsal';
-}
 
 export function eventCategory(ev: HubEvent): 'showcase' | 'event' {
   return ev.isShowcase || /\bshowcase\b/i.test(ev.title) ? 'showcase' : 'event';
 }
 
-export function rehearsalCategory(item: Rehearsal): CalendarCategory {
-  const t = rehearsalType(item);
-  if (t === 'Due date') return 'due';
-  if (t === 'Showcase') return 'showcase';
-  return 'rehearsal';
-}
+type Entry = Rehearsal | HubEvent;
+type Details = (item: Rehearsal) => ReactNode;
 
-function dayCategories(rehearsals: Rehearsal[], events: HubEvent[]): CalendarCategory[] {
-  const set = new Set<CalendarCategory>();
-  for (const ev of events) set.add(eventCategory(ev));
-  for (const r of rehearsals) set.add(rehearsalCategory(r));
-  const order: CalendarCategory[] = ['showcase', 'event', 'due', 'rehearsal'];
-  return order.filter(c => set.has(c));
-}
+const priority: CalendarCategory[] = ['showcase', 'event', 'due', 'rehearsal'];
+const noEvents: HubEvent[] = [];
 
-function categoryDisplayLabel(cat: CalendarCategory, dayRehearsals: Rehearsal[]): string {
-  if (cat === 'showcase') return 'Showcase';
-  if (cat === 'event') return 'Event';
-  if (cat === 'due') return 'Due';
-  const r = dayRehearsals[0];
-  if (r) {
-    const t = rehearsalType(r);
-    if (t === 'Dress') return 'Dress';
-    if (t === 'Tentative') return 'Tentative';
+function buildSchedule(items: Rehearsal[], events: HubEvent[]) {
+  const byDay = new Map<string, { rows: Entry[]; categories: CalendarCategory[]; labels: string[] }>();
+  const entries = [...items, ...events].sort((a, b) => a.day.localeCompare(b.day));
+  for (const entry of entries) {
+    if (!byDay.has(entry.day)) byDay.set(entry.day, { rows: [], categories: [], labels: [] });
+    const day = byDay.get(entry.day)!;
+    const category = 'targets' in entry ? rehearsalCategory(entry) : eventCategory(entry);
+    day.rows.push(entry);
+    if (!day.categories.includes(category)) {
+      day.categories.push(category);
+      day.categories.sort((a, b) => priority.indexOf(a) - priority.indexOf(b));
+    }
+    day.labels.push('targets' in entry ? rehearsalType(entry) : entry.title);
   }
-  return 'Rehearsal';
+  return { byDay, dates: [...byDay.keys()], entries };
+}
+
+function tagLabel(category: CalendarCategory, rows: Entry[]) {
+  if (category === 'showcase') return 'Showcase';
+  if (category === 'event') return 'Event';
+  if (category === 'due') return 'Due';
+  const rehearsal = rows.find((row): row is Rehearsal => 'targets' in row);
+  return rehearsal ? rehearsalType(rehearsal) : 'Rehearsal';
+}
+
+function eventDetails(event: HubEvent) {
+  const category = eventCategory(event);
+  return (
+    <div className="vu-cal-detail-body">
+      <div className="vu-calendar-detail-title">
+        <strong>{event.title}</strong>
+        <span className="vu-calendar-kind" data-type={category}>{category === 'showcase' ? 'Showcase' : 'Event'}</span>
+      </div>
+      <p className="vu-hub-note vu-cal-meta">
+        <span><CalendarDays size={14} aria-hidden="true" /> {event.dateLabel} · {event.displayTime}</span>
+        {event.location && <span><MapPin size={14} aria-hidden="true" /> {event.location}</span>}
+      </p>
+      <Link className="vu-hub-secondary" to={event.path}>Event details</Link>
+    </div>
+  );
+}
+
+function entryKey(entry: Entry) {
+  return ('targets' in entry ? 'rehearsal-' : 'event-') + entry.id;
+}
+
+const pageSize = 8;
+
+function Agenda({ entries, today, details }: { entries: Entry[]; today: string; details: Details }) {
+  const [past, setPast] = useState(false);
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(pageSize);
+  const search = query.trim().toLowerCase();
+  const matches = useMemo(() => {
+    const result = entries.filter(entry => {
+      if ((entry.day < today) !== past) return false;
+      if (!search) return true;
+      const fields = 'targets' in entry
+        ? [rehearsalType(entry), entry.time, entry.room, entry.targets]
+        : [entry.title, entry.displayTime, entry.location, eventCategory(entry)];
+      const date = fromIso(entry.day);
+      return [entry.day, compactDate.format(date), dateLabel.format(date), ...fields].join(' ').toLowerCase().includes(search);
+    });
+    return past ? result.reverse() : result;
+  }, [entries, today, past, search]);
+
+  return (
+    <>
+      <div className="vu-agenda-filters">
+        <div className="vu-calendar-view" role="group" aria-label="Date range">
+          {[false, true].map(showPast => (
+            <button key={String(showPast)} type="button" className="vu-hub-secondary" aria-pressed={past === showPast}
+              onClick={() => { setPast(showPast); setLimit(pageSize); }}>{showPast ? 'Past' : 'Upcoming'}</button>
+          ))}
+        </div>
+        <input type="search" aria-label="Search agenda" placeholder="Search songs, rooms or dates"
+          value={query} onChange={event => { setQuery(event.currentTarget.value); setLimit(pageSize); }} />
+      </div>
+      <p className={matches.length ? 'sr-only' : 'vu-hub-note'} role="status">
+        {matches.length ? `${matches.length} items` : search ? 'No matches in this date range.' : past ? 'No past dates.' : 'No upcoming dates posted.'}
+      </p>
+      <ul className="vu-hub-list vu-hub-dates">
+        {matches.slice(0, limit).map(entry => (
+          <li key={entryKey(entry)}>{'targets' in entry ? details(entry) : eventDetails(entry)}</li>
+        ))}
+      </ul>
+      {matches.length > limit && (
+        <button type="button" className="vu-hub-secondary" onClick={() => setLimit(limit + pageSize)}>
+          Show {Math.min(matches.length - limit, pageSize)} more
+        </button>
+      )}
+    </>
+  );
 }
 
 type SemesterTerm = {
@@ -63,20 +128,20 @@ type SemesterTerm = {
 
 function termFromMonth(monthIso: string): SemesterTerm {
   const [yStr, mStr] = monthIso.split('-');
-  const year = Number(yStr) || 2026;
-  const month = Number(mStr) || 9;
+  const year = Number(yStr);
+  const month = Number(mStr);
   return month <= 6 ? { year, term: 'spring' } : { year, term: 'fall' };
 }
 
 function stepTerm(current: SemesterTerm, delta: number): SemesterTerm {
-  let idx = current.year * 2 + (current.term === 'fall' ? 1 : 0) + delta;
+  const idx = current.year * 2 + (current.term === 'fall' ? 1 : 0) + delta;
   const year = Math.floor(idx / 2);
   const term = idx % 2 === 0 ? 'spring' : 'fall';
   return { year, term };
 }
 
 function semesterMonths(term: SemesterTerm): string[] {
-  const list = term.term === 'spring' ? ['01', '02', '03', '04', '05'] : ['08', '09', '10', '11', '12'];
+  const list = term.term === 'spring' ? ['01', '02', '03', '04', '05', '06'] : ['07', '08', '09', '10', '11', '12'];
   return list.map(m => `${term.year}-${m}`);
 }
 
@@ -85,76 +150,64 @@ function formatSemesterTitle(term: SemesterTerm): string {
 }
 
 export function RehearsalCalendar({
-  items, today, details, events = [], edit = false, mode = 'month', onChangeMode,
+  items, today, details, events = noEvents, edit = false, mode = 'month', onChangeMode, focusDay,
 }: {
   items: Rehearsal[];
   today: string;
   details: (item: Rehearsal) => ReactNode;
   events?: HubEvent[];
   edit?: boolean;
-  mode?: 'month' | 'semester';
+  focusDay?: string;
+  mode?: 'month' | 'semester' | 'list';
   onChangeMode?: (nextMode: 'month' | 'semester') => void;
 }) {
-  const nextUpcoming = items.find(item => item.day >= today)?.day;
-  const firstDay = nextUpcoming ?? today;
-  const [month, setMonth] = useState(firstDay.slice(0, 7));
-  const [selected, setSelected] = useState(firstDay);
-  const [semester, setSemester] = useState<SemesterTerm>(() => termFromMonth(firstDay.slice(0, 7)));
+  // Build once per data refresh instead of scanning both arrays for each day cell.
+  const { byDay, dates, entries } = useMemo(
+    () => buildSchedule(items, edit ? noEvents : events), [items, events, edit],
+  );
+  const [cursor, setCursor] = useState<string | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  if (mode === 'list') return <Agenda entries={entries} today={today} details={details} />;
 
+  const nextUpcoming = dates.find(day => day >= today);
+  const firstDay = nextUpcoming ?? today;
+  const selected = cursor ?? (focusDay && byDay.has(focusDay) ? focusDay : firstDay);
+  const month = selected.slice(0, 7);
+  const semester = termFromMonth(month);
   const beginning = fromIso(month + '-01');
   const firstWeekday = beginning.getUTCDay();
   const monthLength = new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + 1, 0)).getUTCDate();
-  const monthItems = items.filter(item => item.day.startsWith(month));
-  const monthEvents = !edit ? events.filter(ev => ev.day.startsWith(month)) : [];
-
   const semesterMonthKeys = semesterMonths(semester);
-  const semesterItems = items.filter(item => semesterMonthKeys.some(m => item.day.startsWith(m)));
-  const semesterEvents = !edit ? events.filter(ev => semesterMonthKeys.some(m => ev.day.startsWith(m))) : [];
+  const scope = mode === 'semester' ? semesterMonthKeys : [month];
+  const activeDay = byDay.has(selected) ? selected : dates.find(day => scope.includes(day.slice(0, 7)));
+  const visible = activeDay ? byDay.get(activeDay)?.rows : undefined;
 
-  const activeScopeItems = mode === 'semester' ? semesterItems : monthItems;
-  const activeScopeEvents = mode === 'semester' ? semesterEvents : monthEvents;
-
-  const hasValidSelection =
-    activeScopeItems.some(item => item.day === selected) || activeScopeEvents.some(ev => ev.day === selected);
-  const activeDay = hasValidSelection ? selected : (activeScopeItems[0]?.day ?? activeScopeEvents[0]?.day ?? '');
-  const visible = activeScopeItems.filter(item => item.day === activeDay);
-  const visibleEvents = activeScopeEvents.filter(ev => ev.day === activeDay);
-
-  function moveMonth(delta: number) {
-    const next = toIso(new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + delta, 1)));
-    const nextMonth = next.slice(0, 7);
-    setMonth(nextMonth);
-    setSemester(termFromMonth(nextMonth));
-    const candidate = items.find(item => item.day.startsWith(nextMonth))?.day
-      ?? (!edit ? events.find(ev => ev.day.startsWith(nextMonth))?.day ?? '' : '');
-    setSelected(candidate);
-  }
-
-  function moveSemester(delta: number) {
-    const nextTerm = stepTerm(semester, delta);
-    setSemester(nextTerm);
-    const months = semesterMonths(nextTerm);
-    setMonth(months[0]);
-    const candidate = items.find(item => months.some(m => item.day.startsWith(m)))?.day
-      ?? (!edit ? events.find(ev => months.some(m => ev.day.startsWith(m)))?.day ?? '' : '');
-    setSelected(candidate);
+  function move(delta: number) {
+    const months = mode === 'semester'
+      ? semesterMonths(stepTerm(semester, delta))
+      : [toIso(new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + delta, 1))).slice(0, 7)];
+    const matching = dates.filter(day => months.includes(day.slice(0, 7)));
+    setCursor(matching.find(day => day >= today) ?? matching[0] ?? months[0] + '-01');
   }
 
   function jumpToNext() {
-    const focusMonth = firstDay.slice(0, 7);
-    setMonth(focusMonth);
-    setSemester(termFromMonth(focusMonth));
-    setSelected(firstDay);
+    setCursor(firstDay);
   }
 
-  const focusTerm = termFromMonth(firstDay.slice(0, 7));
-  const awayFromFocus = mode === 'semester'
-    ? (semester.year !== focusTerm.year || semester.term !== focusTerm.term || activeDay !== firstDay)
-    : (month !== firstDay.slice(0, 7) || activeDay !== firstDay);
+  function chooseDay(day: string) {
+    setCursor(day);
+    // In a single-column semester layout the details can be several screens away.
+    if (window.matchMedia('(max-width: 960px)').matches) {
+      requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest' }));
+    }
+  }
+
+  const awayFromFocus = nextUpcoming ? activeDay !== nextUpcoming : !scope.includes(today.slice(0, 7));
 
   return (
     <div className="vu-calendar-layout">
-      <div className="vu-calendar-month">
+      <div className="vu-calendar-month" ref={grid}>
         <div className="vu-calendar-heading">
           <h3 aria-live="polite">
             {mode === 'semester' ? formatSemesterTitle(semester) : monthLabel.format(beginning)}
@@ -169,7 +222,7 @@ export function RehearsalCalendar({
               <button
                 type="button"
                 className="vu-hub-icon-btn"
-                onClick={() => (mode === 'semester' ? moveSemester(-1) : moveMonth(-1))}
+                onClick={() => move(-1)}
                 aria-label={mode === 'semester' ? 'Previous semester' : 'Previous month'}
                 title={mode === 'semester' ? 'Previous semester' : 'Previous month'}
               >
@@ -178,7 +231,7 @@ export function RehearsalCalendar({
               <button
                 type="button"
                 className="vu-hub-icon-btn"
-                onClick={() => (mode === 'semester' ? moveSemester(1) : moveMonth(1))}
+                onClick={() => move(1)}
                 aria-label={mode === 'semester' ? 'Next semester' : 'Next month'}
                 title={mode === 'semester' ? 'Next semester' : 'Next month'}
               >
@@ -195,33 +248,28 @@ export function RehearsalCalendar({
             {Array.from({ length: monthLength }, (_, i) => {
               const number = i + 1;
               const iso = month + '-' + String(number).padStart(2, '0');
-              const dayRehearsals = monthItems.filter(item => item.day === iso);
-              const dayEvents = monthEvents.filter(ev => ev.day === iso);
-              const cats = dayCategories(dayRehearsals, dayEvents);
-              const primaryCat = cats[0] ?? null;
-
-              return primaryCat ? (
+              const day = byDay.get(iso);
+              const primaryCat = day?.categories[0];
+              return day && primaryCat ? (
                 <button
                   type="button"
                   className="vu-calendar-day"
                   key={iso}
                   data-category={primaryCat}
-                  aria-label={`${dateLabel.format(fromIso(iso))}, ${
-                    dayEvents[0]?.title ?? (dayRehearsals.length === 1 ? rehearsalType(dayRehearsals[0]) : `${dayRehearsals.length} rehearsals`)
-                  }`}
+                  aria-label={`${dateLabel.format(fromIso(iso))}, ${day.labels.join(', ')}`}
                   aria-pressed={activeDay === iso}
                   aria-current={iso === today ? 'date' : undefined}
-                  onClick={() => setSelected(iso)}
+                  onClick={() => chooseDay(iso)}
                 >
                   <div className="vu-cal-day-top">
                     <strong>{number}</strong>
-                    {dayRehearsals.length + dayEvents.length > 1 && (
-                      <span className="vu-cal-count">+{dayRehearsals.length + dayEvents.length - 1}</span>
+                    {day.rows.length > 1 && (
+                      <span className="vu-cal-count">+{day.rows.length - 1}</span>
                     )}
                   </div>
-                  <span className="vu-cal-tag">{categoryDisplayLabel(primaryCat, dayRehearsals)}</span>
+                  <span className="vu-cal-tag">{tagLabel(primaryCat, day.rows)}</span>
                   <span className="vu-cal-dots" aria-hidden="true">
-                    {cats.map(c => <i key={c} data-dot={c} />)}
+                    {day.categories.map(c => <i key={c} data-dot={c} />)}
                   </span>
                 </button>
               ) : (
@@ -243,7 +291,7 @@ export function RehearsalCalendar({
                     type="button"
                     className="vu-semester-month-head"
                     onClick={() => {
-                      setMonth(mKey);
+                      setCursor(activeDay?.startsWith(mKey) ? activeDay : mKey + '-01');
                       onChangeMode?.('month');
                     }}
                   >
@@ -255,11 +303,9 @@ export function RehearsalCalendar({
                     {Array.from({ length: mLength }, (_, i) => {
                       const num = i + 1;
                       const iso = mKey + '-' + String(num).padStart(2, '0');
-                      const dayRehearsals = semesterItems.filter(item => item.day === iso);
-                      const dayEvents = semesterEvents.filter(ev => ev.day === iso);
-                      const cats = dayCategories(dayRehearsals, dayEvents);
-                      const primary = cats[0];
-                      return primary ? (
+                      const day = byDay.get(iso);
+                      const primary = day?.categories[0];
+                      return day && primary ? (
                         <button
                           key={iso}
                           type="button"
@@ -267,11 +313,8 @@ export function RehearsalCalendar({
                           data-category={primary}
                           aria-pressed={activeDay === iso}
                           aria-current={iso === today ? 'date' : undefined}
-                          aria-label={dateLabel.format(fromIso(iso))}
-                          onClick={() => {
-                            setMonth(mKey);
-                            setSelected(iso);
-                          }}
+                          aria-label={`${dateLabel.format(fromIso(iso))}, ${day.labels.join(', ')}`}
+                          onClick={() => chooseDay(iso)}
                         >
                           {num}
                         </button>
@@ -296,8 +339,8 @@ export function RehearsalCalendar({
         </ul>
       </div>
 
-      <div className="vu-calendar-details" aria-live="polite">
-        {visible.length > 0 || visibleEvents.length > 0 ? (
+      <div className="vu-calendar-details" aria-live="polite" ref={panel}>
+        {visible?.length ? (
           <>
             {mode === 'semester' && activeDay && onChangeMode && (
               <div className="vu-semester-detail-nav">
@@ -306,7 +349,7 @@ export function RehearsalCalendar({
                   type="button"
                   className="vu-hub-secondary vu-cal-open-month"
                   onClick={() => {
-                    setMonth(activeDay.slice(0, 7));
+                    setCursor(activeDay);
                     onChangeMode('month');
                   }}
                 >
@@ -314,27 +357,18 @@ export function RehearsalCalendar({
                 </button>
               </div>
             )}
-            {visible.map(item => <div key={item.id} className="vu-calendar-detail">{details(item)}</div>)}
-            {visibleEvents.map(ev => {
-              const cat = eventCategory(ev);
-              return (
-                <div key={ev.id} className="vu-calendar-detail vu-calendar-show-detail">
-                  <div className="vu-calendar-detail-title">
-                    <strong>{ev.title}</strong>
-                    <span className="vu-calendar-kind" data-type={cat}>{cat === 'showcase' ? 'Showcase' : 'Event'}</span>
-                  </div>
-                  <p className="vu-hub-note">
-                    <CalendarDays size={13} aria-hidden="true" /> {ev.dateLabel} · {ev.displayTime}
-                  </p>
-                  <p className="vu-hub-note">
-                    <MapPin size={13} aria-hidden="true" /> {ev.location}
-                  </p>
-                  <div className="vu-hub-actions vu-cal-detail-actions">
-                    <Link className="vu-hub-button" to={ev.path}>Event details</Link>
-                  </div>
-                </div>
-              );
-            })}
+            {visible.map(entry => (
+              <div key={entryKey(entry)} className="vu-calendar-detail">
+                {'targets' in entry ? details(entry) : eventDetails(entry)}
+              </div>
+            ))}
+            {mode === 'semester' && (
+              <button type="button" className="vu-hub-secondary vu-semester-return" onClick={() => {
+                const button = grid.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+                button?.focus({ preventScroll: true });
+                button?.scrollIntoView({ block: 'center' });
+              }}>Back to semester</button>
+            )}
           </>
         ) : (
           <div className="vu-cal-empty-detail">
@@ -343,7 +377,7 @@ export function RehearsalCalendar({
             </p>
             {nextUpcoming && (
               <button type="button" className="vu-hub-secondary" onClick={jumpToNext}>
-                Jump to next rehearsal
+                Next scheduled date
               </button>
             )}
           </div>

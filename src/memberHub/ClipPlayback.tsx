@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
 import { timeLabel, type LiveSong } from './liveApi';
+import './clip-playback.css';
 
 type Player = {
   loadVideoById: (settings: { videoId: string; startSeconds: number }) => void;
@@ -122,9 +123,9 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
   const [blocked, setBlocked] = useState(false);
   const [currentTime, setCurrentTime] = useState(song.clipOne);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
-  const [duration, setDuration] = useState(() => Math.max(song.clipTwo + 30, 180));
+  const [duration, setDuration] = useState(() => Math.max(song.clipOne + 30, song.clipTwo + 30, 180));
   const [lyrics, setLyrics] = useState<LyricLine[]>([]);
-  const [lyricsLoading, setLyricsLoading] = useState(true);
+  const [lyricsLoading, setLyricsLoading] = useState(!demo);
 
   const sequence = useRef<{ index: number; start: number; played: boolean }>();
   const autoStartedRef = useRef(false);
@@ -135,55 +136,60 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
   onStartRef.current = onStart;
   const callbacks = useRef({ advance: () => {} });
 
-  // Fetch synced lyrics automatically from LRCLIB
+  // Keep submitted lines usable even when lyrics are slow or unavailable.
   useEffect(() => {
+    const fallback: LyricLine[] = [
+      { id: 'clip-1', time: song.clipOne, text: song.lyricsOne.trim() },
+      { id: 'clip-2', time: song.clipTwo, text: song.lyricsTwo.trim() },
+    ].filter(line => line.text);
+    setLyrics(fallback);
+    setLyricsLoading(!demo && !fallback.length);
+    if (demo) return;
+    let active = true;
     const controller = new AbortController();
-    setLyricsLoading(true);
-    setLyrics([]);
-    fetchSyncedLyrics(song.title, song.artist, controller.signal)
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    void fetchSyncedLyrics(song.title, song.artist, controller.signal)
       .then(lines => {
-        if (controller.signal.aborted) return;
-        if (lines.length) {
-          setLyrics(lines);
-        } else {
-          // Fallback to any submitted clip lyrics if LRCLIB had none
-          const fallback: LyricLine[] = [
-            ...song.lyricsOne.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map((text, i) => ({
-              id: `f1-${i}`, time: i === 0 ? song.clipOne : null, text,
-            })),
-            ...song.lyricsTwo.split(/\r?\n/).map(t => t.trim()).filter(Boolean).map((text, i) => ({
-              id: `f2-${i}`, time: i === 0 ? song.clipTwo : null, text,
-            })),
-          ];
-          setLyrics(fallback);
-        }
+        if (active && lines.length && (!fallback.length || lines.some(line => line.time !== null))) setLyrics(lines);
       })
-      .catch(() => {})
+      .catch(() => { /* Submitted clip text is still available. */ })
       .finally(() => {
-        if (!controller.signal.aborted) setLyricsLoading(false);
+        window.clearTimeout(timeout);
+        if (active) setLyricsLoading(false);
       });
-    return () => controller.abort();
-  }, [song.title, song.artist, song.lyricsOne, song.lyricsTwo, song.clipOne, song.clipTwo]);
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [demo, song.title, song.artist, song.lyricsOne, song.lyricsTwo, song.clipOne, song.clipTwo]);
 
   const displayTime = scrubTime ?? currentTime;
 
-  const activeLyricId = useMemo(() => {
-    const timed = lyrics.filter((line): line is LyricLine & { time: number } => line.time !== null);
-    if (!timed.length) return null;
-    let current: LyricLine | undefined;
-    for (const line of timed) {
-      if (line.time <= displayTime + 0.3) current = line;
-      else break;
-    }
-    return current?.id ?? null;
-  }, [lyrics, displayTime]);
+  const timedLines = useMemo(() =>
+    lyrics.filter((line): line is LyricLine & { time: number } => line.time !== null)
+      .sort((a, b) => a.time - b.time), [lyrics]);
+
+  // Locate the active line without filtering and scanning the full song on every tick.
+  let low = 0;
+  let high = timedLines.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (timedLines[mid].time <= displayTime + 0.3) low = mid + 1;
+    else high = mid;
+  }
+  const activeLyricId = timedLines[low - 1]?.id;
 
   useEffect(() => {
     if (!activeLyricId || !activeLyricRef.current || !lyricListRef.current || scrubbingRef.current) return;
     const row = activeLyricRef.current.getBoundingClientRect();
     const box = lyricListRef.current.getBoundingClientRect();
     if (row.top < box.top + 14 || row.bottom > box.bottom - 14) {
-      activeLyricRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // Scroll just the lyrics pane so the host's controls stay on screen.
+      lyricListRef.current.scrollBy({
+        top: row.top - box.top + (row.height - box.height) / 2,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
     }
   }, [activeLyricId]);
 
@@ -266,13 +272,18 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
             sequence.current = undefined;
             setIndex(null);
             setPlaying(false);
-            setStatus('YouTube can’t play this video here. Open voting when ready.');
+            setStatus('This video can’t play here. Open each clip in YouTube, then return to vote.');
           },
           onAutoplayBlocked() { if (current && sequence.current) setBlocked(true); },
         },
       });
     }).catch(error => { if (current) setStatus(error.message); });
 
+    return () => { current = false; instance?.destroy(); player.current = undefined; };
+  }, [song.videoId, demo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (demo || !playing) return;
     const timer = window.setInterval(() => {
       if (!player.current || scrubbingRef.current) return;
       const t = player.current.getCurrentTime();
@@ -284,8 +295,8 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
         callbacks.current.advance();
       }
     }, 150);
-    return () => { current = false; window.clearInterval(timer); instance?.destroy(); player.current = undefined; };
-  }, [song.videoId, demo]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => window.clearInterval(timer);
+  }, [demo, playing]);
 
   useEffect(() => {
     if (!demo) return;
@@ -298,16 +309,16 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
   }, [demo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!demo || index === null) return;
+    if (!demo || index === null || !playing) return;
     const timer = window.setTimeout(() => callbacks.current.advance(), 1800);
     return () => window.clearTimeout(timer);
-  }, [demo, index]);
+  }, [demo, index, playing]);
 
   async function replayClips() {
     if (await onStart()) runClip(0);
   }
 
-  function seekToTime(seconds: number, autoPlay = true) {
+  const seekToTime = useCallback((seconds: number, autoPlay = true) => {
     const maxSec = duration > 0 ? duration : 600;
     const clamped = Math.max(0, Math.min(maxSec, seconds));
     // Exit auto-cutoff clip sequence so scrubbing/listening works across the whole song
@@ -323,7 +334,27 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     if (!player.current) return;
     player.current.seekTo(clamped, true);
     if (autoPlay) player.current.playVideo();
-  }
+  }, [demo, duration]);
+
+  const lyricRows = useMemo(() => lyrics.map(line => {
+    const isActive = activeLyricId === line.id;
+    return line.time !== null ? (
+      <button
+        key={line.id}
+        type="button"
+        ref={isActive ? activeLyricRef : undefined}
+        className="vu-live-lyric-line"
+        data-active={isActive || undefined}
+        disabled={!ready}
+        onClick={() => seekToTime(line.time!)}
+      >
+        <span className="vu-live-lyric-time">{timeLabel(Math.floor(line.time))}</span>
+        <span>{line.text}</span>
+      </button>
+    ) : (
+      <div key={line.id} className="vu-live-lyric-static">{line.text}</div>
+    );
+  }), [lyrics, activeLyricId, ready, seekToTime]);
 
   function togglePlayPause() {
     if (demo) {
@@ -344,27 +375,17 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
   }
 
   function startScrub(event: React.PointerEvent<HTMLDivElement>) {
-    if (!ready) return;
+    if (!ready || !event.isPrimary || event.button !== 0) return;
     event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
     scrubbingRef.current = true;
-    const initial = timeFromClientX(event.clientX);
-    setScrubTime(initial);
+    setScrubTime(timeFromClientX(event.clientX));
+  }
 
-    const onMove = (moveEvent: PointerEvent) => {
-      setScrubTime(timeFromClientX(moveEvent.clientX));
-    };
-    const onUp = (upEvent: PointerEvent) => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      scrubbingRef.current = false;
-      const finalTime = timeFromClientX(upEvent.clientX);
-      setScrubTime(null);
-      seekToTime(finalTime, true);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+  function cancelScrub() {
+    if (!scrubbingRef.current) return;
+    scrubbingRef.current = false;
+    setScrubTime(null);
   }
 
   const clip1Pct = duration > 0 ? Math.min(100, Math.max(0, (song.clipOne / duration) * 100)) : 0;
@@ -382,10 +403,10 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
               {index !== null ? `Playing Clip ${index + 1} of 2` : clipsDone ? 'Clips finished · scrub or open voting' : playing ? 'Playing audio' : 'Audio player'}
             </span>
             <div className="vu-live-clip-jumps">
-              <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipOne)}>
+              <button type="button" className="vu-live-jump-btn" disabled={!ready} onClick={() => seekToTime(song.clipOne)}>
                 Clip 1 ({timeLabel(song.clipOne)})
               </button>
-              <button type="button" className="vu-live-jump-btn" onClick={() => seekToTime(song.clipTwo)}>
+              <button type="button" className="vu-live-jump-btn" disabled={!ready} onClick={() => seekToTime(song.clipTwo)}>
                 Clip 2 ({timeLabel(song.clipTwo)})
               </button>
               {index === null && (
@@ -401,24 +422,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
               <p className="vu-live-lyrics-empty">Loading lyrics…</p>
             ) : lyrics.length > 0 ? (
               <div className="vu-live-lyrics-lines">
-                {lyrics.map(line => {
-                  const isActive = activeLyricId === line.id;
-                  return line.time !== null ? (
-                    <button
-                      key={line.id}
-                      type="button"
-                      ref={isActive ? activeLyricRef : undefined}
-                      className="vu-live-lyric-line"
-                      data-active={isActive || undefined}
-                      onClick={() => seekToTime(line.time!)}
-                    >
-                      <span className="vu-live-lyric-time">{timeLabel(Math.floor(line.time))}</span>
-                      <span>{line.text}</span>
-                    </button>
-                  ) : (
-                    <div key={line.id} className="vu-live-lyric-static">{line.text}</div>
-                  );
-                })}
+                {lyricRows}
               </div>
             ) : (
               <p className="vu-live-lyrics-empty">No synced lyrics found for this song. Use the scrub bar or clip buttons below.</p>
@@ -432,15 +436,37 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
                 className="vu-live-scrub-track"
                 ref={scrubTrackRef}
                 role="slider"
-                tabIndex={0}
+                tabIndex={ready ? 0 : -1}
+                aria-disabled={!ready}
                 aria-label="Seek song position"
                 aria-valuemin={0}
                 aria-valuemax={Math.floor(duration)}
-                aria-valuenow={Math.floor(displayTime)}
+                aria-valuenow={Math.floor(Math.min(displayTime, duration))}
+                aria-valuetext={timeLabel(Math.floor(displayTime))}
                 onPointerDown={startScrub}
+                onPointerMove={event => {
+                  if (scrubbingRef.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+                    setScrubTime(timeFromClientX(event.clientX));
+                  }
+                }}
+                onPointerUp={event => {
+                  if (!scrubbingRef.current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  cancelScrub();
+                  seekToTime(timeFromClientX(event.clientX), true);
+                }}
+                onLostPointerCapture={cancelScrub}
+                onPointerCancel={cancelScrub}
                 onKeyDown={event => {
-                  if (event.key === 'ArrowLeft') { event.preventDefault(); seekToTime(currentTime - 5, playing); }
-                  if (event.key === 'ArrowRight') { event.preventDefault(); seekToTime(currentTime + 5, playing); }
+                  if (!ready) return;
+                  const destinations: Record<string, number> = {
+                    ArrowLeft: currentTime - 5, ArrowRight: currentTime + 5,
+                    ArrowDown: currentTime - 5, ArrowUp: currentTime + 5,
+                    Home: 0, End: duration,
+                  };
+                  if (Object.hasOwn(destinations, event.key)) {
+                    event.preventDefault();
+                    seekToTime(destinations[event.key], playing);
+                  }
                 }}
               >
                 <div className="vu-live-scrub-fill" style={{ width: `${progressPct}%` }} />
@@ -472,6 +498,17 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
       </div>
 
       {status && <p className="vu-hub-error" role="alert">{status}</p>}
+      {!demo && (status || blocked) && (
+        <div className="vu-hub-actions">
+          {[song.clipOne, song.clipTwo].map((start, index) => (
+            <a key={start} className="vu-hub-secondary" target="_blank" rel="noreferrer"
+              onClick={() => player.current?.pauseVideo()}
+              href={`https://www.youtube.com/watch?v=${encodeURIComponent(song.videoId)}&t=${start}s`}>
+              Open clip {index + 1} in YouTube
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

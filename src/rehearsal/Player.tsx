@@ -11,7 +11,7 @@ import { loadSupabase } from '../utils/loadSupabase';
 import { createAudioBoostPipeline, type AudioBoostPipeline } from './audioBoost';
 import {
   fileUrl, formatPartLabel, formatTime, isFullLabel, partNames,
-  readSetting, saveSetting, sortTracks, type MusicFile, type Song,
+  sortTracks, type MusicFile, type Song,
 } from './catalog';
 import {
   chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart,
@@ -32,11 +32,17 @@ import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
 import { pushRecentSongList, recordPersonalUsage } from './usage';
 
-const Score = lazy(() => import('./Score').then(module => ({ default: module.Score })));
+import './player.css';
+
+const loadReader = () => import('./Score').then(module => ({ default: module.Score }));
+const Score = lazy(loadReader);
 const PartScore = lazy(() => import('./PartScore').then(module => ({ default: module.PartScore })));
 
 // This Google Docs export lost the music glyphs and staff layout.
 const brokenSituationsPdf = 'dbd358ea-a9cd-5d10-926b-2406f44a7bce/a6d5b2e5-59c5-5320-af21-5ab422a709a2.pdf';
+// A song can arrive with only a score. The quiet clock stays in score
+// seconds until a native piano mix or a recording is available.
+const silentTrack: MusicFile = { kind: 'audio', label: 'Silent', tempo: 1, name: 'Silent', key: '' };
 const rates = [0.65, 0.75, 0.9, 1, 1.1];
 const emptyLoop = { a: null, b: null, enabled: false };
 const cap = (value: number, duration: number) => Math.min(Math.max(0, value), duration || Infinity);
@@ -92,8 +98,9 @@ export function Player({
   const initialTrack = regular.find(file => formatPartLabel(file.label) === formatPartLabel(preferredPart))
     ?? regular[0] ?? slowed[0] ?? guides[0];
   const [partTrack, setPartTrack] = useState(initialTrack);
-  const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => readSetting('audio-mode', 'part'));
-  const [blendLevel, setBlendLevel] = useState<number>(() => readSetting('blend-level', 0.38));
+  const hasRecording = Boolean(partTrack);
+  const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => readSettingAccount('audio-mode', 'part'));
+  const [blendLevel, setBlendLevel] = useState<number>(() => readSettingAccount('blend-level', 0.38));
   const [volumeBoost, setVolumeBoost] = useState<number>(() =>
     Math.max(0, Number(readSettingAccount('volume-boost', 100)) || 0),
   );
@@ -109,31 +116,38 @@ export function Player({
   );
   const [score, setScore] = useState<MusicFile | undefined>(scores[0]);
   const scoreSource = song.files.find(file => file.kind === 'source');
-  const [systemsPerPage, setSystemsPerPage] = useState<SystemsPerPage>(() => readSetting('systems-per-page', 2));
-  const [requestedRate, setRate] = useState(() => readSettingAccount('speed', 1));
-  const { engraved, scoreFailed, piano, pianoFailed, speedFailed } = useScoreArrangement(scoreSource, systemsPerPage, requestedRate);
+  const [systemsPerPage, setSystemsPerPage] = useState<SystemsPerPage>(() => readSettingAccount('systems-per-page', 2));
+  const [requestedRate, setRate] = useState(() => {
+    const speed = Number(readSettingAccount('speed', 1));
+    return Number.isFinite(speed) && speed >= .25 && speed <= 2 ? speed : 1;
+  });
+  const [pianoPreference, setPianoPreference] = useState<boolean>(() => !hasRecording || readSettingAccount('piano-preference', true));
+  const { preview, engraved, scoreFailed, piano, pianoFailed, speedFailed } =
+    useScoreArrangement(scoreSource, systemsPerPage, requestedRate, pianoPreference);
   const [pianoOn, setPianoOn] = useState(false);
-  const [pianoPreference, setPianoPreference] = useState(true);
   const [pianoFocus, setPianoFocus] = useState(preferredPart || 'Full');
   const [mixLevels, setMixLevels] = useState<Record<string, number>>(() => readSettingAccount('score-part:mixer:' + song.id, {}));
   const usesPiano = pianoOn && Boolean(piano);
   const effectiveAudioMode: AudioFocusMode = !usesPiano && canMixWithFull ? audioMode : 'part';
   const recording = effectiveAudioMode === 'full' && fullMixTrack ? fullMixTrack : partTrack;
-  const track = usesPiano && piano ? piano.clock : recording;
+  const track = usesPiano && piano ? piano.clock : recording ?? silentTrack;
+  const canPlayAudio = Boolean(track.key);
   const useEngravedScore = scoreSource && score?.label !== 'Alternate score';
   const renderedScore = engraved?.file;
   const savedScore = score?.key === brokenSituationsPdf ? undefined : score;
   const displayScore = useEngravedScore ? renderedScore ?? (scoreFailed ? savedScore : undefined) : savedScore;
 
   const rate = usesPiano && piano ? piano.mix.rate : requestedRate;
-  const [musicOn, setMusicOn] = useState(() => readSettingAccount('music-on', true));
+  const [musicEnabled, setMusicOn] = useState<boolean>(() => readSettingAccount('music-on', true));
+  const musicOn = musicEnabled && canPlayAudio;
   const [playing, setPlaying] = useState(false);
   const [silentPlaying, setSilentPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [time, setTime] = useState(() => Math.max(0, readSettingAccount('time:' + song.id, 0)));
-  const [duration, setDuration] = useState(0);
+  const [audioDuration, setDuration] = useState(0);
   const [referenceDuration, setReferenceDuration] = useState(0);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [loop, setLoop] = useState<{ a: number | null; b: number | null; enabled: boolean }>(() =>
     readSettingAccount('loop:' + song.id, emptyLoop),
@@ -145,17 +159,17 @@ export function Player({
   const [localSpots, setLocalSpots] = useState<NoteSpot[]>(() => {
     const accountSpots = normalizeNoteSpots(readSettingAccount('offset:' + song.id, null));
     if (accountSpots.length > 0) return accountSpots;
-    return normalizeNoteSpots(readSetting('note-spots:' + song.id, []));
+    return normalizeNoteSpots(readSettingAccount('note-spots:' + song.id, []));
   });
 
   // MD / Director state (only active when directorCapable)
   const [directorMode, setDirectorMode] = useState(() =>
-    isDirectorCapable && readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)),
+    isDirectorCapable && readSettingAccount('director-mode', Boolean(memberInfo?.defaultDirectorOn)),
   );
   const activeDirectorMode = isDirectorCapable && directorMode;
   const [directorOpen, setDirectorOpen] = useState(false);
   const [mdNotesOpen, setMdNotesOpen] = useState(false);
-  const [showMdMarks, setShowMdMarks] = useState(() => readSetting('show-md-marks', true));
+  const [showMdMarks, setShowMdMarks] = useState(() => readSettingAccount('show-md-marks', true));
   const [mdData, setMdData] = useState<SongMdData>(() => {
     const local = readLocalMdData(song.id);
     const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
@@ -170,12 +184,11 @@ export function Player({
     spots: ProblemSpotCoord[];
     memberCount: number;
   } | null>(null);
-  const [livePeerReports, setLivePeerReports] = useState<Record<string, { measures: number[]; spots: ProblemSpotCoord[] }>>({});
 
   // Live MD Broadcast / Member Sync state
   const [broadcastEnabled, setBroadcasting] = useState(false);
   const broadcasting = activeDirectorMode && broadcastEnabled;
-  const [syncWithMd, setSyncWithMd] = useState(() => readSetting('sync-with-md', false));
+  const [syncWithMd, setSyncWithMd] = useState(() => readSettingAccount('sync-with-md', false));
   const [liveLeader, setLiveLeader] = useState<{ name: string; role: string; songId?: string; measure?: number } | null>(null);
   const [listenerCount, setListenerCount] = useState(0);
   const [activeCallout, setActiveCallout] = useState<LiveCallout | null>(null);
@@ -192,10 +205,10 @@ export function Player({
   const [scoreScrolled, setScoreScrolled] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const controlsDragStart = useRef<number>();
-  const [preferPdfOverSvg, setPreferPdfOverSvg] = useState(false);
+  const [showPartSheet, setShowPartSheet] = useState(false);
   const [follow, setFollow] = useState(true);
   const [countIn, setCountIn] = useState(() => readSettingAccount('count-in', false));
-  const [metronomeOn, setMetronomeOn] = useState(() => readSetting('metronome', false));
+  const [metronomeOn, setMetronomeOn] = useState(() => readSettingAccount('metronome', false));
   const [countdown, setCountdown] = useState<number>();
   const [loopStartInput, setLoopStartInput] = useState('');
   const [loopEndInput, setLoopEndInput] = useState('');
@@ -223,23 +236,28 @@ export function Player({
   const lastBeatKey = useRef('');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const realtimeChannel = useRef<any>(null);
-  const applyingRemoteSync = useRef(false);
+  const silentPositionPending = useRef(false);
+  const [drill, setDrill] = useState<'mix' | 'solo' | 'minus'>('mix');
 
-  const activeChart = useEngravedScore && engraved ? engraved.chart : rawChart;
+  const usingNativeChart = Boolean(useEngravedScore && (engraved || !scoreFailed));
+  const activeChart = usingNativeChart ? engraved?.chart ?? preview : rawChart;
+  const nativeReady = usingNativeChart && Boolean(activeChart);
   const chart = useMemo(
     () => (activeChart ? { ...activeChart, times: withCueOverrides(activeChart.times, mdData.cueOverrides) } : undefined),
     [activeChart, mdData.cueOverrides],
   );
 
-  const pianoLevels = useMemo(() => Object.fromEntries([...(piano?.mix.tracks.keys() ?? [])].map(label => [
-    label,
-    mixLevels[label] ?? (isFullLabel(pianoFocus) ? 65 : label === pianoFocus ? 100 : /\bsolo\b/i.test(label) ? 34 : 26),
-  ])), [piano, pianoFocus, mixLevels]);
+  const isolatedPart = piano?.mix.tracks.has(pianoFocus) ? pianoFocus : undefined;
+  const pianoLevels = useMemo(() => Object.fromEntries([...(piano?.mix.tracks.keys() ?? [])].map((label): [string, number] => {
+    if (isolatedPart && drill === 'solo') return [label, label === isolatedPart ? 100 : 0];
+    if (isolatedPart && drill === 'minus') return [label, label === isolatedPart ? 0 : 65];
+    return [label, mixLevels[label] ?? (!isolatedPart ? 65 : label === isolatedPart ? 100 : /\bsolo\b/i.test(label) ? 34 : 26)];
+  })), [piano, isolatedPart, mixLevels, drill]);
 
   useEffect(() => {
-    if (playing || silentPlaying) return;
-    setPianoOn(pianoPreference && Boolean(piano) && !partTrack?.variant && partTrack?.tempo === 1);
-  }, [piano, pianoPreference, playing, silentPlaying, partTrack?.variant, partTrack?.tempo]);
+    if (playing || silentPlaying || countdown !== undefined) return;
+    setPianoOn(pianoPreference && Boolean(piano) && (!hasRecording || (!partTrack?.variant && partTrack?.tempo === 1)));
+  }, [piano, pianoPreference, playing, silentPlaying, countdown, hasRecording, partTrack?.variant, partTrack?.tempo]);
 
   useEffect(() => {
     if (currentTrack.current.key !== track.key) {
@@ -267,6 +285,7 @@ export function Player({
     return Math.max(0, scoreSeconds / tempo + offset);
   }, [track, trackTiming]);
 
+  const duration = audioDuration || (chart ? toTrack(chart.times.at(-1) ?? 0) : 0);
   const scoreTime = toScore(time);
   const isMoving = playing || silentPlaying;
   const totalMeasures = chart ? chart.times.length - 1 : 0;
@@ -289,7 +308,7 @@ export function Player({
   const hasParts = Boolean(chart && Object.values(chart.notes).some(notes => notes.length));
   const notationParts = useMemo(() => chart?.parts.filter(name => chart.notes[name]?.length) ?? [], [chart]);
   const notationPart = chartPart(part ?? '', notationParts) || notationParts.find(name => /solo/i.test(name)) || notationParts[0];
-  const useSvgPartSheet = Boolean(!displayScore && (!scoreSource || scoreFailed) && hasParts && notationPart);
+  const useSvgPartSheet = Boolean((showPartSheet || (!displayScore && (!scoreSource || scoreFailed))) && hasParts && notationPart);
 
   const lyricSections = useMemo(() => chart ? buildSongLyrics(chart) : [], [chart]);
   const hasLyrics = lyricSections.length > 0;
@@ -303,28 +322,23 @@ export function Player({
 
   // Reset per-song state, record recent song & load shared MD data from backend
   useEffect(() => {
-    setRawChart(undefined);
-    setChartStatus('loading');
     setView('sheet');
     setScoreScrolled(false);
-    setPreferPdfOverSvg(false);
+    setShowPartSheet(false);
     setFollow(true);
     setSilentPlaying(false);
     setPendingLoopMeasure(null);
     setHeatmapOn(false);
     setRemoteHeatmap(null);
 
-    saveSetting('last-song', song.id);
+    saveSettingAccount('last-song', song.id);
     const nextRecent = pushRecentSongList(
-      readSettingAccount('score-part:recent-songs', readSettingAccount('recent-songs', readSetting('recent-songs', []))),
+      readSettingAccount('recent-songs', readSettingAccount('score-part:recent-songs', [])),
       song.id,
     );
-    saveSetting('recent-songs', nextRecent);
     saveSettingAccount('recent-songs', nextRecent);
-    saveSettingAccount('score-part:recent-songs', nextRecent);
     if (memberInfo?.token) {
-      saveSettingAccount('last-song', song.id);
-      recordPersonalUsage(song.id, 0, musicOn ? 'audio' : 'scroll', formatPartLabel(partTrack?.label), true, memberInfo.name, memberInfo.token, saveSettingAccount);
+      recordPersonalUsage(song.id, 0, musicOn ? 'audio' : 'scroll', formatPartLabel(partTrack?.label), true, memberInfo.name, readSettingAccount, saveSettingAccount);
     }
 
     const local = readLocalMdData(song.id);
@@ -339,20 +353,26 @@ export function Player({
         }
       }).catch(() => {});
     }
-  }, [song.id, score?.key, readSettingAccount, saveSettingAccount, memberInfo?.token, memberInfo?.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song.id, readSettingAccount, saveSettingAccount, memberInfo?.token, memberInfo?.name]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    let active = true;
+    if (usingNativeChart) {
+      void loadReader().catch(() => {});
+      setChartStatus(nativeReady ? 'ready' : 'loading');
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
     setChartStatus('loading');
-    loadChart(song, score, referenceDuration).then(value => {
-      if (!active) return;
+    loadChart(song, score, referenceDuration, signal).then(value => {
+      if (signal.aborted) return;
       setRawChart(value);
       setChartStatus(value ? 'ready' : 'none');
     }).catch(() => {
-      if (active) setChartStatus('none');
+      if (!signal.aborted) setChartStatus('none');
     });
-    return () => { active = false; };
-  }, [song, score, referenceDuration]);
+    return () => controller.abort();
+  }, [song, score, referenceDuration, usingNativeChart, nativeReady]);
 
   // Sync directorMode if memberInfo capability changes (e.g., memberView toggle)
   useEffect(() => {
@@ -362,27 +382,43 @@ export function Player({
       setBroadcasting(false);
       setHeatmapOn(false);
       setRemoteHeatmap(null);
-      setLivePeerReports({});
     } else {
-      setDirectorMode(readSetting('director-mode', Boolean(memberInfo?.defaultDirectorOn)));
+      setDirectorMode(readSettingAccount('director-mode', Boolean(memberInfo?.defaultDirectorOn)));
     }
   }, [isDirectorCapable, memberInfo?.defaultDirectorOn]);
 
   // Load problem heatmap across choir members when toggled on
   useEffect(() => {
-    if (!activeDirectorMode || !heatmapOn || !memberInfo?.token) return;
+    if (!activeDirectorMode || !heatmapOn || !memberInfo?.token) {
+      setRemoteHeatmap(null);
+      return;
+    }
     let active = true;
+    let inFlight = false;
     const loadHeat = () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       readProblemAreas(memberInfo.token!, song.id)
         .then(res => { if (active) setRemoteHeatmap(res); })
-        .catch(() => {});
+        .catch(() => {
+          if (active) {
+            setRemoteHeatmap(null);
+            setNotice('Group heatmap unavailable. Showing your marks only.');
+          }
+        })
+        .finally(() => { inFlight = false; });
     };
     loadHeat();
     const timerId = window.setInterval(loadHeat, 15000);
-    return () => { active = false; window.clearInterval(timerId); };
+    document.addEventListener('visibilitychange', loadHeat);
+    return () => {
+      active = false;
+      window.clearInterval(timerId);
+      document.removeEventListener('visibilitychange', loadHeat);
+    };
   }, [activeDirectorMode, heatmapOn, memberInfo?.token, song.id]);
 
-  // Combined problem measures: backend group aggregate (if available) OR local + live peer reports
+  // Restrict group reports to the officer RPC. Only local marks are shown when offline.
   const problemData = useMemo(() => {
     if (remoteHeatmap) {
       return remoteHeatmap;
@@ -399,22 +435,13 @@ export function Player({
     for (const s of localSpots) bump(s.measure, 'circle');
     const spots: ProblemSpotCoord[] = localSpots.map(s => ({ page: s.page, x: s.x, y: s.y, measure: s.measure }));
 
-    let contributors = bookmarks.length > 0 || localSpots.length > 0 ? 1 : 0;
-    for (const peer of Object.values(livePeerReports)) {
-      if (peer.measures.length > 0 || peer.spots.length > 0) contributors++;
-      for (const m of peer.measures) bump(m, 'flag');
-      for (const s of peer.spots) {
-        bump(s.measure ?? undefined, 'circle');
-        spots.push(s);
-      }
-    }
-
+    const contributors = bookmarks.length > 0 || localSpots.length > 0 ? 1 : 0;
     const measures: ProblemMeasureStat[] = [...counts.entries()]
       .map(([m, c]) => ({ measure: m, flags: c.flags, circles: c.circles, total: c.flags + c.circles }))
       .sort((a, b) => b.total - a.total || a.measure - b.measure);
 
     return { measures, spots, memberCount: contributors };
-  }, [remoteHeatmap, bookmarks, localSpots, livePeerReports]);
+  }, [remoteHeatmap, bookmarks, localSpots]);
 
   // Apply initial rehearsal target once chart loads
   const appliedTargetRef = useRef(false);
@@ -429,7 +456,9 @@ export function Player({
     const start = initialTarget.startMeasure && initialTarget.startMeasure >= 1 && initialTarget.startMeasure <= count
       ? initialTarget.startMeasure
       : 1;
-    const shouldLoop = Boolean(initialTarget.autoLoop || (initialTarget.endMeasure && initialTarget.endMeasure >= start));
+    setPendingLoopMeasure(null);
+    setFollow(true);
+    const shouldLoop = Boolean(initialTarget.autoLoop);
     if (shouldLoop) {
       const end = Math.min(count, initialTarget.endMeasure ?? count);
       const [a, b] = getLoopRange(chart, start, Math.max(start, end));
@@ -443,6 +472,11 @@ export function Player({
       setTime(target);
       lastPosition.current = a;
     } else if (initialTarget.startMeasure && initialTarget.startMeasure >= 1 && initialTarget.startMeasure <= count) {
+      // A normal rehearsal link is a jump, even if an old loop is saved.
+      if (loopRef.current.enabled) {
+        loopRef.current = { ...loopRef.current, enabled: false };
+        setLoop(loopRef.current);
+      }
       const startTime = chart.times[start - 1];
       resume.current = startTime;
       const target = cap(toTrack(startTime), duration || Infinity);
@@ -502,7 +536,7 @@ export function Player({
     }
     if (usesPiano) return;
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-    if (!corsDisabled && audio.current && volumeBoost > 100) {
+    if (!corsDisabled && audio.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
       boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     } else {
       boostPipeline.current.updateLevels(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
@@ -532,8 +566,7 @@ export function Player({
     if (!isMoving || !memberInfo?.token) return;
     let lastTick = Date.now();
     const activeMode: 'audio' | 'scroll' = playing ? 'audio' : 'scroll';
-    const partName = formatPartLabel(partTrack?.label);
-    const tokenVal = memberInfo.token;
+    const partName = formatPartLabel(usesPiano ? pianoFocus : partTrack?.label);
     const memberName = memberInfo.name;
 
     const flushElapsed = () => {
@@ -541,7 +574,7 @@ export function Player({
       const secs = Math.floor((now - lastTick) / 1000);
       if (secs >= 2) {
         lastTick = now;
-        recordPersonalUsage(song.id, Math.min(60, secs), activeMode, partName, false, memberName, tokenVal, saveSettingAccount);
+        recordPersonalUsage(song.id, Math.min(60, secs), activeMode, partName, false, memberName, readSettingAccount, saveSettingAccount);
       }
     };
 
@@ -550,7 +583,7 @@ export function Player({
       window.clearInterval(timerId);
       flushElapsed();
     };
-  }, [isMoving, playing, song.id, partTrack?.label, memberInfo?.token, memberInfo?.name, saveSettingAccount]);
+  }, [isMoving, playing, song.id, partTrack?.label, usesPiano, pianoFocus, memberInfo?.token, memberInfo?.name, readSettingAccount, saveSettingAccount]);
 
   useEffect(() => saveSettingAccount('loop:' + song.id, loop), [loop, saveSettingAccount, song.id]);
 
@@ -569,7 +602,7 @@ export function Player({
       second.currentTime = cap(targetMix, second.duration);
     }
     if (!primary.paused) second.play().catch(() => {});
-  }, [effectiveAudioMode, blendLevel, fullMixTrack, toScore, toTrack]);
+  }, [effectiveAudioMode, fullMixTrack, toScore, toTrack]);
 
   function getSound() {
     if (!window.AudioContext) return undefined;
@@ -590,9 +623,10 @@ export function Player({
     const player = audio.current;
     const maxLen = player && Number.isFinite(player.duration) ? player.duration : duration || Infinity;
     const next = cap(value, maxLen);
-    if (player && Number.isFinite(player.duration)) {
+    if (player && Number.isFinite(player.duration) && !silentPlaying) {
       player.currentTime = next;
     }
+    if (silentPlaying && audio.current?.paused) silentPositionPending.current = true;
     resume.current = toScore(next);
     lastBeatKey.current = '';
     updateTime(next);
@@ -603,6 +637,17 @@ export function Player({
 
   function play() {
     if (originalDialog.current?.open) return;
+    if (!canPlayAudio) {
+      if (duration) setSilentPlaying(true);
+      return;
+    }
+    if (silentPositionPending.current) {
+      const target = toTrack(lastPosition.current);
+      if (audio.current && Number.isFinite(audio.current.duration)) {
+        audio.current.currentTime = cap(target, audio.current.duration);
+      }
+      silentPositionPending.current = false;
+    }
     setError('');
     setSilentPlaying(false);
     setFollow(true);
@@ -711,7 +756,12 @@ export function Player({
     mixAudio.current?.pause();
     setPlaying(false);
     setFollow(true);
-    let from = scoreTime;
+    let from = lastPosition.current;
+    const end = chart?.times.at(-1) ?? toScore(duration);
+    if (end > 0 && from >= end - 0.01) {
+      from = 0;
+      seek(toTrack(0));
+    }
     if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
       from = loop.a;
       seek(toTrack(from));
@@ -731,12 +781,14 @@ export function Player({
       return;
     }
     if (!musicOn) {
+      if (!duration && !canPlayAudio) return;
       startSilentPlayback();
       return;
     }
     if (audio.current?.paused) {
-      let from = scoreTime;
-      if (audio.current.ended) { from = 0; seek(0); }
+      let from = lastPosition.current;
+      if (silentPositionPending.current && duration && toTrack(from) >= duration - 0.3) { from = 0; seek(0); }
+      if (audio.current.ended && !silentPositionPending.current) { from = 0; seek(0); }
       if (loop.enabled && loop.a !== null && loop.b !== null && (from < loop.a || from >= loop.b)) {
         from = loop.a;
         seek(toTrack(from));
@@ -754,6 +806,7 @@ export function Player({
   }
 
   function toggleMusicOn() {
+    if (!canPlayAudio) return;
     const nextMusic = !musicOn;
     stopCount();
     setMusicOn(nextMusic);
@@ -764,7 +817,7 @@ export function Player({
       setCountIn(false);
       setMetronomeOn(false);
       saveSettingAccount('count-in', false);
-      saveSetting('metronome', false);
+      saveSettingAccount('metronome', false);
       if (playing) {
         audio.current?.pause();
         mixAudio.current?.pause();
@@ -798,8 +851,7 @@ export function Player({
   // Tempo-accurate silent Auto-Scroll when Music is turned off
   useEffect(() => {
     if (!silentPlaying) return;
-    setFollow(true);
-    let currentScore = lastPosition.current;
+    let lastPaint = -Infinity;
     const totalScoreEnd = chart?.times.at(-1) ?? (duration > 0 ? toScore(duration) : 180);
     let lastTs: number | undefined;
     let frame = 0;
@@ -807,33 +859,34 @@ export function Player({
     const step = (now: number) => {
       const dt = lastTs === undefined ? 0 : Math.min(0.08, (now - lastTs) / 1000);
       lastTs = now;
-      currentScore += dt * rate;
+      // The score is the clock while silent. Re-read it after every scrub,
+      // bookmark jump or director cue, without constantly seeking paused audio.
+      let currentScore = lastPosition.current + dt * rate * trackTempo;
       const { a, b, enabled } = loopRef.current;
-      if (enabled && a !== null && b !== null && currentScore >= b) {
+      const wrapped = enabled && a !== null && b !== null && currentScore >= b;
+      if (wrapped) {
         currentScore = a;
         lastBeatKey.current = '';
       }
-      if (currentScore >= totalScoreEnd) {
-        currentScore = totalScoreEnd;
-        const endTrack = toTrack(currentScore);
-        setTime(endTrack);
-        lastPosition.current = currentScore;
+      currentScore = Math.min(currentScore, totalScoreEnd);
+      resume.current = lastPosition.current = currentScore;
+      silentPositionPending.current = true;
+      const ended = currentScore >= totalScoreEnd;
+      if (ended || wrapped || now - lastPaint >= 75) {
+        setTime(toTrack(currentScore));
+        lastPaint = now;
+      }
+      if (ended) {
         setSilentPlaying(false);
         return;
       }
-      const nextTrack = toTrack(currentScore);
-      if (audio.current && Number.isFinite(audio.current.duration)) {
-        audio.current.currentTime = cap(nextTrack, audio.current.duration);
-      }
-      setTime(nextTrack);
-      lastPosition.current = currentScore;
       fireBeatMetronome(currentScore);
       frame = requestAnimationFrame(step);
     };
 
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [silentPlaying, chart, duration, rate, toScore, toTrack, fireBeatMetronome]);
+  }, [silentPlaying, chart, duration, rate, trackTempo, toScore, toTrack, fireBeatMetronome]);
 
   // Independent Metronome when paused (waits for chart tempo to resolve when switching songs)
   useEffect(() => {
@@ -879,6 +932,25 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack, fireBeatMetronome]);
 
+  function switchSource(usePiano: boolean) {
+    if (usePiano === pianoPreference && usePiano === usesPiano) return;
+    stopCount();
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setDrill('mix');
+    setPianoPreference(usePiano);
+    saveSettingAccount('piano-preference', usePiano);
+    if (usePiano && hasRecording && (partTrack.variant || partTrack.tempo !== 1)) {
+      const next = regular.find(file => file.label === pianoFocus) ?? regular[0];
+      if (next) setPartTrack(next);
+    }
+    if (!usePiano) {
+      const next = regular.find(file => formatPartLabel(file.label) === formatPartLabel(pianoFocus));
+      if (next && usesPiano) setPartTrack(next);
+    }
+    setPianoOn(usePiano && Boolean(piano));
+  }
+
   function switchAudioTrack(nextTrack: MusicFile, nextMode: AudioFocusMode, collapseMenu: boolean) {
     if (collapseMenu) setPartOpen(false);
     if (usesPiano) {
@@ -887,6 +959,7 @@ export function Player({
         setPianoOn(false);
         setPianoPreference(false);
       } else {
+        setDrill('mix');
         setPianoFocus(nextTrack.label);
         rememberPart(formatPartLabel(nextTrack.label));
         return;
@@ -902,7 +975,7 @@ export function Player({
     const previous = currentTrack.current;
     const nextFile = nextMode === 'full' && fullMixTrack ? fullMixTrack : nextTrack;
     if (nextFile.key !== previous.key) {
-      resume.current = player && player.readyState >= 1 ? toScore(player.currentTime, previous) : lastPosition.current;
+      resume.current = !silentPositionPending.current && player && player.readyState >= 1 ? toScore(player.currentTime, previous) : lastPosition.current;
       if (previous.variant || nextFile.variant) {
         const fraction = player?.duration ? player.currentTime / player.duration : 0;
         resume.current = -fraction;
@@ -914,8 +987,9 @@ export function Player({
       setError('');
     }
     setPartTrack(nextTrack);
+    if (!nextTrack.variant && nextTrack.tempo === 1) setPianoFocus(nextTrack.label);
     setAudioMode(nextMode);
-    saveSetting('audio-mode', nextMode);
+    saveSettingAccount('audio-mode', nextMode);
     if (isFullLabel(nextTrack.label) || partNames.includes(nextTrack.label)) {
       rememberPart(formatPartLabel(nextTrack.label));
     }
@@ -926,7 +1000,9 @@ export function Player({
     if (!player || !Number.isFinite(player.duration)) return;
     setDuration(player.duration);
     setReferenceDuration(prior => prior || player.duration * track.tempo);
+    setError('');
     player.playbackRate = rate;
+    if (silentPlaying) return;
     const next = resume.current < 0 ? -resume.current * player.duration : toTrack(resume.current);
     const position = next >= player.duration - 0.3 ? 0 : cap(next, player.duration);
     if (position) player.currentTime = position;
@@ -940,7 +1016,7 @@ export function Player({
   function checkLoop() {
     const player = audio.current;
     const { a, b, enabled } = loopRef.current;
-    if (player && enabled && a !== null && b !== null && toScore(player.currentTime) >= b) {
+    if (player && !player.paused && enabled && a !== null && b !== null && toScore(player.currentTime) >= b) {
       const target = toTrack(a);
       player.currentTime = target;
       lastBeatKey.current = '';
@@ -952,7 +1028,7 @@ export function Player({
 
   function tick() {
     const player = audio.current;
-    if (!player || player.readyState < 1 || currentTrack.current.key !== track.key) return;
+    if (silentPositionPending.current || silentPlaying || !player || player.readyState < 1 || currentTrack.current.key !== track.key) return;
     checkLoop();
     updateTime(player.currentTime);
   }
@@ -964,6 +1040,10 @@ export function Player({
       setLoop(loopRef.current);
     }
     seek(toTrack(seconds));
+  }
+
+  function jumpToTrackTime(seconds: number) {
+    seekScore(toScore(cap(seconds, duration)));
   }
 
   function seekMeasure(number: number) {
@@ -1021,7 +1101,8 @@ export function Player({
       if (activeDirectorMode) {
         saveSettingAccount('sync:' + song.id, next);
         if (memberInfo?.token) {
-          void readHubMdSong(memberInfo.token, 'saveSong', song.id, next as unknown as Record<string, unknown>).catch(() => {});
+          void readHubMdSong(memberInfo.token, 'saveSong', song.id, next as unknown as Record<string, unknown>)
+            .catch(() => setNotice('Your edit is saved locally. The group copy could not be updated.'));
         }
       }
       if (broadcasting && realtimeChannel.current) {
@@ -1146,30 +1227,62 @@ export function Player({
     void realtimeChannel.current.send({ type: 'broadcast', event: 'md-sync', payload: packet });
   }, [broadcasting, memberInfo, song.id, song.title, measure, playing, silentPlaying, rate, loop]);
 
-  const sendProblemReport = useCallback(() => {
-    if (!realtimeChannel.current || !memberInfo?.id) return;
-    void realtimeChannel.current.send({
-      type: 'broadcast',
-      event: 'problem-report',
-      payload: {
-        memberId: memberInfo.id,
-        songId: song.id,
-        measures: bookmarks.map(b => b.measure).filter((m): m is number => Boolean(m)),
-        spots: localSpots.map(s => ({ page: s.page, x: s.x, y: s.y, measure: s.measure })),
-      },
-    });
-  }, [memberInfo?.id, song.id, bookmarks, localSpots]);
+  // The channel survives track changes. Route incoming cues through the latest
+  // render so sync sees current timing, loop, mixer and silent playback state.
+  function applyRemoteCue(payload: LiveMdPacket) {
+    if (!payload || typeof payload.songId !== 'string' || typeof payload.leaderName !== 'string' ||
+        typeof payload.leaderRole !== 'string' || typeof payload.playing !== 'boolean' ||
+        typeof payload.autoScrolling !== 'boolean' || !Number.isFinite(payload.sentAt) ||
+        !Number.isFinite(payload.scoreTime) || payload.scoreTime < 0 ||
+        !Number.isFinite(payload.rate) || payload.rate < .25 || payload.rate > 2 ||
+        !payload.loop || typeof payload.loop.enabled !== 'boolean') return;
+    const { a, b, enabled } = payload.loop;
+    if ((a !== null && (!Number.isFinite(a) || a < 0)) ||
+        (b !== null && (!Number.isFinite(b) || a === null || b <= a)) ||
+        (enabled && (a === null || b === null))) return;
+    const knownSong = payload.songId === song.id || allSongs.some(item => item.id === payload.songId);
+    if (!knownSong) return;
+    setLiveLeader({ name: payload.leaderName, role: payload.leaderRole, songId: payload.songId, measure: payload.measure });
+    if (!syncWithMd || broadcasting || originalDialog.current?.open) return;
+    if (payload.songId !== song.id) {
+      onSelectSong?.(payload.songId);
+      return;
+    }
+    if (timer.current !== undefined) stopCount();
+    if (payload.rate !== requestedRate) setRate(payload.rate);
+    const prior = loopRef.current;
+    if (prior.a !== a || prior.b !== b || prior.enabled !== enabled) {
+      loopRef.current = { a, b, enabled };
+      setLoop(loopRef.current);
+      setPendingLoopMeasure(null);
+    }
+    const lag = Math.max(0, Math.min(1.5, (Date.now() - payload.sentAt) / 1000));
+    const moving = payload.playing || payload.autoScrolling;
+    let target = payload.scoreTime + (moving ? lag * payload.rate : 0);
+    if (enabled && a !== null && b !== null && target >= b) target = a + (target - a) % (b - a);
+    if (Math.abs(lastPosition.current - target) > (moving ? .32 : .02)) seek(toTrack(target));
+    const audible = payload.playing && !payload.autoScrolling && canPlayAudio && musicEnabled;
+    const scrollOnly = moving && !audible;
+    if (scrollOnly !== silentPlaying) {
+      if (scrollOnly) setFollow(true);
+      setSilentPlaying(scrollOnly);
+    }
+    if (audible && audio.current?.paused) {
+      play();
+    } else if (!audible && !audio.current?.paused) {
+      audio.current?.pause();
+      mixAudio.current?.pause();
+    }
+  }
 
   const refsForRealtime = useRef({
     broadcasting,
-    syncWithMd,
+    applyRemoteCue,
     songId: song.id,
     mdData,
     broadcastPacket,
-    onSelectSong,
-    sendProblemReport,
   });
-  refsForRealtime.current = { broadcasting, syncWithMd, songId: song.id, mdData, broadcastPacket, onSelectSong, sendProblemReport };
+  refsForRealtime.current = { broadcasting, applyRemoteCue, songId: song.id, mdData, broadcastPacket };
 
   useEffect(() => {
     if (!memberInfo?.id) return;
@@ -1212,67 +1325,25 @@ export function Player({
           cur.broadcastPacket();
           void channel.send({ type: 'broadcast', event: 'md-song-data', payload: { songId: cur.songId, data: cur.mdData } });
         })
-        .on('broadcast', { event: 'problem-request' }, () => {
-          refsForRealtime.current.sendProblemReport();
-        })
-        .on('broadcast', { event: 'problem-report' }, ({ payload }: { payload: { memberId: string; songId: string; measures: number[]; spots: ProblemSpotCoord[] } }) => {
-          if (payload.songId !== refsForRealtime.current.songId) return;
-          setLivePeerReports(prev => ({
-            ...prev,
-            [payload.memberId]: { measures: payload.measures ?? [], spots: payload.spots ?? [] },
-          }));
-        })
         .on('broadcast', { event: 'md-stop' }, () => {
           setLiveLeader(null);
         })
         .on('broadcast', { event: 'md-callout' }, ({ payload }: { payload: LiveCallout }) => {
-          setActiveCallout(payload);
+          if (active && payload && typeof payload.text === 'string' && typeof payload.author === 'string' &&
+              (payload.measure === undefined || Number.isInteger(payload.measure))) setActiveCallout(payload);
         })
         .on('broadcast', { event: 'md-song-data' }, ({ payload }: { payload: { songId: string; data: SongMdData } }) => {
+          if (!active || !payload || payload.songId !== refsForRealtime.current.songId) return;
           const clean = normalizeMdSongData(payload.data);
-          saveLocalMdData(payload.songId, clean);
-          if (payload.songId === refsForRealtime.current.songId) {
+          if (clean.updatedAt > refsForRealtime.current.mdData.updatedAt) {
             setMdData(clean);
           }
         })
         .on('broadcast', { event: 'md-sync' }, ({ payload }: { payload: LiveMdPacket }) => {
-          setLiveLeader({ name: payload.leaderName, role: payload.leaderRole, songId: payload.songId, measure: payload.measure });
-          if (!refsForRealtime.current.syncWithMd || refsForRealtime.current.broadcasting || originalDialog.current?.open) return;
-          if (payload.songId !== refsForRealtime.current.songId) {
-            refsForRealtime.current.onSelectSong?.(payload.songId);
-            return;
-          }
-          applyingRemoteSync.current = true;
-          try {
-            if (payload.rate && payload.rate !== rate) setRate(payload.rate);
-            if (JSON.stringify(payload.loop) !== JSON.stringify(loopRef.current)) {
-              loopRef.current = payload.loop;
-              setLoop(payload.loop);
-            }
-            const lag = Math.max(0, Math.min(1.5, (Date.now() - payload.sentAt) / 1000));
-            const targetScore = payload.scoreTime + (payload.playing || payload.autoScrolling ? lag * payload.rate : 0);
-            if (Math.abs(lastPosition.current - targetScore) > 0.32) {
-              seek(toTrack(targetScore));
-            }
-            if (payload.autoScrolling && !silentPlaying) {
-              audio.current?.pause();
-              mixAudio.current?.pause();
-              setSilentPlaying(true);
-            } else if (!payload.autoScrolling && silentPlaying) {
-              setSilentPlaying(false);
-            }
-            if (payload.playing && audio.current?.paused) {
-              play();
-            } else if (!payload.playing && !audio.current?.paused) {
-              audio.current?.pause();
-              mixAudio.current?.pause();
-            }
-          } finally {
-            applyingRemoteSync.current = false;
-          }
+          if (active) refsForRealtime.current.applyRemoteCue(payload);
         })
         .subscribe(async status => {
-          if (status === 'SUBSCRIBED') {
+          if (active && status === 'SUBSCRIBED') {
             await channel.track({
               name: memberInfo.name,
               role: memberInfo.roleTitle || 'Member',
@@ -1291,14 +1362,7 @@ export function Player({
     };
   }, [memberInfo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When MD opens heatmap, ask connected peers for live reports too
-  useEffect(() => {
-    if (activeDirectorMode && heatmapOn && realtimeChannel.current) {
-      void realtimeChannel.current.send({ type: 'broadcast', event: 'problem-request', payload: { songId: song.id } });
-    }
-  }, [activeDirectorMode, heatmapOn, song.id]);
-
-  // Update presence & push sync packet when director broadcasts state changes
+  // Presence is identity, not a playback clock. Only the leader sends measure changes.
   useEffect(() => {
     const channel = realtimeChannel.current;
     if (!channel || !memberInfo?.id) return;
@@ -1308,14 +1372,12 @@ export function Player({
       broadcasting,
       songId: song.id,
     }).catch(() => {});
-    if (broadcasting) {
-      broadcastPacket();
-    }
-  }, [broadcasting, song.id, measure, playing, silentPlaying, rate, loop, memberInfo, broadcastPacket]);
+  }, [broadcasting, song.id, memberInfo?.id, memberInfo?.name, memberInfo?.roleTitle]);
 
   // Periodic heartbeat while MD is broadcasting playback / autoscroll
   useEffect(() => {
     if (!broadcasting) return;
+    broadcastPacket();
     const id = window.setInterval(() => broadcastPacket(), 1800);
     return () => window.clearInterval(id);
   }, [broadcasting, broadcastPacket]);
@@ -1368,6 +1430,7 @@ export function Player({
   }
 
   function markLoopPoint() {
+    setPendingLoopMeasure(null);
     if (loop.a === null || loop.b !== null) setLoop({ a: scoreTime, b: null, enabled: false });
     else if (Math.abs(scoreTime - loop.a) >= 0.4) {
       const a = Math.min(loop.a, scoreTime);
@@ -1383,7 +1446,10 @@ export function Player({
     setIsRecommended(nextState);
     try {
       await readHubMdSong(memberInfo.token, 'recommend', nextState ? song.id : '', { songTitle: song.title });
-    } catch { /* Keep local state if RPC is pending deployment. */ }
+    } catch {
+      setIsRecommended(!nextState);
+      setNotice('Recommendation could not be saved. Try again when connected.');
+    }
   }
 
   useEffect(() => {
@@ -1391,10 +1457,10 @@ export function Player({
       const target = event.target as HTMLElement | null;
       if (originalDialog.current?.open || event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
           target?.closest('input, textarea, select, button, a, [contenteditable], .vu-score-viewport, dialog')) return;
-      if (event.code === 'Space') { event.preventDefault(); togglePlay(); }
-      else if (event.key === 'ArrowLeft') { event.preventDefault(); seek((audio.current?.currentTime ?? time) - 5); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); seek((audio.current?.currentTime ?? time) + 5); }
-      else if (event.key === 'f' || event.key === 'F') { event.preventDefault(); toggleFullscreen(); }
+      if (event.code === 'Space') { event.preventDefault(); if (!event.repeat) togglePlay(); }
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); jumpToTrackTime(toTrack(lastPosition.current) - 5); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); jumpToTrackTime(toTrack(lastPosition.current) + 5); }
+      else if (!event.repeat && (event.key === 'f' || event.key === 'F')) { event.preventDefault(); toggleFullscreen(); }
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
@@ -1462,7 +1528,7 @@ export function Player({
                   onClick={() => {
                     const next = !syncWithMd;
                     setSyncWithMd(next);
-                    saveSetting('sync-with-md', next);
+                    saveSettingAccount('sync-with-md', next);
                     if (next && realtimeChannel.current) {
                       void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
                     }
@@ -1475,12 +1541,12 @@ export function Player({
             </div>
 
             <div className="vu-song-actions">
-              {scoreSource && view === 'sheet' && (
+              {scoreSource && view === 'sheet' && !useSvgPartSheet && (
                 <select className="vu-layout-select" aria-label="Systems per page" value={systemsPerPage}
                   onChange={event => {
                     const layout = event.target.value === '1' ? 1 : 2;
                     setSystemsPerPage(layout);
-                    saveSetting('systems-per-page', layout);
+                    saveSettingAccount('systems-per-page', layout);
                   }}>
                   <option value={1}>1 system</option>
                   <option value={2}>2 systems</option>
@@ -1496,11 +1562,12 @@ export function Player({
                 </button>
                 {partOpen && (
                   <div className="vu-popover vu-part-popover" role="dialog" aria-label="Choose voice part">
-                    <p className="vu-popover-label">Voice part</p>
+                    {(usesPiano || regular.length > 0) && <p className="vu-popover-label">Voice part</p>}
                     <div className="vu-popover-parts">
                       {usesPiano ? ['Full', ...(piano?.mix.tracks.keys() ?? [])].map(label => (
                         <button key={label} type="button" className="vu-popover-part-btn"
                           aria-pressed={pianoFocus === label} onClick={() => {
+                            setDrill('mix');
                             setPianoFocus(label);
                             rememberPart(label);
                             setPartOpen(false);
@@ -1533,7 +1600,7 @@ export function Player({
                               value={blendLevel} onChange={event => {
                                 const val = Number(event.target.value);
                                 setBlendLevel(val);
-                                saveSetting('blend-level', val);
+                                saveSettingAccount('blend-level', val);
                               }} />
                           </label>
                         )}
@@ -1755,7 +1822,7 @@ export function Player({
 
       <audio
         ref={audio}
-        src={fileUrl(track.key)}
+        src={canPlayAudio ? fileUrl(track.key) : undefined}
         crossOrigin={corsDisabled ? undefined : 'anonymous'}
         preload="metadata"
         onLoadedMetadata={loaded}
@@ -1771,6 +1838,7 @@ export function Player({
           else { setPlaying(false); lastPosition.current = 0; }
         }}
         onError={() => {
+          if (!canPlayAudio) return;
           if (!corsDisabled) {
             setCorsDisabled(true);
             return;
@@ -1780,12 +1848,17 @@ export function Player({
           setPlaying(false);
         }}
       />
-      {fullMixTrack && fullMixTrack.key !== track.key && (
+      {effectiveAudioMode === 'blend' && fullMixTrack && fullMixTrack.key !== track.key && (
         <audio
           ref={mixAudio}
           src={fileUrl(fullMixTrack.key)}
           crossOrigin={corsDisabled ? undefined : 'anonymous'}
           preload="metadata"
+          onError={() => {
+            setAudioMode('part');
+            saveSettingAccount('audio-mode', 'part');
+            setNotice('The full mix is unavailable. Using your part only.');
+          }}
           aria-hidden="true"
         />
       )}
@@ -1795,6 +1868,7 @@ export function Player({
       ) : useSvgPartSheet && chart && notationPart ? (
         <Suspense fallback={<div className="vu-empty-score">Loading sheet music…</div>}>
           <PartScore
+            key={notationPart}
             songId={song.id}
             chart={chart}
             part={notationPart}
@@ -1863,6 +1937,7 @@ export function Player({
       ) : useEngravedScore ? (
         <div className="vu-empty-score" role="status">
           {scoreFailed ? 'Couldn’t load the score.' : 'Preparing the MuseScore sheet music…'}
+          {savedScore && <a href={fileUrl(savedScore.key)} target="_blank" rel="noopener noreferrer">Open original PDF</a>}
         </div>
       ) : (
         <div className="vu-empty-score"><FileText size={24} /><p>No sheet music for this song.</p></div>
@@ -1872,21 +1947,39 @@ export function Player({
         {loop.a !== null && (
           <div className="vu-active-loop-bar">
             <span>
-              <Repeat2 size={13} />
+              <Repeat2 size={13} aria-hidden="true" />
               {loop.b === null
                 ? pendingLoopMeasure !== null
-                  ? `Loop start m. ${pendingLoopMeasure}. Click end measure`
+                  ? `From m. ${pendingLoopMeasure} · Tap end measure`
                   : `Loop start set (${formatTime(loop.a)})`
                 : loopMeasures
-                  ? `Looping m. ${loopMeasures[0]}–${loopMeasures[1]}`
-                  : `Looping ${formatTime(loop.a)}–${formatTime(loop.b)}`}
+                  ? `${loop.enabled ? 'Loop' : 'Paused'} · m. ${loopMeasures[0]}${loopMeasures[1] === loopMeasures[0] ? '' : '–' + loopMeasures[1]}`
+                  : `${loop.enabled ? 'Loop' : 'Paused'} · ${formatTime(loop.a)}–${formatTime(loop.b)}`}
             </span>
+            {loop.b !== null && (
+              <button type="button" title="Restart loop" aria-label="Restart loop"
+                onClick={() => {
+                  if (loop.a === null) return;
+                  stopCount();
+                  setFollow(true);
+                  setLoop({ ...loop, enabled: true });
+                  seek(toTrack(loop.a));
+                }}>
+                <RotateCcw size={14} aria-hidden="true" />
+              </button>
+            )}
             {loop.b !== null && (
               <button
                 type="button"
                 aria-label={loop.enabled ? 'Pause loop' : 'Resume loop'}
                 title={loop.enabled ? 'Pause loop' : 'Resume loop'}
-                onClick={() => setLoop({ ...loop, enabled: !loop.enabled })}
+                onClick={() => {
+                  if (!loop.enabled && loop.a !== null && loop.b !== null && (scoreTime < loop.a || scoreTime >= loop.b)) {
+                    seek(toTrack(loop.a));
+                    setFollow(true);
+                  }
+                  setLoop({ ...loop, enabled: !loop.enabled });
+                }}
               >
                 {loop.enabled ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
               </button>
@@ -1902,10 +1995,19 @@ export function Player({
           </div>
         )}
 
-        {error && <div className="vu-player-error" role="alert">{error} <button type="button" onClick={() => audio.current?.load()}>Reload</button></div>}
+        {notice && !error && <div className="vu-player-error" role="status">
+          {notice} <button type="button" onClick={() => setNotice('')}>Dismiss</button>
+        </div>}
+        {error && <div className="vu-player-error" role="alert">{error} <button type="button" onClick={() => {
+          resume.current = lastPosition.current;
+          setError('');
+          audio.current?.load();
+        }}>Reload</button> <button type="button" onClick={() => setError('')}>Dismiss</button></div>}
 
         <button type="button" className="vu-play"
           aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
+          disabled={!canPlayAudio && !duration}
+          title={!canPlayAudio ? (duration ? 'Scroll silently' : 'No playable track or timing') : undefined}
           onClick={togglePlay}>
           {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
@@ -1925,10 +2027,10 @@ export function Player({
               return <button key={mark.time} type="button" className="vu-timeline-pin" style={{ left: pos + '%' }}
                 title={mark.note ? `${mark.measure ? 'm.' + mark.measure + ' · ' : ''}${mark.note}` : mark.label}
                 aria-label={`Jump to bookmark ${mark.note || mark.label}`}
-                onClick={() => seek(toTrack(mark.time))} />;
+                onClick={() => seekScore(mark.time)} />;
             })}
             <input aria-label="Playback position" aria-valuetext={formatTime(time)} type="range" min="0" max={duration || 1} step="0.05"
-              disabled={!duration && !chart} value={Math.min(time, duration || 180)} onChange={event => seek(Number(event.target.value))}
+              disabled={!duration && !chart} value={Math.min(time, duration || 180)} onChange={event => jumpToTrackTime(Number(event.target.value))}
               style={{ '--progress': timeline + '%' } as React.CSSProperties} />
           </div>
           <span>{formatTime(duration)}</span>
@@ -1949,8 +2051,9 @@ export function Player({
 
           <div className="vu-play-group">
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
-              aria-label={musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
-              title={musicOn ? 'Music on. Click to switch to silent auto-scroll' : 'Music off (auto-scroll only). Click to turn music on'}
+              disabled={!canPlayAudio}
+              aria-label={!canPlayAudio ? 'No audio available' : musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
+              title={!canPlayAudio ? 'No recording available' : musicOn ? 'Music on. Click to switch to silent auto-scroll' : 'Music off (auto-scroll only). Click to turn music on'}
               aria-pressed={musicOn}
               onClick={toggleMusicOn}>
               {musicOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
@@ -1978,25 +2081,29 @@ export function Player({
                   <details className="vu-setting-block vu-mixer-settings">
                     <summary>Voice mixer</summary>
                     <div className="vu-mixer-content">
-                    {piano ? (
+                    {hasRecording && (
+                      <div className="vu-mix-segmented" role="group" aria-label="Playback source">
+                        <button type="button" aria-pressed={pianoPreference} onClick={() => switchSource(true)}>Piano</button>
+                        <button type="button" aria-pressed={!pianoPreference} onClick={() => switchSource(false)}>Recordings</button>
+                      </div>
+                    )}
+                    {pianoPreference && (piano ? (
                       <>
-                        <div className="vu-mix-segmented" role="group" aria-label="Playback source">
-                          <button type="button" aria-pressed={usesPiano} onClick={() => {
-                            if (!usesPiano) audio.current?.pause();
-                            setPianoPreference(true);
-                            setPianoOn(true);
-                          }}>Piano</button>
-                          <button type="button" aria-pressed={!usesPiano} onClick={() => {
-                            if (usesPiano) audio.current?.pause();
-                            setPianoPreference(false);
-                            setPianoOn(false);
-                          }}>Recordings</button>
-                        </div>
                         {usesPiano && <>
+                          {isolatedPart && (
+                            <div className="vu-drill-modes">
+                              <span>Practice {isolatedPart}</span>
+                              <div className="vu-mix-segmented" role="group" aria-label={'Practice ' + isolatedPart}>
+                                <button type="button" aria-pressed={drill === 'mix'} onClick={() => setDrill('mix')}>My mix</button>
+                                <button type="button" aria-pressed={drill === 'solo'} onClick={() => setDrill('solo')}>Just me</button>
+                                <button type="button" aria-pressed={drill === 'minus'} onClick={() => setDrill('minus')}>Without me</button>
+                              </div>
+                            </div>
+                          )}
                           {Object.entries(pianoLevels).map(([label, level]) => (
                             <label className="vu-mixer-level" key={label}>
                               <span>{label}</span>
-                              <input type="range" aria-label={label + ' volume'} min={0} max={150} value={level}
+                              <input type="range" disabled={drill !== 'mix' && Boolean(isolatedPart)} aria-label={label + ' volume'} min={0} max={150} value={level}
                                 onChange={event => {
                                   const next = { ...mixLevels, [label]: Number(event.target.value) };
                                   setMixLevels(next);
@@ -2006,12 +2113,14 @@ export function Player({
                             </label>
                           ))}
                           <button type="button" className="vu-mixer-reset" onClick={() => {
+                            setDrill('mix');
                             setMixLevels({});
                             saveSettingAccount('score-part:mixer:' + song.id, {});
                           }}>Reset mix</button>
                         </>}
+                        {!usesPiano && <p role="status">Pause playback to switch to piano.</p>}
                       </>
-                    ) : <p role="status">{pianoFailed || speedFailed ? 'The piano mix is unavailable for this score.' : 'Preparing piano parts…'}</p>}
+                    ) : <p role="status">{pianoFailed || speedFailed ? 'The piano mix is unavailable for this score.' : 'Preparing piano parts…'}</p>)}
                     </div>
                   </details>
                 )}
@@ -2019,10 +2128,10 @@ export function Player({
                 <div className="vu-setting-block">
                   <span>Playback position</span>
                   <div className="vu-setting-toggles vu-setting-skip">
-                    <button type="button" aria-label="Back five seconds" onClick={() => seek(time - 5)}>
+                    <button type="button" aria-label="Back five seconds" onClick={() => jumpToTrackTime(time - 5)}>
                       <RotateCcw size={15} aria-hidden="true" /> Back 5s
                     </button>
-                    <button type="button" aria-label="Forward five seconds" onClick={() => seek(time + 5)}>
+                    <button type="button" aria-label="Forward five seconds" onClick={() => jumpToTrackTime(time + 5)}>
                       <RotateCw size={15} aria-hidden="true" /> Forward 5s
                     </button>
                   </div>
@@ -2084,8 +2193,8 @@ export function Player({
                 )}
 
                 <div className="vu-setting-toggles">
-                  <button type="button" aria-pressed={musicOn} onClick={toggleMusicOn}>
-                    {musicOn ? 'Music on' : 'Music off'}
+                  <button type="button" disabled={!canPlayAudio} aria-pressed={musicOn} onClick={toggleMusicOn}>
+                    {!canPlayAudio ? 'No recording' : musicOn ? 'Music on' : 'Music off'}
                   </button>
                   <button type="button" aria-pressed={countIn} onClick={() => {
                     const next = !countIn;
@@ -2097,7 +2206,7 @@ export function Player({
                     if (next) getSound();
                     lastBeatKey.current = '';
                     setMetronomeOn(next);
-                    saveSetting('metronome', next);
+                    saveSettingAccount('metronome', next);
                   }}>Metronome ({displayedBpm} BPM)</button>
                 </div>
 
@@ -2106,7 +2215,7 @@ export function Player({
                     <button type="button" aria-pressed={showMdMarks} onClick={() => {
                       const next = !showMdMarks;
                       setShowMdMarks(next);
-                      saveSetting('show-md-marks', next);
+                      saveSettingAccount('show-md-marks', next);
                     }}>Director marks</button>
                   </div>
                 )}
@@ -2118,18 +2227,18 @@ export function Player({
                       <button type="button" aria-pressed={directorMode} onClick={() => {
                         const next = !directorMode;
                         setDirectorMode(next);
-                        saveSetting('director-mode', next);
+                        saveSettingAccount('director-mode', next);
                       }}>MD toolbar</button>
                       <button type="button" aria-pressed={showMdMarks} onClick={() => {
                         const next = !showMdMarks;
                         setShowMdMarks(next);
-                        saveSetting('show-md-marks', next);
+                        saveSettingAccount('show-md-marks', next);
                       }}>Director marks</button>
                       {!broadcasting && (
                         <button type="button" aria-pressed={syncWithMd} onClick={() => {
                           const next = !syncWithMd;
                           setSyncWithMd(next);
-                          saveSetting('sync-with-md', next);
+                          saveSettingAccount('sync-with-md', next);
                           if (next && realtimeChannel.current) {
                             void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
                           }
@@ -2143,6 +2252,18 @@ export function Player({
 
                 <div className="vu-setting-block">
                   <span>Loop</span>
+                  {chart && totalMeasures > 0 && (
+                    <div className="vu-loop-presets" role="group" aria-label="Quick loops">
+                      {[1, 4, 8].map(length => {
+                        const end = measure + length - 1;
+                        if (end > totalMeasures) return null;
+                        return <button type="button" key={length} onClick={() => {
+                          loopMeasureSpan(measure, end);
+                          setSettingsOpen(false);
+                        }}>{length === 1 ? 'This bar' : length + ' bars'}</button>;
+                      })}
+                    </div>
+                  )}
                   <div className="vu-setting-loop">
                     {chart && activeSectionEntry && (
                       <button type="button" onClick={() => {
@@ -2156,15 +2277,17 @@ export function Player({
                       disabled={!duration || (loop.a !== null && loop.b === null && Math.abs(scoreTime - loop.a) < 0.4)}>
                       {loop.a === null ? 'Set loop A' : loop.b === null ? 'Set loop B' : 'New loop A'}
                     </button>
-                    {loop.a !== null && <button type="button" onClick={() => setLoop(emptyLoop)}>Clear</button>}
+                    {loop.a !== null && <button type="button" onClick={cancelPendingLoop}>Clear</button>}
                   </div>
                   {chart && (
                     <form className="vu-setting-range" onSubmit={event => {
                       event.preventDefault();
-                      const s = Number(loopStartInput);
+                      const s = loopStartInput ? Number(loopStartInput) : measure;
                       const e = loopEndInput ? Number(loopEndInput) : s;
                       if (Number.isInteger(s) && Number.isInteger(e) && s >= 1 && e >= s && e <= totalMeasures) {
                         loopMeasureSpan(s, e);
+                        setLoopStartInput('');
+                        setLoopEndInput('');
                         setSettingsOpen(false);
                       }
                     }}>
@@ -2172,7 +2295,7 @@ export function Player({
                       <input type="number" inputMode="numeric" min={1} max={totalMeasures} placeholder={String(measure)}
                         aria-label="Start measure" value={loopStartInput} onChange={e => setLoopStartInput(e.target.value)} />
                       <span>to</span>
-                      <input type="number" inputMode="numeric" min={1} max={totalMeasures} placeholder="end"
+                      <input type="number" inputMode="numeric" min={Number(loopStartInput) || measure} max={totalMeasures} placeholder="end"
                         aria-label="End measure" value={loopEndInput} onChange={e => setLoopEndInput(e.target.value)} />
                       <button type="submit">Loop</button>
                     </form>
@@ -2190,7 +2313,7 @@ export function Player({
                     <div className="vu-settings-bookmarks">
                       {bookmarks.map(mark => (
                         <div key={mark.time} className="vu-settings-bookmark">
-                          <button type="button" onClick={() => { seek(toTrack(mark.time)); setSettingsOpen(false); }}>
+                          <button type="button" onClick={() => { seekScore(mark.time); setSettingsOpen(false); }}>
                             <strong>{mark.measure ? `m. ${mark.measure}` : mark.label}</strong>
                             <span>{mark.note || mark.section || mark.label}</span>
                           </button>
@@ -2203,18 +2326,28 @@ export function Player({
                   )}
                 </div>
 
-                {(scores.length > 1 || (hasParts && score)) && (
+                {(scores.length > 1 || (hasParts && displayScore)) && (
                   <div className="vu-setting-block">
                     <span>Sheet format</span>
                     <div className="vu-setting-loop">
-                      {hasParts && score && (
-                        <button type="button" aria-pressed={!preferPdfOverSvg} onClick={() => setPreferPdfOverSvg(!preferPdfOverSvg)}>
-                          {preferPdfOverSvg ? 'Use SVG part sheet' : 'Use original PDF'}
+                      {hasParts && displayScore && notationPart && (
+                        <button type="button" aria-pressed={useSvgPartSheet} onClick={() => {
+                          setView('sheet');
+                          setShowPartSheet(!useSvgPartSheet);
+                          setSettingsOpen(false);
+                        }}>
+                          {useSvgPartSheet ? 'Show full score' : 'Show ' + notationPart + ' only'}
                         </button>
                       )}
                       {scores.length > 1 && scores.map(item => (
-                        <button key={item.key} type="button" aria-pressed={score?.key === item.key}
-                          onClick={() => setScore(item)}>
+                        <button key={item.key} type="button" aria-pressed={!useSvgPartSheet && score?.key === item.key}
+                          onClick={() => {
+                            if (score?.key !== item.key) setRawChart(undefined);
+                            setShowPartSheet(false);
+                            setView('sheet');
+                            setScore(item);
+                            setSettingsOpen(false);
+                          }}>
                           {item.label}
                         </button>
                       ))}

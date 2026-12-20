@@ -1,7 +1,5 @@
-import { logHubUsage, type UsageReport } from '../memberHub/api';
-import { readSetting, saveSetting } from './catalog';
-
-export const DEFAULT_MD_PICK_SONG_ID = '2acf9ac9-23b6-4bad-86fe-fb1f70c96a1e'; // Body
+import type { UsageReport } from '../memberHub/api';
+import type { readSetting } from './catalog';
 
 export type PersonalSongUsage = {
   totalSeconds: number;
@@ -27,12 +25,11 @@ export function pushRecentSongList(current: unknown, songId: string): string[] {
   return [songId, ...existing.filter(id => id !== songId)].slice(0, 10);
 }
 
-export function readPersonalUsage(): PersonalUsageStore {
-  const raw = readSetting<PersonalUsageStore | null>('usage-v1', null);
-  if (!raw || typeof raw !== 'object' || !raw.songs || typeof raw.songs !== 'object') {
-    return { songs: {} };
-  }
-  return { memberName: raw.memberName, songs: raw.songs };
+function personalUsage(raw: unknown, memberName: string): PersonalUsageStore {
+  const stored = raw as Partial<PersonalUsageStore> | null;
+  if (!stored?.songs || typeof stored.songs !== 'object' || Array.isArray(stored.songs)
+    || (stored.memberName && stored.memberName !== memberName)) return { songs: {} };
+  return { memberName, songs: stored.songs };
 }
 
 export function recordPersonalUsage(
@@ -41,12 +38,12 @@ export function recordPersonalUsage(
   mode: 'audio' | 'scroll',
   part: string | undefined,
   newSession: boolean,
-  memberName?: string,
-  token?: string,
-  syncSave?: (key: string, value: unknown) => void,
+  memberName: string,
+  read: typeof readSetting,
+  syncSave: (key: string, value: unknown) => void,
 ) {
   const addSecs = Math.max(0, Math.round(seconds));
-  const store = readPersonalUsage();
+  const store = personalUsage(read('score-part:usage-v1', null), memberName);
   const prev = store.songs[songId] ?? { totalSeconds: 0, audioSeconds: 0, scrollSeconds: 0, sessions: 0, lastAt: 0 };
   const updated: PersonalUsageStore = {
     memberName: memberName || store.memberName,
@@ -62,11 +59,7 @@ export function recordPersonalUsage(
       },
     },
   };
-  saveSetting('usage-v1', updated);
-  syncSave?.('score-part:usage-v1', updated);
-  if (token) {
-    void logHubUsage(token, songId, addSecs, mode, part, newSession).catch(() => {});
-  }
+  syncSave('score-part:usage-v1', updated);
 }
 
 export function buildLocalFallbackUsageReport(
@@ -74,9 +67,7 @@ export function buildLocalFallbackUsageReport(
   memberName: string,
   personalRaw?: unknown,
 ): UsageReport {
-  const stored = (personalRaw && typeof personalRaw === 'object' && 'songs' in (personalRaw as object))
-    ? (personalRaw as PersonalUsageStore)
-    : readPersonalUsage();
+  const stored = personalUsage(personalRaw, memberName);
 
   const entries = Object.entries(stored.songs ?? {});
   let totalSeconds = 0;

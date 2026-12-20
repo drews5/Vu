@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, ChevronDown, LocateFixed, Minus, Plus, Repeat2, X } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { openScoreDocument } from './scoreDocument';
 import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
-import { fileUrl, readSetting, saveSetting, type MusicFile } from './catalog';
+import { fileUrl, type MusicFile } from './catalog';
 import { sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
 import {
   normalizeNoteSpots,
@@ -18,7 +18,19 @@ import { InkLayer, useInkInput, useInkStore } from './ink';
 import { useScorePinch } from './useScorePinch';
 import type { PracticeBookmark } from './targets';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
+function groupByPage<T extends { page: number }>(items: T[]) {
+  const byPage = new Map<number, T[]>();
+  for (const item of items) {
+    const group = byPage.get(item.page) ?? [];
+    group.push(item);
+    byPage.set(item.page, group);
+  }
+  return byPage;
+}
+
+const noSpots: NoteSpot[] = [];
+const noHeat: ProblemSpotCoord[] = [];
+const noStrokes: DrawStroke[] = [];
 
 const ZOOM_PRESETS = [75, 90, 100, 115, 130, 150, 175, 200];
 
@@ -116,14 +128,14 @@ const ScorePage = memo(function ScorePage({
   useEffect(() => {
     if (!viewport || !node.current) return;
     const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
-      root: viewport, rootMargin: '1200px 0px',
+      root: viewport, rootMargin: '850px 0px',
     });
     observer.observe(node.current);
     return () => observer.disconnect();
   }, [viewport]);
 
   useEffect(() => {
-    if (!visible || !canvas.current || !node.current) return;
+    if (!visible || failed || !canvas.current || !node.current) return;
     let cancel: (() => void) | undefined;
     let alive = true;
     let width = 0;
@@ -139,10 +151,13 @@ const ScorePage = memo(function ScorePage({
       if (!alive || width !== nextWidth) return;
       const natural = pageData.getViewport({ scale: 1 });
       setAspect(natural.width / natural.height);
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5);
+      // Pinching to 200% on a tablet can otherwise allocate >100 MB for one page.
+      const height = width * natural.height / natural.width;
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2.5,
+        4096 / Math.max(width, height), Math.sqrt(6_000_000 / (width * height)));
       const view = pageData.getViewport({ scale: width * pixelRatio / natural.width });
       const context = output.getContext('2d');
-      if (!context) return;
+      if (!context) throw new Error('Canvas unavailable');
       output.width = Math.ceil(view.width);
       output.height = Math.ceil(view.height);
       const render = pageData.render({ canvasContext: context, viewport: view });
@@ -169,10 +184,12 @@ const ScorePage = memo(function ScorePage({
       alive = false;
       cancelAnimationFrame(rafId);
       cancel?.();
+      output.width = 0;
+      output.height = 0;
       observer.disconnect();
       viewport?.removeEventListener('vu-score-pinch-end', update);
     };
-  }, [pdf, page, visible, viewport]);
+  }, [pdf, page, visible, viewport, failed]);
 
   function getCoords(clientX: number, clientY: number): [number, number] | null {
     const host = node.current;
@@ -208,7 +225,8 @@ const ScorePage = memo(function ScorePage({
       }}
       aria-label={'Score page ' + page}
     >
-      {failed ? <p className="vu-score-message">Page {page} could not load.</p> :
+      {failed ? <p className="vu-score-message">Page {page} could not load. <button type="button"
+        onClick={event => { event.stopPropagation(); setFailed(false); }}>Retry</button></p> :
         visible && <canvas ref={canvas} aria-label={'Sheet music, page ' + page} role="img" />}
 
       {visible && (
@@ -427,6 +445,7 @@ export function Score({
   const scoreRootRef = useRef<HTMLElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [failure, setFailure] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(100);
@@ -446,7 +465,7 @@ export function Score({
   const [noteSpots, setNoteSpots] = useState<NoteSpot[]>(() => {
     const fromAccount = normalizeNoteSpots(readSettingAccount('offset:' + songId, null));
     if (fromAccount.length > 0) return fromAccount;
-    return normalizeNoteSpots(readSetting('note-spots:' + songId, []));
+    return normalizeNoteSpots(readSettingAccount('note-spots:' + songId, []));
   });
 
   const { strokes: drawStrokes, persist: persistStrokes, add: handleAddStroke, erase: handleEraseAt, finishErase } = useInkStore(songId);
@@ -467,7 +486,7 @@ export function Score({
   useEffect(() => {
     const current = normalizeNoteSpots(readSettingAccount('offset:' + songId, null));
     if (current.length === 0) {
-      const legacy = normalizeNoteSpots(readSetting('note-spots:' + songId, []));
+      const legacy = normalizeNoteSpots(readSettingAccount('note-spots:' + songId, []));
       if (legacy.length > 0) saveSettingAccount('offset:' + songId, legacy);
     }
     onSpotsChange?.(noteSpots);
@@ -475,7 +494,8 @@ export function Score({
 
   const persistSpots = useCallback((next: NoteSpot[]) => {
     setNoteSpots(next);
-    saveSetting('note-spots:' + songId, next);
+    // Clear a migrated legacy list too so deleting the final circle stays deleted.
+    if (!next.length) saveSettingAccount('note-spots:' + songId, next);
     saveSettingAccount('offset:' + songId, next);
     onSpotsChange?.(next);
   }, [songId, saveSettingAccount, onSpotsChange]);
@@ -505,30 +525,26 @@ export function Score({
     [problemMeasures],
   );
 
-  const systemsByPage = useMemo(() => {
-    const groups = new Map<number, ScoreSystem[]>();
-    for (const system of chart?.systems ?? []) {
-      const group = groups.get(system.page) ?? [];
-      group.push(system);
-      groups.set(system.page, group);
-    }
-    return groups;
-  }, [chart]);
+  const systemsByPage = useMemo(() => groupByPage(chart?.systems ?? []), [chart]);
+  const spotsByPage = useMemo(() => groupByPage(noteSpots), [noteSpots]);
+  const heatByPage = useMemo(() => groupByPage(heatmapSpots), [heatmapSpots]);
+  const strokesByPage = useMemo(() => groupByPage(drawStrokes), [drawStrokes]);
+  const detectPen = useCallback(() => setPenDetected(true), []);
 
   useEffect(() => {
     setPdf(null);
     setFailure(false);
-    const task = getDocument({ url: fileUrl(file.key), isEvalSupported: false });
+    const task = openScoreDocument(file.key);
     let alive = true;
     task.promise.then(result => { if (alive) setPdf(result); }).catch(() => { if (alive) setFailure(true); });
-    return () => { alive = false; void task.destroy(); };
-  }, [file.key]);
+    return () => { alive = false; task.release(); };
+  }, [file.key, attempt]);
 
   const onCancelPendingLoopRef = useRef(onCancelPendingLoop);
   onCancelPendingLoopRef.current = onCancelPendingLoop;
 
   useEffect(() => {
-    if (!pageMenuOpen && !zoomMenuOpen && pendingLoopMeasure == null) return;
+    if (!pageMenuOpen && !zoomMenuOpen && pendingLoopMeasure == null && !pinNoteMode) return;
     function onPointer(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       if (pageMenuOpen && !pageMenuRef.current?.contains(event.target)) setPageMenuOpen(false);
@@ -539,7 +555,7 @@ export function Score({
         setPageMenuOpen(false);
         setZoomMenuOpen(false);
         setPinNoteMode(false);
-        onCancelPendingLoopRef.current?.();
+        if (pendingLoopMeasure != null) onCancelPendingLoopRef.current?.();
       }
     }
     document.addEventListener('pointerdown', onPointer);
@@ -548,7 +564,7 @@ export function Score({
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
-  }, [pageMenuOpen, zoomMenuOpen, pendingLoopMeasure]);
+  }, [pageMenuOpen, zoomMenuOpen, pendingLoopMeasure, pinNoteMode]);
 
   const count = pdf?.numPages ?? 0;
   const baseCue = (number: number) => {
@@ -559,7 +575,7 @@ export function Score({
   };
   const system = chart?.systems.findLast(row => row.first <= measure);
   let active = system?.page ?? 1;
-  if (!system) for (let candidate = 2; candidate <= count && currentTime >= baseCue(candidate); candidate++) active = candidate;
+  if (!system && duration > 0) for (let candidate = 2; candidate <= count && currentTime >= baseCue(candidate); candidate++) active = candidate;
 
   const register = useCallback((number: number, element: HTMLElement | null) => {
     if (element) nodes.current.set(number, element);
@@ -645,9 +661,15 @@ export function Score({
     }
     const clamped = clamp(targetTop, 0, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
     if (instant) {
+      followTarget.current = clamped;
       viewport.scrollTo({ top: clamped, behavior: 'instant' });
       setPage(active);
     } else {
+      if (Math.abs(viewport.scrollTop - clamped) < 0.6 && scrollFrame.current === undefined) {
+        followTarget.current = clamped;
+        setPage(active);
+        return;
+      }
       followTarget.current = clamped;
       viewport.dispatchEvent(new Event('vu-follow-target'));
       setPage(active);
@@ -741,17 +763,21 @@ export function Score({
   useEffect(() => {
     if (!follow || !duration || !viewport || !count) return;
     scrollToActive(false);
-  });
+  }, [follow, duration, viewport, count, scrollToActive, zoom]);
 
   function onScroll() {
     if (!viewport) return;
     onScrollChange?.(viewport.scrollTop > 12);
     if (follow) return;
     const top = viewport.getBoundingClientRect().top + Math.min(140, viewport.clientHeight * 0.3);
+    // Page positions are monotonic. Keep manual scrolling cheap on long scores.
     let closest = 1;
-    for (const [number, element] of nodes.current) {
-      if (element.getBoundingClientRect().top > top) break;
-      closest = number;
+    let end = count;
+    while (closest < end) {
+      const mid = Math.ceil((closest + end) / 2);
+      const element = nodes.current.get(mid);
+      if (!element || element.getBoundingClientRect().top > top) end = mid - 1;
+      else closest = mid;
     }
     setPage(closest);
   }
@@ -835,7 +861,7 @@ export function Score({
   const selectedFlag = selectedMeasure ? flaggedMeasures.get(selectedMeasure) : undefined;
   const selectedMdMark = selectedMeasure ? mdMarksByMeasure.get(selectedMeasure) : undefined;
   const activeDrawColor = drawTool === 'highlighter' ? highlightColor : penColor;
-  const pdfStrokesCount = drawStrokes.filter(s => s.page > 0).length;
+  const pdfStrokesCount = useMemo(() => drawStrokes.filter(s => s.page > 0).length, [drawStrokes]);
 
   function undoPdfStroke() {
     const idx = drawStrokes.findLastIndex(s => s.page > 0);
@@ -1044,7 +1070,7 @@ export function Score({
         tabIndex={0}
         aria-label="Scroll through score"
       >
-        {!count && <p className="vu-score-message" role="status">{failure ? <>Couldn’t load the score. <a href={fileUrl(file.key)} target="_blank" rel="noreferrer">Open PDF</a></> : 'Loading score…'}</p>}
+        {!count && <p className="vu-score-message" role="status">{failure ? <>Couldn’t load the score. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> <a href={fileUrl(file.key)} target="_blank" rel="noreferrer">Open PDF</a></> : 'Loading score…'}</p>}
         {pdf && <div className="vu-score-paper" style={{ '--score-zoom': zoom / 100 } as React.CSSProperties}>
           {Array.from({ length: count }, (_, index) => {
             const pageNum = index + 1;
@@ -1068,14 +1094,14 @@ export function Score({
                 heatmapOn={heatmapOn}
                 heatByMeasure={heatByMeasure}
                 maxHeat={maxHeat}
-                heatmapSpots={heatmapSpots.filter(s => s.page === pageNum)}
+                heatmapSpots={heatByPage.get(pageNum) ?? noHeat}
                 pinNoteMode={pinNoteMode}
                 drawTool={drawTool}
                 drawColor={activeDrawColor}
                 penDetected={penDetected}
-                onPenDetected={() => setPenDetected(true)}
-                noteSpots={noteSpots.filter(s => s.page === pageNum)}
-                pageStrokes={drawStrokes.filter(s => s.page === pageNum)}
+                onPenDetected={detectPen}
+                noteSpots={spotsByPage.get(pageNum) ?? noSpots}
+                pageStrokes={strokesByPage.get(pageNum) ?? noStrokes}
                 onAddStroke={handleAddStroke}
                 onEraseAt={handleEraseAt}
                 onEraseEnd={finishErase}

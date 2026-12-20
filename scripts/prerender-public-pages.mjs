@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 
 const siteUrl = 'https://www.vocalu.org';
@@ -191,12 +191,28 @@ const fallbackStyles = `<style>
 </style>
 <noscript><style>[data-vu-prerender] { display: block; color: #2B4C6F; }</style></noscript>`;
 
+// Start fetching the correct route and its backend client during HTML parsing.
+const assets = await readdir(resolve(buildDir, 'assets'));
+function preloadEntries(path) {
+  const names = path === '/s' ? ['MemberHub', 'supabase']
+    : path === '/rehearsal' ? ['Rehearsal', 'supabase']
+    : path === '/alumni/all-for-us' ? ['Rehearsal', 'Player']
+    : path === '/merch' ? [] : ['PublicLayout'];
+  return names.flatMap(name => assets
+    .filter(file => file.startsWith(name + '-') && (file.endsWith('.js') || file.endsWith('.css')))
+    .map(file => file.endsWith('.js')
+      ? `<link rel="modulepreload" crossorigin href="/assets/${file}" />`
+      : `<link rel="preload" as="style" href="/assets/${file}" />`)
+  ).join('\n');
+}
+
 for (const page of pages) {
   const canonical = new URL(page.path, siteUrl).toString();
   const title = escapeHtml(page.title);
   const description = escapeHtml(page.description);
   const fallback = `<div id="root"><div data-vu-prerender style="max-width:960px;margin:0 auto;padding:2rem;font:18px/1.6 system-ui,sans-serif"><header><nav aria-label="Site pages">${navigation}</nav></header><main><h1>${escapeHtml(page.heading)}</h1>${page.content}</main><footer><p>Vocal U A Cappella · University of Minnesota · ${link('mailto:vocalu@umn.edu', 'vocalu@umn.edu')}</p></footer></div></div>`;
   let html = baseHtml
+    .replace('</title>', `</title>\n${preloadEntries(page.path)}`)
     .replace('</head>', `${fallbackStyles}\n</head>`)
     .replace('<script type="module"', `<script type="module" onerror="document.documentElement.classList.add('vu-prerender-visible')"`)
     .replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`)

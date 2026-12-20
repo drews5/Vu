@@ -1,5 +1,6 @@
 import type { Rehearsal } from '../memberHub/api';
-import { formatTime, songSlug, type Song } from './catalog';
+import { rehearsalCategory } from '../memberHub/rehearsalTypes';
+import { formatTime, type Song } from './catalog';
 
 export type PracticeBookmark = {
   time: number;
@@ -47,77 +48,61 @@ function normalizeTitle(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-function findMatchingSong(text: string, songs: Song[]): Song | undefined {
-  const normalized = normalizeTitle(text);
-  if (!normalized) return undefined;
-  for (const song of songs) {
-    const title = normalizeTitle(song.title);
-    if (title && normalized.includes(title)) return song;
-  }
-  for (const [pattern, targetTitle] of songAliases) {
-    if (pattern.test(text)) {
-      const match = songs.find(song => normalizeTitle(song.title).includes(targetTitle));
-      if (match) return match;
-    }
-  }
-  return undefined;
-}
-
 export function nextTargetRehearsal(rehearsals: Rehearsal[], todayIso: string): Rehearsal | undefined {
-  const upcoming = rehearsals
-    .filter(item => item.day >= todayIso)
-    .sort((a, b) => a.day.localeCompare(b.day));
-  return upcoming.find(item => item.targets.trim().length > 0) ?? upcoming[0];
+  return rehearsals
+    .filter(item => item.day >= todayIso && rehearsalCategory(item) === 'rehearsal')
+    .sort((a, b) => a.day.localeCompare(b.day))[0];
 }
 
 export function parseRehearsalTargets(rehearsal: Rehearsal | undefined, songs: Song[]): RehearsalTargetItem[] {
-  if (!rehearsal?.targets.trim()) return [];
-  const blocks = rehearsal.targets
-    .split(/\n\s*\n+/)
-    .flatMap(block => block.split(/\s*&\s*/))
-    .map(chunk => chunk.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
-
+  if (!rehearsal?.targets.trim() || !songs.length) return [];
+  const names = new Map<string, Song>();
+  for (const song of songs) {
+    const title = normalizeTitle(song.title);
+    if (title && !names.has(title)) names.set(title, song);
+  }
+  // Match longer names first so "Body" won't swallow "Body Language".
+  const patterns = Array.from(names.keys()).sort((a, b) => b.length - a.length)
+    .map(name => name.replace(/ /g, '[^a-z0-9]+'));
+  for (const [pattern, title] of songAliases) {
+    if (names.has(title)) patterns.push(pattern.source);
+  }
+  if (!patterns.length) return [];
+  const matcher = new RegExp('\\b(?:' + patterns.join('|') + ')\\b', 'gi');
   const items: RehearsalTargetItem[] = [];
   const seen = new Set<string>();
-
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i];
-    const song = findMatchingSong(block, songs);
+  const notes = rehearsal.targets.split(/(?:^|\n)\s*MD Recap:/i)[0];
+  const matches = [...notes.matchAll(matcher)];
+  for (const [i, match] of matches.entries()) {
+    const title = normalizeTitle(match[0]);
+    const alias = songAliases.find(([pattern]) => pattern.test(title));
+    const song = names.get(title) ?? (alias && names.get(alias[1]));
     if (!song) continue;
-
-    const rangeMatch = block.match(/\bm\.?\s*(\d+)(?:\s*[-–]\s*(\d+|end))?/i);
-    const startMeasure = rangeMatch ? Number(rangeMatch[1]) : undefined;
-    const endRaw = rangeMatch?.[2]?.toLowerCase();
-    const endMeasure = endRaw && endRaw !== 'end' ? Number(endRaw) : undefined;
-    const fullSong = /\bfull song\b/i.test(block);
-    const label = startMeasure
-      ? endMeasure ? `m. ${startMeasure}–${endMeasure}`
-      : endRaw === 'end' ? `m. ${startMeasure}–end`
-      : `m. ${startMeasure}`
-      : fullSong ? 'Full song' : 'Rehearse';
-
-    const dedupeKey = `${song.id}:${startMeasure ?? ''}:${endMeasure ?? ''}:${fullSong}`;
-    if (seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-
-    items.push({
-      id: `${rehearsal.id}-${i}-${song.id}`,
-      song,
-      songLabel: song.title,
-      startMeasure,
-      endMeasure,
-      fullSong,
-      label,
-    });
+    const block = notes.slice(match.index! + match[0].length, matches[i + 1]?.index);
+    const ranges = [...block.matchAll(/\b(?:mm?|measures?|bars?)\.?\s*(\d{1,4})\b(?:\s*(?:[-–—]|to|through)\s*(\d{1,4}|end)\b)?/gi)];
+    for (const range of ranges.length ? ranges : [undefined]) {
+      const startMeasure = Number(range?.[1]) || undefined;
+      const end = Number(range?.[2]);
+      const endMeasure = startMeasure && end >= startMeasure ? end : undefined;
+      const fullSong = !startMeasure && /\bfull song\b/i.test(block);
+      const label = startMeasure
+        ? 'm. ' + startMeasure + (endMeasure ? '–' + endMeasure : range?.[2]?.toLowerCase() === 'end' ? '–end' : '')
+        : fullSong ? 'Full song' : 'Rehearse';
+      const key = [song.id, startMeasure, endMeasure].join(':');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({
+        id: rehearsal.id + '-' + key, song, songLabel: song.title,
+        startMeasure, endMeasure, fullSong, label,
+      });
+    }
   }
-
   return items;
 }
 
 export function targetPracticeUrl(target: RehearsalTargetItem, autoLoop = false): string {
   if (!target.song) return '/rehearsal';
-  const params = new URLSearchParams({ song: songSlug(target.song.title) || target.song.id });
+  const params = new URLSearchParams({ song: target.song.id });
   if (target.startMeasure) params.set('m', String(target.startMeasure));
   if (target.endMeasure) params.set('end', String(target.endMeasure));
   if (autoLoop) params.set('loop', '1');

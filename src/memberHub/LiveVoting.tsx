@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ClipPlayback } from './ClipPlayback';
-import { choices, liveSource, timestamp, timeLabel, youtubeId, type LiveCommand, type LiveItem,
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { choices, liveSource, pollVisible, timestamp, timeLabel, youtubeId, type LiveCommand, type LiveItem,
   type LiveSession, type LiveSong, type LiveSource, type LiveState, type Totals } from './liveApi';
 
+const ClipPlayback = lazy(() => import('./ClipPlayback').then(module => ({ default: module.ClipPlayback })));
 const label = (choice: string) => choice.charAt(0).toUpperCase() + choice.slice(1);
 type Run = (...command: LiveCommand) => Promise<boolean>;
 
@@ -39,10 +39,17 @@ function SongForm({ sessionId, song, run, busy, close, add }: {
     </div>
     <p className="vu-hub-note">Each clip plays for 15 seconds.</p>
     <label>Why this song? (optional)<textarea name="pitch" maxLength={400} rows={3} defaultValue={song?.pitch} /></label>
+    <details className="vu-live-extra" open={song?.lyricsOne || song?.lyricsTwo ? true : undefined}>
+      <summary>Clip lyrics (optional)</summary>
+      <div className="vu-hub-fields">
+        <label>Clip 1 lyrics<textarea name="lyrics1" rows={3} maxLength={500} defaultValue={song?.lyricsOne} /></label>
+        <label>Clip 2 lyrics<textarea name="lyrics2" rows={3} maxLength={500} defaultValue={song?.lyricsTwo} /></label>
+      </div>
+    </details>
     {error && <p className="vu-hub-error" role="alert">{error}</p>}
     <div className="vu-hub-actions">
       <button className="vu-hub-button" disabled={busy}>{song ? 'Save changes' : 'Add song'}</button>
-      <button type="button" className="vu-hub-secondary" onClick={close}>Cancel</button>
+      <button type="button" className="vu-hub-secondary" disabled={busy} onClick={close}>Cancel</button>
     </div>
   </form>;
 }
@@ -193,8 +200,10 @@ function RehearsalVote({ state, hostMode, run, busy, remaining, demo }: {
     <p className="vu-live-artist">{item.song.artist}</p>
     {item.song.pitch && <p className="vu-live-pitch">{item.song.pitch}</p>}
     {host && (item.phase === 'queued' || item.phase === 'listening') && <>
-      <ClipPlayback key={item.id} song={item.song} started={item.phase === 'listening'} demo={demo}
-        onStart={() => run('play', context)} onComplete={() => {}} />
+      <Suspense fallback={<p role="status">Loading clips…</p>}>
+        <ClipPlayback key={item.id} song={item.song} started={item.phase === 'listening'} demo={demo}
+          onStart={() => run('play', context)} onComplete={() => {}} />
+      </Suspense>
       <button className="vu-hub-button vu-live-top" disabled={busy} onClick={() => void run('open', context)}>Open voting</button>
     </>}
     {!host && (item.phase === 'queued' || item.phase === 'listening') && <div className="vu-live-top">
@@ -234,54 +243,81 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false, h
   const [state, setState] = useState<LiveState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [clock, setClock] = useState(Date.now);
   const working = useRef(false);
-  const polling = useRef(false);
   const requestId = useRef(0);
-  const offset = useRef(0);
+  const [offset, setOffset] = useState(0);
+  const phase = state?.session?.phase;
+  const interval = phase === 'live' ? 950 : phase === 'submissions' ? 4000 : 12000;
+  const deadline = state?.item?.phase === 'voting' && state.item.closesAt
+    ? Date.parse(state.item.closesAt) - offset : null;
 
-  useEffect(() => {
-    let cancelled = false;
-    async function refresh() {
-      if (working.current || polling.current || document.visibilityState === 'hidden') return;
-      polling.current = true;
-      const current = ++requestId.current;
-      try {
-        const next = await source.read();
-        if (cancelled || current !== requestId.current) return;
-        if (next.serverNow) offset.current = Date.parse(next.serverNow) - Date.now();
-        setState(next);
-        onPhaseChange?.(next.session?.phase ?? null);
-      } catch (problem) {
-        if (!cancelled && current === requestId.current) setError(problem instanceof Error ? problem.message : 'Couldn’t load voting.');
-      } finally { polling.current = false; }
+  const accept = useCallback((next: LiveState, sent: number) => {
+    const received = Date.now();
+    // Use the midpoint of the round trip to estimate server time on each device.
+    if (next.item?.phase === 'voting') {
+      setOffset(next.serverNow ? Date.parse(next.serverNow) - Math.round((sent + received) / 2) : 0);
+      setClock(received);
     }
-    void refresh();
-    const poll = window.setInterval(refresh, state?.session?.phase === 'live' ? 950 : 4000);
-    const time = window.setInterval(() => setClock(Date.now()), 200);
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => { cancelled = true; window.clearInterval(poll); window.clearInterval(time);
-      window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); };
-  }, [source, state?.session?.phase]);
+    setState(next);
+    setLoadError('');
+    onPhaseChange?.(next.session?.phase ?? null);
+  }, [onPhaseChange]);
+
+  useEffect(() => () => { requestId.current++; }, [source]);
+
+  useEffect(() => pollVisible(interval, async signal => {
+    if (working.current) return;
+    const current = ++requestId.current;
+    const sent = Date.now();
+    try {
+      const next = await source.read(signal);
+      if (!signal.aborted && current === requestId.current) accept(next, sent);
+    } catch (problem) {
+      if (signal.aborted || current !== requestId.current) return;
+      setLoadError(problem instanceof Error ? problem.message : 'Couldn’t load voting.');
+    }
+  }), [source, interval, accept, officer, retry]);
+
+  // Only wake the clock at displayed second boundaries during an open ballot.
+  useEffect(() => {
+    if (!deadline) return;
+    let timer: number | undefined;
+    function tick() {
+      window.clearTimeout(timer);
+      if (document.hidden || !deadline) return;
+      const now = Date.now();
+      const ms = deadline - now;
+      setClock(now);
+      if (ms > 0) timer = window.setTimeout(tick, (ms - 1) % 1000 + 1);
+    }
+    tick();
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [deadline]);
 
   const run: Run = async (...command) => {
     if (working.current) return false;
-    requestId.current++;
+    const current = ++requestId.current;
     working.current = true;
     setBusy(true);
     setError('');
+    const sent = Date.now();
     try {
       const next = await source.act(...command);
-      if (next.serverNow) offset.current = Date.parse(next.serverNow) - Date.now();
-      setState(next);
-      onPhaseChange?.(next.session?.phase ?? null);
-      if (!demo && (command[0] === 'create' || command[0] === 'start' || command[0] === 'finish')) {
-        window.dispatchEvent(new Event('vu:forms-changed'));
-      }
+      if (current !== requestId.current) return false;
+      accept(next, sent);
       return true;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Couldn’t save that change.');
+      if (current === requestId.current) {
+        setError(problem instanceof Error ? problem.message : 'Couldn’t save that change.');
+        setRetry(value => value + 1);
+      }
       return false;
     } finally { working.current = false; setBusy(false); }
   };
@@ -293,13 +329,17 @@ export function LiveVoting({ token, officer, source: demoSource, demo = false, h
   }
 
   const session = state?.session;
-  const deadline = state?.item?.closesAt;
-  const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - clock - offset.current) / 1000)) : null;
+  const remaining = deadline ? Math.max(0, Math.ceil((deadline - clock) / 1000)) : null;
   const showEmpty = !session || session.phase === 'finished';
-  if (hideEmptyForMember && !officer && state && showEmpty) return null;
-  return <div className="vu-hub-officers">
+  if (hideEmptyForMember && !officer && state && showEmpty && !loadError && !error) return null;
+  return <div className="vu-hub-officers" style={hideEmptyForMember && phase === 'live' ? { order: -1 } : undefined}>
     {error && <p className="vu-hub-banner" role="alert">{error}</p>}
-    {!state && !error && <p role="status">Loading…</p>}
+    {loadError && <div className="vu-hub-actions">
+      <p className="vu-hub-error" role="alert">{loadError}</p>
+      <button type="button" className="vu-hub-secondary" disabled={busy}
+        onClick={() => setRetry(value => value + 1)}>Retry</button>
+    </div>}
+    {!state && !loadError && <p role="status">Checking song selection…</p>}
     {state && showEmpty && <section className="vu-hub-card">
       <h2>Song vote</h2>
       <p>{session ? `${session.title} has ended.` : 'No song vote is active.'}</p>

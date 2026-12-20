@@ -138,12 +138,29 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 14px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 12px max(12px, env(safe-area-inset-bottom));
 }
 .vu-list-heading { display: flex; align-items: center; justify-content: space-between; padding-inline: 6px; }
 .vu-list-heading h2 { font-size: 1.45rem; line-height: 1.1; color: var(--navy); }
 
+.vu-library-count {
+  display: inline-block;
+  font: 650 0.8rem/1.4 var(--font-body);
+  vertical-align: middle;
+  color: var(--subtle);
+  background: var(--blue-light);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+.vu-library-tools { display: flex; gap: 6px; order: 1; }
+.vu-library-tools .vu-song-search { flex: 1; min-width: 0; }
+.vu-library-tools .vu-star-filter { min-width: 42px; justify-content: center; padding: 0; }
+.vu-library-tools .vu-star-filter[aria-pressed=true] { color: white; background: var(--navy); }
+.vu-song-list .vu-add-song { order: 4; }
 .vu-upcoming-box {
+  order: 2;
   background: white;
   border: 1px solid #c9d8e8;
   border-radius: 12px;
@@ -190,7 +207,23 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-star-filter { justify-content: flex-start; min-height: 34px; font-size: 0.78rem; }
 .vu-star-filter[aria-pressed=true] { background: #dae7f6; border-color: #8ba8ca; }
 
-.vu-song-groups { flex: 1; min-height: 0; overflow: auto; }
+.vu-song-groups { order: 3; flex: 1; min-height: 130px; overflow: auto; scrollbar-gutter: stable; }
+.vu-song-list .vu-target-loop { width: 40px; min-height: 40px; }
+.vu-song-list .vu-target-open { align-items: center; }
+.vu-song-list .vu-target-open span { font-variant-numeric: tabular-nums; }
+.vu-song-list .vu-star-song { flex-shrink: 0; }
+.vu-song-list .vu-song-group h3 { margin-top: 9px; font-size: 0.82rem; }
+@media (max-height: 540px) {
+  .vu-song-list .vu-upcoming-box { order: 4; }
+  .vu-song-list .vu-song-groups { overflow: visible; flex: none; }
+  .vu-library-tools { position: sticky; top: 0; background: #f7fafe; z-index: 1; }
+}
+@media (pointer: coarse), (max-width: 900px) {
+  .vu-library-tools .vu-song-search input { font-size: 16px !important; min-height: 42px; }
+  .vu-song-list .vu-song-entry > button:first-child { min-height: 46px; }
+  .vu-song-list button.vu-star-song { width: 42px; height: 44px; }
+  .vu-song-list .vu-target-loop { width: 44px; min-height: 44px; }
+}
 .vu-song-groups > p, .vu-list-error { margin: 12px 6px; font-size: 0.84rem; color: var(--subtle); }
 .vu-list-error button { text-decoration: underline; }
 .vu-song-group + .vu-song-group { margin-top: 12px; }

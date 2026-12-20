@@ -30,17 +30,28 @@ export type LiveCommand =
   | ['vote' | 'assign', { sessionId: string; itemId: string; choice: Choice }]
   | ['round', { sessionId: string; ids: string[] }];
 export type LiveSource = {
-  read: () => Promise<LiveState>;
+  read: (signal?: AbortSignal) => Promise<LiveState>;
   act: (...command: LiveCommand) => Promise<LiveState>;
 };
 
 export function liveSource(token: string): LiveSource {
   return {
-    async read() {
+    async read(signal) {
       const client = await loadSupabase();
-      const { data, error } = await client.rpc('vu_hub_live_state', { p_token: token });
-      if (error) throw new HubError(error.code, error.message);
-      return data;
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
+      const timeout = window.setTimeout(abort, 6000);
+      try {
+        const { data, error } = await client.rpc('vu_hub_live_state', { p_token: token })
+          .abortSignal(controller.signal);
+        if (error) throw new HubError(error.code, error.message);
+        return data;
+      } finally {
+        window.clearTimeout(timeout);
+        signal?.removeEventListener('abort', abort);
+      }
     },
     async act(action, fields) {
       const client = await loadSupabase();
@@ -48,6 +59,34 @@ export function liveSource(token: string): LiveSource {
       if (error) throw new HubError(error.code, error.message);
       return data;
     },
+  };
+}
+
+// One in-flight read per feed. Focus and visibility can fire together on mobile.
+export function pollVisible(intervalMs: number, refresh: (signal: AbortSignal) => Promise<void>) {
+  let pending = false;
+  let lastStart = -Infinity;
+  const controller = new AbortController();
+  async function poll() {
+    if (document.hidden || pending || controller.signal.aborted) return;
+    const now = performance.now();
+    if (now - lastStart < 350) return;
+    lastStart = now;
+    pending = true;
+    try { await refresh(controller.signal); }
+    finally { pending = false; }
+  }
+  void poll();
+  const timer = window.setInterval(poll, intervalMs);
+  window.addEventListener('focus', poll);
+  window.addEventListener('online', poll);
+  document.addEventListener('visibilitychange', poll);
+  return () => {
+    controller.abort();
+    window.clearInterval(timer);
+    window.removeEventListener('focus', poll);
+    window.removeEventListener('online', poll);
+    document.removeEventListener('visibilitychange', poll);
   };
 }
 

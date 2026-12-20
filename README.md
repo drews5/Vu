@@ -21,7 +21,8 @@ Never commit `.env` or a Supabase service-role key. The service-role key is only
 
 - `npm run typecheck` checks TypeScript.
 - `npm run build` generates the sitemap and creates a production build in `build/`.
-- `npm run check` runs both checks.
+- `npm run test:members` runs offline checks for rehearsal targets, dates, calendar export, song matching and practice history.
+- `npm run check` runs TypeScript, the member tests and a full production build.
 
 ## Audition signup notifications
 
@@ -98,6 +99,14 @@ The code is a sign-in credential. Give it to that officer privately. Drew select
 
 Officers set the submission limit and voting time. Members submit a YouTube link and two start times for each song, with optional notes and lyric excerpts. At rehearsal one host starts the live vote. Each song uses two 15-second clips followed by a timed Yes / No / Maybe vote. The host reviews the tally and chooses a pile. Later rounds start with Maybe selected, and the host can select other songs or add a new one. YouTube captions are enabled when available. The live player has manual playback and voting controls for videos that are blocked from embedding or autoplay.
 
-**Member view** is stored on the officer account. It displays the same rehearsal voting screen used by members. The overview keeps the rehearsal room and schedule in the two-button menu. Open song submissions, active merch interest, and officer-added forms appear above the page heading.
+**Member view** is stored on the officer account. It displays the same rehearsal voting screen used by members. The overview links directly to the next rehearsal and the member’s last song. Open song submissions, active merch interest, and officer-added forms appear above the page heading.
 
 Sessions stay signed in on the same browser until sign-out or an officer password reset. From the rehearsal room, starred songs, bookmarks, loops, score settings, and practice preferences are saved to the member account. Existing local settings are imported once when a member first opens the rehearsal room on that browser. Playback position is saved on the device.
+
+### Rehearsal tools
+
+- Include song titles and ranges in schedule notes, e.g. `Body m. 3–5 + Cure for Me mm. 16–32`. The song link jumps to the first measure. The repeat button loops the marked range. Bookmarks and hand-drawn circles stay separate from shared director notes.
+- The schedule uses Minneapolis time. A confirmed rehearsal with a clear time range such as `6–8 PM` offers a private calendar download. Tentative times and deadlines stay in the schedule. The download is a snapshot.
+- The media catalog is held in memory for up to 30 seconds per session. Publishing, deleting and signing out invalidate it. The dashboard requests a limited settings projection. The practice room requests the full account profile.
+- The `repair_hub_practice` migration works with the deployed member schema and the November 30 migrations. It adds shared director data, an atomic recap append, form removal, role-checked rehearsal reports and smaller practice sync responses. It does not seed a pick or rewrite rehearsal dates. Keep the usage report’s officer allowlist aligned with the president and music director roles in `src/data/memberDetails.json` when leadership changes. The report summarizes existing synced practice counters, which may be incomplete for offline members.
+- After changing any of these tools, run `npm run check`. Test a member account and officer preview, return to the hub after changing songs, and verify both score rendering and loop endpoints on a phone.
