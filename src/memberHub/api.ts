@@ -1,4 +1,4 @@
-import { loadSupabase } from '../utils/loadSupabase';
+import { loadMemberDatabase } from '../utils/loadMemberDatabase';
 
 export type Person = { id: string; name: string; role: 'member' | 'officer' };
 export type Resource = { id: string; label: string; detail: string; url: string };
@@ -31,14 +31,14 @@ function timedRead<T extends { abortSignal(signal: AbortSignal): unknown }>(quer
 }
 
 export async function readHub(code: string): Promise<HubState> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await timedRead(client.rpc('vu_hub_state', { p_code: code }));
   if (error) throw new HubError(error.code, error.message);
   return data;
 }
 
 export async function writeHub(code: string, [action, payload]: Action) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await client.rpc('vu_hub_action', { p_code: code, p_action: action, p_data: payload });
   if (error) throw new HubError(error.code, error.message);
   return data as { issuedCode: string | null };
@@ -70,7 +70,7 @@ export type RosterEntry = { id: string; name: string; claimed: boolean; requires
 export type Rehearsal = { id: string; day: string; time: string; room: string; targets: string };
 
 const WEDNESDAY_MOVE_DAY = '2026-11-30';
-function normalizeRehearsalRoom(item: Rehearsal): Rehearsal {
+export function normalizeRehearsalRoom(item: Rehearsal): Rehearsal {
   if (item.day >= WEDNESDAY_MOVE_DAY && item.room === 'Ferguson 123') {
     const weekday = new Date(item.day + 'T00:00:00Z').getUTCDay();
     if (weekday === 3) return { ...item, room: 'Ferguson 105' };
@@ -79,14 +79,14 @@ function normalizeRehearsalRoom(item: Rehearsal): Rehearsal {
 }
 
 export async function readRoster(): Promise<RosterEntry[]> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await timedRead(client.rpc('vu_hub_roster'));
   if (error) throw new HubError(error.code, error.message);
   return data;
 }
 
 export async function passwordSignIn(member: RosterEntry, password: string, setup: string) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await client.rpc('vu_hub_sign_in', {
     p_member: member.id, p_password: password, p_create: !member.claimed, p_setup: setup.trim() || null,
   });
@@ -96,19 +96,19 @@ export async function passwordSignIn(member: RosterEntry, password: string, setu
 }
 
 export async function endSession(token: string) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { error } = await client.rpc('vu_hub_sign_out', { p_token: token });
   if (error) throw new HubError(error.code, error.message);
 }
 
 export async function resetPassword(token: string, id: string) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { error } = await client.rpc('vu_hub_reset_password', { p_token: token, p_id: id });
   if (error) throw new HubError(error.code, error.message);
 }
 
 export async function readRehearsals(token: string, action = 'list', fields: Partial<Rehearsal> = {}): Promise<Rehearsal[]> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const query = client.rpc('vu_hub_rehearsals', { p_token: token, p_action: action, p_data: fields });
   const { data, error } = await (action === 'list' ? timedRead(query) : query);
   if (error) throw new HubError(error.code, error.message);
@@ -116,7 +116,7 @@ export async function readRehearsals(token: string, action = 'list', fields: Par
 }
 
 export async function appendRecap(token: string, id: string, text: string) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { error } = await client.rpc('vu_hub_append_recap', { p_token: token, p_id: id, p_text: text });
   if (error) throw new HubError(error.code, error.message);
 }
@@ -124,7 +124,7 @@ export async function appendRecap(token: string, id: string, text: string) {
 export type PracticeData = { memberId: string; settings: Record<string, unknown> };
 
 export async function readPracticeData(token: string, changes?: Record<string, unknown>, hubOnly = false): Promise<PracticeData> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const query = client.rpc('vu_hub_practice', {
     p_token: token,
     p_changes: hubOnly ? { __hubOnly: true } : changes ? { ...changes, __ackOnly: true } : null,
@@ -135,7 +135,7 @@ export async function readPracticeData(token: string, changes?: Record<string, u
 }
 
 export async function setMemberView(token: string, enabled: boolean) {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { error } = await client.rpc('vu_hub_set_member_view', { p_token: token, p_enabled: enabled });
   if (error) throw new HubError(error.code, error.message);
 }
@@ -146,7 +146,7 @@ export async function readFormBanners(
   fields?: Partial<FormBanner>,
   action: 'list' | 'save' | 'remove' = fields ? 'save' : 'list',
 ): Promise<FormBanner[]> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const query = client.rpc('vu_hub_forms', { p_token: token, p_action: action, p_data: fields ?? {} });
   const { data, error } = await (action === 'list' ? timedRead(query) : query);
   if (error) throw new HubError(error.code, error.message);
@@ -166,7 +166,7 @@ export async function readHubMdSong(
   songId?: string,
   data?: Record<string, unknown>,
 ): Promise<{ recommendedSong: RecommendedSongInfo | null; mdData: unknown }> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const query = client.rpc('vu_hub_md_song', {
     p_token: token,
     p_action: action,
@@ -199,7 +199,7 @@ export type ProblemAreasResult = {
 };
 
 export async function readProblemAreas(token: string, songId: string): Promise<ProblemAreasResult> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await client.rpc('vu_hub_problem_areas', { p_token: token, p_song: songId });
   if (error) throw new HubError(error.code, error.message);
   return data;
@@ -239,7 +239,7 @@ export type UsageReport = {
 };
 
 export async function readUsageReport(token: string): Promise<UsageReport> {
-  const client = await loadSupabase();
+  const client = await loadMemberDatabase();
   const { data, error } = await timedRead(client.rpc('vu_hub_usage_report', { p_token: token }));
   if (error) throw new HubError(error.code, error.message);
   return data;

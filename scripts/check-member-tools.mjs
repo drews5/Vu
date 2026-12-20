@@ -10,7 +10,7 @@ const vite = await createServer({
 });
 try {
   const source = path => vite.ssrLoadModule('/src/' + path + '.ts');
-  const { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl } = await source('rehearsal/targets');
+  const { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl, upcomingRehearsals } = await source('rehearsal/targets');
   const { matchesSong, songPracticeUrl, findSongByParam } = await source('rehearsal/catalog');
   const { centralDate } = await source('memberHub/upcomingEvents');
   const { rehearsalFile, rehearsalRange } = await source('memberHub/rehearsalCalendarFile');
@@ -24,7 +24,17 @@ try {
   const second = plan('second', '2027-01-18', 'Body m. 3–5 + Cure for Me mm. 16-32\nSUAT measures 5 through 9\nMD Recap: Body m. 2');
   assert.equal(nextTargetRehearsal([second, due, first], '2027-01-16'), first);
   assert.equal(nextTargetRehearsal([due], '2027-01-16'), undefined);
-  assert.equal(nextTargetRehearsal([first, second], '2027-01-18'), second);
+  assert.equal(nextTargetRehearsal([first, second], '2027-01-18', Date.parse('2027-01-18T15:00:00Z')), second);
+  const matinee = { ...first, id: 'early', time: '1–3 PM' };
+  const unconfirmed = { ...first, id: 'later', time: 'TBD' };
+  const cutoff = Date.parse('2027-01-17T21:00:00Z');
+  assert.equal(nextTargetRehearsal([first, matinee], first.day, cutoff - 1), matinee);
+  assert.equal(nextTargetRehearsal([first, matinee], first.day, cutoff), first);
+  assert.deepEqual(upcomingRehearsals([second, matinee, unconfirmed, first], first.day, cutoff), [first, unconfirmed, second]);
+  assert.equal(nextTargetRehearsal([first, second], first.day, Date.parse('2027-01-18T02:00:00Z')), second);
+  const summer = { ...first, day: '2027-06-13' };
+  assert.equal(nextTargetRehearsal([summer], summer.day, Date.parse('2027-06-14T00:59:59Z')), summer);
+  assert.equal(nextTargetRehearsal([summer], summer.day, Date.parse('2027-06-14T01:00:00Z')), undefined);
   const targets = notes => parseRehearsalTargets({ ...first, targets: notes }, songs);
   const result = targets(second.targets);
   assert.deepEqual(result.map(t => [t.song.title, t.startMeasure, t.endMeasure]), [

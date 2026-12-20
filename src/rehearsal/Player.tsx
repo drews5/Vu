@@ -1,6 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines, Bookmark, ChevronDown, Download, Expand, FileText,
+  AudioLines, Bookmark, ChevronDown, Download, Expand, FileText, Minus, Plus,
   Layers, MessageSquareQuote, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
   RotateCw, Shrink, SlidersHorizontal, Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -20,18 +20,22 @@ import {
   normalizeMdSongData, normalizeNoteSpots, readLocalMdData, saveLocalMdData,
   type DynamicKind, type LiveCallout, type LiveMdPacket, type MdRecapEntry, type NoteSpot, type SongMdData,
 } from './director';
-import { DirectorPanel } from './DirectorPanel';
 import { buildSongLyrics } from './lyrics';
 import { originalRecordings } from './originalRecordings';
 import { playMetronomeClick } from './pitch';
-import { connectPianoMixer } from './pianoMixer';
+import type { connectPianoMixer } from './pianoMixer';
+import { firstSheet } from './scoreCache';
 import { useScoreArrangement } from './useScoreArrangement';
 import type { SystemsPerPage } from './rehearsalArrangement';
+import { AudioPractice } from './AudioPractice';
+import { LoopTrainer } from './LoopTrainer';
+import { emptyLoop, formatLoopTime, nextPass, restoreLoop, suggestedRange, type LoopPlan, type PracticeRun } from './loopPlan';
 import { PracticeGuide } from './PracticeGuide';
 import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
 import { pushRecentSongList, recordPersonalUsage } from './usage';
 
+import { BookmarkEditor, PageOptions, PracticeLink, PracticePanel, SongFiles, type PageMode, type PracticePane } from './PracticePanels';
 import './player.css';
 
 const loadReader = () => import('./Score').then(module => ({ default: module.Score }));
@@ -43,8 +47,9 @@ const brokenSituationsPdf = 'dbd358ea-a9cd-5d10-926b-2406f44a7bce/a6d5b2e5-59c5-
 // A song can arrive with only a score. The quiet clock stays in score
 // seconds until a native piano mix or a recording is available.
 const silentTrack: MusicFile = { kind: 'audio', label: 'Silent', tempo: 1, name: 'Silent', key: '' };
-const rates = [0.65, 0.75, 0.9, 1, 1.1];
-const emptyLoop = { a: null, b: null, enabled: false };
+const rates = [0.5, 0.75, 0.9, 1, 1.1];
+const bounded = (value: unknown, min: number, max: number, fallback: number) =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const cap = (value: number, duration: number) => Math.min(Math.max(0, value), duration || Infinity);
 
 type AudioFocusMode = 'part' | 'blend' | 'full';
@@ -74,7 +79,7 @@ export function Player({
   onPostRecapToSchedule?: (text: string) => Promise<boolean>;
   fullscreen: boolean;
   toggleFullscreen: () => void;
-  initialTarget?: { nonce: number; startMeasure?: number; endMeasure?: number; autoLoop?: boolean };
+  initialTarget?: { nonce: number; startTime?: number; startMeasure?: number; endMeasure?: number; autoLoop?: boolean };
   onConsumedTarget?: () => void;
 }) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
@@ -99,10 +104,13 @@ export function Player({
     ?? regular[0] ?? slowed[0] ?? guides[0];
   const [partTrack, setPartTrack] = useState(initialTrack);
   const hasRecording = Boolean(partTrack);
-  const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => readSettingAccount('audio-mode', 'part'));
-  const [blendLevel, setBlendLevel] = useState<number>(() => readSettingAccount('blend-level', 0.38));
+  const [audioMode, setAudioMode] = useState<AudioFocusMode>(() => {
+    const mode = readSettingAccount<unknown>('audio-mode', 'part');
+    return mode === 'blend' || mode === 'full' ? mode : 'part';
+  });
+  const [blendLevel, setBlendLevel] = useState(() => bounded(readSettingAccount('blend-level', .38), .10, .85, .38));
   const [volumeBoost, setVolumeBoost] = useState<number>(() =>
-    Math.max(0, Number(readSettingAccount('volume-boost', 100)) || 0),
+    bounded(readSettingAccount('volume-boost', 100), 0, 1000, 100),
   );
   const [corsDisabled, setCorsDisabled] = useState(false);
 
@@ -116,17 +124,43 @@ export function Player({
   );
   const [score, setScore] = useState<MusicFile | undefined>(scores[0]);
   const scoreSource = song.files.find(file => file.kind === 'source');
-  const [systemsPerPage, setSystemsPerPage] = useState<SystemsPerPage>(() => readSettingAccount('systems-per-page', 2));
+  const [systemsPerPage, setSystemsPerPage] = useState<SystemsPerPage>(() =>
+    Number(readSettingAccount('systems-per-page', 2)) === 1 ? 1 : 2);
+  // Ink coordinates belong to the page layout that produced them. Offer
+  // the old layout to its owners without paying to decode strokes at startup.
+  const [hasLegacyNotes] = useState(() => {
+    if (!scoreSource) return false;
+    const suffix = song.id + ':musescore:2';
+    const ink = readSettingAccount<{ strokes?: unknown[] } | unknown[] | null>('cues:' + suffix, null);
+    return Boolean((Array.isArray(ink) ? ink : ink?.strokes)?.length ||
+      normalizeNoteSpots(readSettingAccount('offset:' + suffix, null)).length ||
+      normalizeNoteSpots(readSettingAccount('note-spots:' + suffix, null)).length);
+  });
+  const [legacyLayout, setLegacyLayout] = useState(false);
+  const pageMode: PageMode = legacyLayout ? 'legacy' : systemsPerPage;
+  function changeLayout(mode: PageMode) {
+    setDismissedLayout(undefined);
+    setLegacyLayout(mode === 'legacy');
+    setSystemsPerPage(mode === 'legacy' ? 2 : mode);
+    setShowPartSheet(false);
+    setView('sheet');
+    if (score?.label === 'Alternate score') setScore(scores.find(file => file.label !== 'Alternate score'));
+    if (mode !== 'legacy') saveSettingAccount('systems-per-page', mode);
+  }
   const [requestedRate, setRate] = useState(() => {
     const speed = Number(readSettingAccount('speed', 1));
     return Number.isFinite(speed) && speed >= .25 && speed <= 2 ? speed : 1;
   });
   const [pianoPreference, setPianoPreference] = useState<boolean>(() => !hasRecording || readSettingAccount('piano-preference', true));
-  const { preview, engraved, scoreFailed, piano, pianoFailed, speedFailed } =
-    useScoreArrangement(scoreSource, systemsPerPage, requestedRate, pianoPreference);
+  const { preview, engraved, scoreFailed, piano, pianoFailed, speedFailed, retryScore } =
+    useScoreArrangement(scoreSource, systemsPerPage, requestedRate, pianoPreference, legacyLayout);
   const [pianoOn, setPianoOn] = useState(false);
   const [pianoFocus, setPianoFocus] = useState(preferredPart || 'Full');
-  const [mixLevels, setMixLevels] = useState<Record<string, number>>(() => readSettingAccount('score-part:mixer:' + song.id, {}));
+  const [mixLevels, setMixLevels] = useState<Record<string, number>>(() => {
+    const value = readSettingAccount<unknown>('score-part:mixer:' + song.id, {});
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).map(([label, level]) => [label, bounded(level, 0, 150, 65)]));
+  });
   const usesPiano = pianoOn && Boolean(piano);
   const effectiveAudioMode: AudioFocusMode = !usesPiano && canMixWithFull ? audioMode : 'part';
   const recording = effectiveAudioMode === 'full' && fullMixTrack ? fullMixTrack : partTrack;
@@ -135,23 +169,49 @@ export function Player({
   const useEngravedScore = scoreSource && score?.label !== 'Alternate score';
   const renderedScore = engraved?.file;
   const savedScore = score?.key === brokenSituationsPdf ? undefined : score;
-  const displayScore = useEngravedScore ? renderedScore ?? (scoreFailed ? savedScore : undefined) : savedScore;
+  const layoutPending = useEngravedScore && !scoreFailed && (!engraved ||
+    engraved.layout !== systemsPerPage || Boolean(engraved.legacy) !== legacyLayout);
+  const opening = useEngravedScore
+    ? (!legacyLayout && !scoreFailed ? firstSheet(scoreSource.key, engraved?.layout ?? systemsPerPage) : undefined)
+    : firstSheet(savedScore?.key, 0);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const [dismissedLayout, setDismissedLayout] = useState<PageMode>();
+  // Give precomputed layouts a head start, to avoid downloading two PDFs.
+  // If a new score needs rendering, show its supplied PDF in the meantime.
+  useEffect(() => {
+    if (!useEngravedScore || !savedScore || renderedScore || scoreFailed) return;
+    const timer = window.setTimeout(() => setShowOriginal(true), opening ? 3200 : 220);
+    return () => window.clearTimeout(timer);
+  }, [useEngravedScore, savedScore, renderedScore, scoreFailed, opening]);
+  const displayScore = useEngravedScore ? renderedScore ?? ((scoreFailed || showOriginal) ? savedScore : undefined) : savedScore;
+  const annotationKey = engraved && displayScore === renderedScore
+    ? song.id + ':musescore:' + engraved.layout + (engraved.layout === 2 && !engraved.legacy ? ':v2' : '')
+    : song.id;
 
-  const rate = usesPiano && piano ? piano.mix.rate : requestedRate;
+  const [trainer, setTrainer] = useState<{ selection?: [number, number] }>();
+  const trainerOpen = Boolean(trainer);
+  const [run, setRun] = useState<PracticeRun | null>(null);
+  const runRef = useRef<PracticeRun | null>(null);
+  const updateRun = useCallback((next: PracticeRun | null) => {
+    runRef.current = next;
+    setRun(next);
+  }, []);
+  // The trainer never overwrites the account's normal speed. Piano uses
+  // pre-rendered stems and must stay at their pitch-preserving render rate.
+  const rate = usesPiano && piano ? piano.mix.rate : run?.speed ?? requestedRate;
   const [musicEnabled, setMusicOn] = useState<boolean>(() => readSettingAccount('music-on', true));
   const musicOn = musicEnabled && canPlayAudio;
   const [playing, setPlaying] = useState(false);
   const [silentPlaying, setSilentPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [time, setTime] = useState(() => Math.max(0, readSettingAccount('time:' + song.id, 0)));
+  const [time, setTime] = useState(() => bounded(readSettingAccount('time:' + song.id, 0), 0, Number.MAX_SAFE_INTEGER, 0));
   const [audioDuration, setDuration] = useState(0);
   const [referenceDuration, setReferenceDuration] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [completed, setCompleted] = useState<{ plan: LoopPlan; a: number; b: number }>();
 
-  const [loop, setLoop] = useState<{ a: number | null; b: number | null; enabled: boolean }>(() =>
-    readSettingAccount('loop:' + song.id, emptyLoop),
-  );
+  const [loop, setLoop] = useState(() => restoreLoop(readSettingAccount('loop:' + song.id, emptyLoop)));
   const [pendingLoopMeasure, setPendingLoopMeasure] = useState<number | null>(null);
   const [bookmarks, setBookmarks] = useState<PracticeBookmark[]>(() =>
     normalizeBookmarks(readSettingAccount('bookmarks:' + song.id, [])),
@@ -168,6 +228,8 @@ export function Player({
   );
   const activeDirectorMode = isDirectorCapable && directorMode;
   const [directorOpen, setDirectorOpen] = useState(false);
+  // Singers should not download the director's statistics and live controls.
+  const [DirectorPanel, setDirectorPanel] = useState<typeof import('./DirectorPanel').DirectorPanel>();
   const [mdNotesOpen, setMdNotesOpen] = useState(false);
   const [showMdMarks, setShowMdMarks] = useState(() => readSettingAccount('show-md-marks', true));
   const [mdData, setMdData] = useState<SongMdData>(() => {
@@ -196,6 +258,21 @@ export function Player({
   // Popovers
   const [partOpen, setPartOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPane, setSettingsPane] = useState<PracticePane>('Playback');
+  const settingsTrigger = useRef<HTMLButtonElement>(null);
+  function showPane(pane: PracticePane) {
+    setSettingsPane(pane);
+    setPartOpen(false);
+    setMdNotesOpen(false);
+    setExtras(false);
+    setDirectorOpen(false);
+    setSettingsOpen(true);
+  }
+  function closeSettings() {
+    setSettingsOpen(false);
+    settingsTrigger.current?.focus({ preventScroll: true });
+  }
+  const [speedDraft, setSpeedDraft] = useState<number>();
   const [extras, setExtras] = useState(false);
   const [originalVideoId, setOriginalVideoId] = useState('');
 
@@ -210,8 +287,7 @@ export function Player({
   const [countIn, setCountIn] = useState(() => readSettingAccount('count-in', false));
   const [metronomeOn, setMetronomeOn] = useState(() => readSettingAccount('metronome', false));
   const [countdown, setCountdown] = useState<number>();
-  const [loopStartInput, setLoopStartInput] = useState('');
-  const [loopEndInput, setLoopEndInput] = useState('');
+  const [targetRange, setTargetRange] = useState<[number, number]>();
 
   const timer = useRef<number>();
   const clicks = useRef<OscillatorNode[]>([]);
@@ -248,16 +324,19 @@ export function Player({
   );
 
   const isolatedPart = piano?.mix.tracks.has(pianoFocus) ? pianoFocus : undefined;
+  const alternating = Boolean(run?.plan.alternate && isolatedPart);
+  const withoutPart = alternating && Boolean(run && run.pass % 2 === 0);
   const pianoLevels = useMemo(() => Object.fromEntries([...(piano?.mix.tracks.keys() ?? [])].map((label): [string, number] => {
+    if (alternating) return [label, label === isolatedPart ? (withoutPart ? 0 : 100) : 65];
     if (isolatedPart && drill === 'solo') return [label, label === isolatedPart ? 100 : 0];
     if (isolatedPart && drill === 'minus') return [label, label === isolatedPart ? 0 : 65];
     return [label, mixLevels[label] ?? (!isolatedPart ? 65 : label === isolatedPart ? 100 : /\bsolo\b/i.test(label) ? 34 : 26)];
-  })), [piano, isolatedPart, mixLevels, drill]);
+  })), [piano, isolatedPart, mixLevels, drill, alternating, withoutPart]);
 
   useEffect(() => {
-    if (playing || silentPlaying || countdown !== undefined) return;
+    if (playing || silentPlaying || countdown !== undefined || run) return;
     setPianoOn(pianoPreference && Boolean(piano) && (!hasRecording || (!partTrack?.variant && partTrack?.tempo === 1)));
-  }, [piano, pianoPreference, playing, silentPlaying, countdown, hasRecording, partTrack?.variant, partTrack?.tempo]);
+  }, [piano, pianoPreference, playing, silentPlaying, countdown, run, hasRecording, partTrack?.variant, partTrack?.tempo]);
 
   useEffect(() => {
     if (currentTrack.current.key !== track.key) {
@@ -270,6 +349,8 @@ export function Player({
     };
   }, [track]);
 
+  const latestLevels = useRef(pianoLevels);
+  latestLevels.current = pianoLevels;
   useEffect(() => {
     mixer.current?.setLevels(pianoLevels, volumeBoost);
   }, [pianoLevels, volumeBoost]);
@@ -310,7 +391,8 @@ export function Player({
   const notationPart = chartPart(part ?? '', notationParts) || notationParts.find(name => /solo/i.test(name)) || notationParts[0];
   const useSvgPartSheet = Boolean((showPartSheet || (!displayScore && (!scoreSource || scoreFailed))) && hasParts && notationPart);
 
-  const lyricSections = useMemo(() => chart ? buildSongLyrics(chart) : [], [chart]);
+  const lyricSections = useMemo(() => chart ? buildSongLyrics(chart.sections.length
+    ? chart : { ...chart, sections: [[1, 'Lyrics']] }) : [], [chart]);
   const hasLyrics = lyricSections.length > 0;
 
   const loopMeasures = useMemo<[number, number] | null>(() => {
@@ -367,12 +449,12 @@ export function Player({
     loadChart(song, score, referenceDuration, signal).then(value => {
       if (signal.aborted) return;
       setRawChart(value);
-      setChartStatus(value ? 'ready' : 'none');
+      setChartStatus(value ? 'ready' : score && canPlayAudio && !referenceDuration && !error ? 'loading' : 'none');
     }).catch(() => {
       if (!signal.aborted) setChartStatus('none');
     });
     return () => controller.abort();
-  }, [song, score, referenceDuration, usingNativeChart, nativeReady]);
+  }, [song, score, referenceDuration, usingNativeChart, nativeReady, canPlayAudio, Boolean(error)]);
 
   // Sync directorMode if memberInfo capability changes (e.g., memberView toggle)
   useEffect(() => {
@@ -450,44 +532,48 @@ export function Player({
   }, [song.id, initialTarget?.nonce]);
 
   useEffect(() => {
-    if (!chart || !initialTarget || appliedTargetRef.current) return;
+    if (!initialTarget || appliedTargetRef.current) return;
+    const timeTarget = !initialTarget.startMeasure && initialTarget.startTime !== undefined && Number.isFinite(initialTarget.startTime);
+    // PDF cue extraction waits for the reference recording's length. A
+    // momentarily empty chart is not a definitive "no measure cues".
+    if (!chart && chartStatus !== 'none') return;
+    if (timeTarget && !duration && !error && canPlayAudio) return;
     appliedTargetRef.current = true;
-    const count = chart.times.length - 1;
-    const start = initialTarget.startMeasure && initialTarget.startMeasure >= 1 && initialTarget.startMeasure <= count
-      ? initialTarget.startMeasure
-      : 1;
-    setPendingLoopMeasure(null);
+    // Each new queue entry or link replaces the last working selection.
+    // Saved drills are separate and remain available in the trainer.
+    cancelPendingLoop();
+    setCompleted(undefined);
     setFollow(true);
-    const shouldLoop = Boolean(initialTarget.autoLoop);
-    if (shouldLoop) {
-      const end = Math.min(count, initialTarget.endMeasure ?? count);
-      const [a, b] = getLoopRange(chart, start, Math.max(start, end));
+    setNotice('');
+    if (timeTarget && initialTarget.startTime !== undefined) {
+      if (duration) seek(toTrack(Math.min(Math.max(0, initialTarget.startTime), toScore(Math.max(0, duration - 0.35)))));
+      onConsumedTarget?.();
+      return;
+    }
+    if (!chart) {
+      if (initialTarget.startMeasure) {
+        setNotice(duration ? 'This song has no measure cues. Select a time to practice.' : 'This song has no measure cues.');
+      }
+      onConsumedTarget?.();
+      return;
+    }
+    const count = chart.times.length - 1;
+    const start = initialTarget.startMeasure ?? 1;
+    if (!Number.isInteger(start) || start < 1 || start > count ||
+      (initialTarget.endMeasure !== undefined && (!Number.isInteger(initialTarget.endMeasure) || initialTarget.endMeasure < start))) {
+      setNotice('Choose a measure from 1 to ' + count + ' for this version.');
+      onConsumedTarget?.();
+      return;
+    }
+    if (initialTarget.endMeasure) setTargetRange([start, Math.min(count, initialTarget.endMeasure)]);
+    if (initialTarget.autoLoop) {
+      const [a, b] = getLoopRange(chart, start, Math.min(count, initialTarget.endMeasure ?? count));
       loopRef.current = { a, b, enabled: true };
       setLoop(loopRef.current);
-      resume.current = a;
-      const target = cap(toTrack(a), duration || Infinity);
-      if (audio.current && Number.isFinite(audio.current.duration)) {
-        audio.current.currentTime = cap(target, audio.current.duration);
-      }
-      setTime(target);
-      lastPosition.current = a;
-    } else if (initialTarget.startMeasure && initialTarget.startMeasure >= 1 && initialTarget.startMeasure <= count) {
-      // A normal rehearsal link is a jump, even if an old loop is saved.
-      if (loopRef.current.enabled) {
-        loopRef.current = { ...loopRef.current, enabled: false };
-        setLoop(loopRef.current);
-      }
-      const startTime = chart.times[start - 1];
-      resume.current = startTime;
-      const target = cap(toTrack(startTime), duration || Infinity);
-      if (audio.current && Number.isFinite(audio.current.duration)) {
-        audio.current.currentTime = cap(target, audio.current.duration);
-      }
-      setTime(target);
-      lastPosition.current = startTime;
     }
+    seek(toTrack(chart.times[start - 1]));
     onConsumedTarget?.();
-  }, [chart, initialTarget, onConsumedTarget, toTrack, duration]);
+  }, [chart, initialTarget, onConsumedTarget, toTrack, toScore, duration, chartStatus, score, canPlayAudio, referenceDuration, error]);
 
   useEffect(() => () => {
     window.clearInterval(timer.current);
@@ -495,10 +581,32 @@ export function Player({
     boostPipeline.current?.dispose();
   }, []);
 
+  // The player can grow taller while a loop or status message is visible.
+  // Leave room for the controls and the phone's safe area beneath every menu.
+  useLayoutEffect(() => {
+    const anchor = (partOpen ? partMenu : mdNotesOpen ? mdNotesMenu : directorOpen ? directorMenu : extras ? filesMenu : null)?.current;
+    const panel = anchor?.querySelector<HTMLElement>('.vu-popover');
+    const head = anchor?.closest('.vu-song-head');
+    const stage = anchor?.closest('.vu-song');
+    const transport = stage?.querySelector('.vu-transport');
+    if (!panel || !transport || !head || !stage) return;
+    function fit() {
+      if (!panel || !transport) return;
+      const height = transport.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8;
+      panel.style.setProperty('--vu-popup-height', Math.max(110, Math.floor(height)) + 'px');
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(stage);
+    observer.observe(transport);
+    observer.observe(head);
+    return () => observer.disconnect();
+  }, [partOpen, mdNotesOpen, directorOpen, extras, DirectorPanel]);
+
   // Outside click / Esc closes popovers
   useEffect(() => {
     if (!extras && !partOpen && !settingsOpen && !directorOpen && !mdNotesOpen) return;
-    function outside(event: PointerEvent) {
+    function outside(event: PointerEvent | FocusEvent) {
       if (!(event.target instanceof Node)) return;
       if (extras && !filesMenu.current?.contains(event.target)) setExtras(false);
       if (partOpen && !partMenu.current?.contains(event.target)) setPartOpen(false);
@@ -507,7 +615,11 @@ export function Player({
       if (mdNotesOpen && !mdNotesMenu.current?.contains(event.target)) setMdNotesOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
+        const open = settingsOpen ? settingsTrigger.current
+          : (partOpen ? partMenu : directorOpen ? directorMenu : mdNotesOpen ? mdNotesMenu : filesMenu)
+            .current?.querySelector<HTMLButtonElement>('button[aria-expanded=true]');
+        open?.focus({ preventScroll: true });
         setExtras(false);
         setPartOpen(false);
         setSettingsOpen(false);
@@ -516,9 +628,11 @@ export function Player({
       }
     }
     document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
       document.removeEventListener('keydown', onKey);
     };
   }, [extras, partOpen, settingsOpen, directorOpen, mdNotesOpen]);
@@ -657,8 +771,9 @@ export function Player({
         setError('Piano playback couldn’t start. Choose Recordings in Practice settings or try again.');
         return;
       }
-      mixer.current ??= connectPianoMixer(context, audio.current, piano.mix);
-      mixer.current.setLevels(pianoLevels, volumeBoost);
+      mixer.current ??= piano.connect(context, audio.current, piano.mix);
+      // A count-in can finish after the first pass has changed the mix.
+      mixer.current.setLevels(latestLevels.current, volumeBoost);
     } else if (metronomeOn) getSound();
     if (!usesPiano) {
       if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
@@ -707,10 +822,10 @@ export function Player({
     originalDialog.current?.showModal();
   }
 
-  function startCount(from: number, mode: 'audio' | 'silent' = 'audio') {
+  function startCount(from: number, mode: 'audio' | 'silent' = 'audio', speed = rate) {
     const context = getSound();
     const countTempo = chart ? tempoAt(chart, measureAt(chart.times, from + 0.008)) : 120;
-    const interval = 60000 / (countTempo * rate * trackTempo);
+    const interval = 60000 / (countTempo * speed * trackTempo);
     let beats = 4;
     setCountdown(beats);
     if (context) {
@@ -766,7 +881,7 @@ export function Player({
       from = loop.a;
       seek(toTrack(from));
     }
-    if (countIn) {
+    if (run?.plan.countIn ?? countIn) {
       const startAt = prepareCountInStart(from);
       startCount(startAt, 'silent');
     } else {
@@ -793,7 +908,7 @@ export function Player({
         from = loop.a;
         seek(toTrack(from));
       }
-      if (countIn) {
+      if (run?.plan.countIn ?? countIn) {
         const startAt = prepareCountInStart(from);
         startCount(startAt, 'audio');
       } else {
@@ -848,6 +963,30 @@ export function Player({
     }
   }, [metronomeOn, chart]);
 
+  // Audio events, the animation clock and the silent reader must agree on
+  // which pass is next, even when two callbacks fire before React repaints.
+  const completePass = useCallback(() => {
+    const current = runRef.current;
+    if (!current) return true;
+    const next = nextPass(current);
+    updateRun(next);
+    if (next) return true;
+    resumePlaying.current = false;
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setPlaying(false);
+    setSilentPlaying(false);
+    const { a, b } = loopRef.current;
+    loopRef.current = { a, b, enabled: false };
+    setLoop(loopRef.current);
+    if (a !== null && b !== null) setCompleted({ plan: current.plan, a, b });
+    return false;
+  }, [updateRun]);
+
+  useEffect(() => {
+    if (loop.enabled || loop.a === null || isMoving) setCompleted(undefined);
+  }, [loop.enabled, loop.a, isMoving]);
+
   // Tempo-accurate silent Auto-Scroll when Music is turned off
   useEffect(() => {
     if (!silentPlaying) return;
@@ -876,6 +1015,7 @@ export function Player({
         setTime(toTrack(currentScore));
         lastPaint = now;
       }
+      if (wrapped && !completePass()) return;
       if (ended) {
         setSilentPlaying(false);
         return;
@@ -886,7 +1026,7 @@ export function Player({
 
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [silentPlaying, chart, duration, rate, trackTempo, toScore, toTrack, fireBeatMetronome]);
+  }, [silentPlaying, chart, duration, rate, trackTempo, toScore, toTrack, fireBeatMetronome, completePass]);
 
   // Independent Metronome when paused (waits for chart tempo to resolve when switching songs)
   useEffect(() => {
@@ -913,7 +1053,7 @@ export function Player({
     const watch = () => {
       checkLoop();
       const primary = audio.current;
-      if (primary && currentTrack.current.key === track.key) {
+      if (primary && !primary.paused && currentTrack.current.key === track.key) {
         const currentScoreTime = toScore(primary.currentTime);
         if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
           const targetMix = cap(toTrack(currentScoreTime, fullMixTrack), mixAudio.current.duration);
@@ -932,9 +1072,16 @@ export function Player({
     return () => cancelAnimationFrame(frame);
   }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack, fireBeatMetronome]);
 
+  function selectDrill(next: typeof drill) {
+    if (run?.plan.alternate) updateRun({ ...run, plan: { ...run.plan, alternate: false } });
+    setDrill(next);
+  }
+
   function switchSource(usePiano: boolean) {
     if (usePiano === pianoPreference && usePiano === usesPiano) return;
     stopCount();
+    updateRun(null);
+    setCompleted(undefined);
     audio.current?.pause();
     mixAudio.current?.pause();
     setDrill('mix');
@@ -953,11 +1100,16 @@ export function Player({
 
   function switchAudioTrack(nextTrack: MusicFile, nextMode: AudioFocusMode, collapseMenu: boolean) {
     if (collapseMenu) setPartOpen(false);
+    if (scoreSource && pianoPreference && !usesPiano && hasRecording) {
+      setPianoPreference(false);
+      saveSettingAccount('piano-preference', false);
+    }
     if (usesPiano) {
       if (nextTrack.variant || nextTrack.tempo !== 1) {
         audio.current?.pause();
         setPianoOn(false);
         setPianoPreference(false);
+        saveSettingAccount('piano-preference', false);
       } else {
         setDrill('mix');
         setPianoFocus(nextTrack.label);
@@ -975,8 +1127,10 @@ export function Player({
     const previous = currentTrack.current;
     const nextFile = nextMode === 'full' && fullMixTrack ? fullMixTrack : nextTrack;
     if (nextFile.key !== previous.key) {
+      setCompleted(undefined);
       resume.current = !silentPositionPending.current && player && player.readyState >= 1 ? toScore(player.currentTime, previous) : lastPosition.current;
       if (previous.variant || nextFile.variant) {
+        updateRun(null);
         const fraction = player?.duration ? player.currentTime / player.duration : 0;
         resume.current = -fraction;
         setLoop(emptyLoop);
@@ -1019,7 +1173,10 @@ export function Player({
     if (player && !player.paused && enabled && a !== null && b !== null && toScore(player.currentTime) >= b) {
       const target = toTrack(a);
       player.currentTime = target;
+      lastPosition.current = resume.current = a;
+      setTime(target);
       lastBeatKey.current = '';
+      completePass();
       if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1) {
         mixAudio.current.currentTime = cap(toTrack(a, fullMixTrack), mixAudio.current.duration);
       }
@@ -1036,6 +1193,7 @@ export function Player({
   function seekScore(seconds: number) {
     stopCount();
     if (loop.enabled && loop.a !== null && loop.b !== null && (seconds < loop.a || seconds >= loop.b)) {
+      updateRun(null);
       loopRef.current = { ...loop, enabled: false };
       setLoop(loopRef.current);
     }
@@ -1053,10 +1211,27 @@ export function Player({
   function practiceRange(start: number, end: number) {
     if (end <= start) return;
     stopCount();
+    updateRun(null);
+    setPendingLoopMeasure(null);
+    setTargetRange(undefined);
     loopRef.current = { a: start, b: end, enabled: true };
     setLoop(loopRef.current);
     setFollow(true);
     seek(toTrack(start));
+  }
+
+  function startTraining(plan: LoopPlan, from: number, to: number) {
+    resumePlaying.current = false;
+    audio.current?.pause();
+    mixAudio.current?.pause();
+    setSilentPlaying(false);
+    setNotice('');
+    setCompleted(undefined);
+    practiceRange(from, to);
+    updateRun({ plan, pass: 1, speed: plan.speed });
+    if (plan.countIn) startCount(from, musicOn ? 'audio' : 'silent', plan.speed);
+    else if (musicOn) play();
+    else setSilentPlaying(true);
   }
 
   function loopMeasureSpan(start: number, end: number) {
@@ -1069,6 +1244,8 @@ export function Player({
 
   function startLoopFromMeasure(start: number) {
     if (!chart || start < 1 || start > totalMeasures) return;
+    stopCount();
+    updateRun(null);
     setPendingLoopMeasure(start);
     const next = { a: chart.times[start - 1], b: null, enabled: false };
     loopRef.current = next;
@@ -1084,6 +1261,9 @@ export function Player({
   }
 
   function cancelPendingLoop() {
+    stopCount();
+    updateRun(null);
+    setTargetRange(undefined);
     setPendingLoopMeasure(null);
     loopRef.current = emptyLoop;
     setLoop(emptyLoop);
@@ -1249,6 +1429,8 @@ export function Player({
       return;
     }
     if (timer.current !== undefined) stopCount();
+    if (runRef.current) updateRun(null);
+    setTrainer(undefined);
     if (payload.rate !== requestedRate) setRate(payload.rate);
     const prior = loopRef.current;
     if (prior.a !== a || prior.b !== b || prior.enabled !== enabled) {
@@ -1284,8 +1466,21 @@ export function Player({
   });
   refsForRealtime.current = { broadcasting, applyRemoteCue, songId: song.id, mdData, broadcastPacket };
 
+  // Let the first score and audio requests get ahead of presence. Directors
+  // and members who already opted into live sync connect immediately.
+  const [presenceReady, setPresenceReady] = useState(() => Boolean(syncWithMd || activeDirectorMode));
   useEffect(() => {
-    if (!memberInfo?.id) return;
+    if (presenceReady || !memberInfo?.id) return;
+    if (syncWithMd || activeDirectorMode || broadcasting) {
+      setPresenceReady(true);
+      return;
+    }
+    const delay = window.setTimeout(() => setPresenceReady(true), 1000);
+    return () => window.clearTimeout(delay);
+  }, [presenceReady, memberInfo?.id, syncWithMd, activeDirectorMode, broadcasting]);
+
+  useEffect(() => {
+    if (!memberInfo?.id || !presenceReady) return;
     let active = true;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let channelRef: any;
@@ -1306,8 +1501,12 @@ export function Player({
         let leader: { name: string; role: string; songId?: string } | null = null;
         for (const entries of Object.values(state)) {
           for (const item of entries) {
-            if (item.broadcasting) {
-              leader = { name: item.name || 'Director', role: item.role || 'Music Director', songId: item.songId };
+            if (item.broadcasting === true) {
+              leader = {
+                name: typeof item.name === 'string' && item.name ? item.name : 'Director',
+                role: typeof item.role === 'string' && item.role ? item.role : 'Music Director',
+                songId: typeof item.songId === 'string' ? item.songId : undefined,
+              };
             } else {
               listeners++;
             }
@@ -1360,7 +1559,7 @@ export function Player({
       realtimeChannel.current = null;
       if (channelRef && clientRef) void clientRef.removeChannel(channelRef);
     };
-  }, [memberInfo?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [memberInfo?.id, presenceReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Presence is identity, not a playback clock. Only the leader sends measure changes.
   useEffect(() => {
@@ -1410,15 +1609,22 @@ export function Player({
     saveSettingAccount('bookmarks:' + song.id, next);
   }
 
+  const flaggedHere = bookmarks.some(mark => chart ? mark.measure === measure : Math.abs(mark.time - scoreTime) < 0.45);
+
   function addCurrentBookmark() {
-    if (!duration && !chart) return;
+    if (flaggedHere || (!duration && !chart)) return;
     if (chart) {
       toggleMeasureBookmark(measure);
       return;
     }
-    if (bookmarks.some(mark => Math.abs(mark.time - scoreTime) < 0.45)) return;
     const next = [...bookmarks, { time: Math.round(scoreTime * 100) / 100, label: formatTime(scoreTime) }]
       .sort((a, b) => a.time - b.time);
+    setBookmarks(next);
+    saveSettingAccount('bookmarks:' + song.id, next);
+  }
+
+  function editBookmark(cue: PracticeBookmark, note: string) {
+    const next = bookmarks.map(item => item.time === cue.time ? { ...item, note: note || undefined } : item);
     setBookmarks(next);
     saveSettingAccount('bookmarks:' + song.id, next);
   }
@@ -1430,6 +1636,8 @@ export function Player({
   }
 
   function markLoopPoint() {
+    stopCount();
+    updateRun(null);
     setPendingLoopMeasure(null);
     if (loop.a === null || loop.b !== null) setLoop({ a: scoreTime, b: null, enabled: false });
     else if (Math.abs(scoreTime - loop.a) >= 0.4) {
@@ -1452,19 +1660,72 @@ export function Player({
     }
   }
 
+  const followingLeader = Boolean(liveLeader && syncWithMd && !broadcasting);
+  const trainerAvailable = !followingLeader && duration > 0 &&
+    (totalMeasures > 0 || (duration >= 0.4 && chartStatus === 'none'));
   useEffect(() => {
-    function keyboard(event: KeyboardEvent) {
-      const target = event.target as HTMLElement | null;
-      if (originalDialog.current?.open || event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
-          target?.closest('input, textarea, select, button, a, [contenteditable], .vu-score-viewport, dialog')) return;
-      if (event.code === 'Space') { event.preventDefault(); if (!event.repeat) togglePlay(); }
-      else if (event.key === 'ArrowLeft') { event.preventDefault(); jumpToTrackTime(toTrack(lastPosition.current) - 5); }
-      else if (event.key === 'ArrowRight') { event.preventDefault(); jumpToTrackTime(toTrack(lastPosition.current) + 5); }
-      else if (!event.repeat && (event.key === 'f' || event.key === 'F')) { event.preventDefault(); toggleFullscreen(); }
+    if (!trainerAvailable) setTrainer(undefined);
+  }, [trainerAvailable]);
+
+  const trainerRange: [number, number] | undefined = totalMeasures
+    ? (loop.enabled && loopMeasures ? loopMeasures : targetRange?.[0] === measure ? targetRange : loopMeasures ?? undefined)
+    : (loop.a !== null && loop.b !== null ? [Math.round(toTrack(loop.a) * 10) / 10, Math.floor(toTrack(loop.b) * 10) / 10] : undefined);
+
+  const selectedSpeed = speedDraft ?? (usesPiano ? requestedRate : rate);
+  function changeSpeed(speed: number) {
+    setSpeedDraft(undefined);
+    stopCount();
+    const value = Math.max(0.25, Math.min(2, Math.round(speed * 100) / 100));
+    if (run) updateRun({ ...run, speed: value, plan: { ...run.plan, speed: value, ramp: false } });
+    setRate(value);
+    saveSettingAccount('speed', value);
+  }
+
+  function openTrainer() {
+    if (!trainerAvailable) return;
+    setSettingsOpen(false);
+    setPartOpen(false);
+    setTrainer({});
+  }
+
+  const shortcuts = useRef<(event: KeyboardEvent) => void>(() => {});
+  shortcuts.current = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (trainerOpen || settingsOpen || partOpen || mdNotesOpen || directorOpen || extras || originalDialog.current?.open ||
+      event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented || event.isComposing ||
+      target?.closest('input, textarea, select, [contenteditable], [role=slider], dialog, [role=dialog]')) return;
+    if (event.code === 'Space' && target?.closest('button, a, summary, [role=button]')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'arrowleft' || key === 'arrowright') {
+      if (!duration || target?.closest('button, a, summary, [role=button]')) return;
+      event.preventDefault();
+      jumpToTrackTime(toTrack(lastPosition.current) + (key === 'arrowleft' ? -5 : 5));
+      return;
     }
+    if (event.repeat) return;
+    if (event.code === 'Space' || key === 'k') togglePlay();
+    else if (key === 'l') openTrainer();
+    else if (key === 'f') toggleFullscreen();
+    else if (key === 'm') toggleMusicOn();
+    else if (key === 'b') addCurrentBookmark();
+    else return;
+    event.preventDefault();
+  };
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => shortcuts.current(event);
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  });
+  }, []);
+  useEffect(() => {
+    if (fullscreen) {
+      setControlsOpen(false);
+      setPartOpen(false);
+      setSettingsOpen(false);
+      setExtras(false);
+      setDirectorOpen(false);
+      setMdNotesOpen(false);
+    }
+  }, [fullscreen]);
 
   const timeline = duration ? Math.min(100, time / duration * 100) : 0;
   const loopStart = loop.a !== null && duration ? Math.min(100, toTrack(loop.a) / duration * 100) : 0;
@@ -1481,11 +1742,71 @@ export function Player({
   const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
   const displayedBpm = Math.round(currentBpm * rate * trackTempo);
 
-  const compactControls = fullscreen || playing || silentPlaying || scoreScrolled;
-  const hideTopBar = compactControls && !controlsOpen;
+  // Following a queued measure can scroll the paper on the first frame.
+  // Only a manual scroll or playback should hide song controls.
+  const compactControls = fullscreen || isMoving || (scoreScrolled && (!follow || view === 'lyrics'));
+  const hideTopBar = compactControls && !controlsOpen && !extras && !partOpen && !directorOpen && !mdNotesOpen;
+  const scorePlaceholder = opening && !useSvgPartSheet
+    ? <div className="vu-score vu-first-frame" aria-busy="true">
+        <div className="vu-score-viewport">
+          <img className="vu-first-sheet" src={opening} alt="First page of the score" />
+        </div>
+      </div>
+    : <div className="vu-score-placeholder" role="status" aria-label="Opening score" />;
+  const hasScore = Boolean(scoreSource || displayScore || hasParts || hasLyrics);
+  const hasMixer = Boolean(scoreSource || hasRecording);
+  const hasVoices = usesPiano || regular.length > 0;
+  const voiceControls = (settingsOpen && settingsPane === 'Mixer') || partOpen ? (
+    <div className="vu-voice-controls">
+      {hasVoices && <p className="vu-popover-label">Voice part</p>}
+      <div className="vu-popover-parts">
+        {usesPiano ? ['Full', ...(piano?.mix.tracks.keys() ?? [])].map(label => (
+          <button key={label} type="button" className="vu-popover-part-btn"
+            aria-pressed={pianoFocus === label} onClick={() => {
+              setDrill('mix');
+              setPianoFocus(label);
+              rememberPart(label);
+              if (partOpen) setPartOpen(false);
+            }}>{label}</button>
+        )) : regular.map(file => (
+          <button key={file.key} type="button" className="vu-popover-part-btn"
+            aria-pressed={partTrack?.key === file.key}
+            onClick={() => switchAudioTrack(file, isFullLabel(file.label) ? 'part' : audioMode, partOpen)}>
+            {formatPartLabel(file.label)}
+          </button>
+        ))}
+      </div>
+      {canMixWithFull && !usesPiano && (
+        <div className="vu-popover-section">
+          <p className="vu-popover-label">Track</p>
+          <div className="vu-mix-segmented" role="group" aria-label="Track balance">
+            <button type="button" aria-pressed={effectiveAudioMode === 'part'}
+              onClick={() => switchAudioTrack(partTrack, 'part', false)}>My part</button>
+            <button type="button" aria-pressed={effectiveAudioMode === 'blend'}
+              onClick={() => switchAudioTrack(partTrack, 'blend', false)}>
+              <Layers size={12} /> Blend
+            </button>
+            <button type="button" aria-pressed={effectiveAudioMode === 'full'}
+              onClick={() => switchAudioTrack(partTrack, 'full', false)}>Full</button>
+          </div>
+          {effectiveAudioMode === 'blend' && (
+            <label className="vu-blend-slider">
+              <span>Full background</span>
+              <input type="range" aria-label="Full background volume" min={0.1} max={0.85} step={0.05}
+                value={blendLevel} onChange={event => {
+                  const val = Number(event.target.value);
+                  setBlendLevel(val);
+                  saveSettingAccount('blend-level', val);
+                }} />
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
 
   return (
-    <div className="vu-song">
+    <div className="vu-song" data-pending-layout={layoutPending || undefined}>
       {compactControls && (
         <button className="vu-score-controls-handle" type="button"
           aria-controls="vu-song-controls" aria-expanded={controlsOpen}
@@ -1504,7 +1825,11 @@ export function Player({
             }
           }}
           onClick={() => { if (!swipeOpened.current) setControlsOpen(!controlsOpen); swipeOpened.current = false; }}>
-          <ChevronDown size={19} aria-hidden="true" />
+          <span>{song.title}</span>
+          <span>{musicOn ? partButtonLabel : 'Silent'} · {chart
+            ? (activeSectionEntry ? activeSectionEntry[1] + ' · ' : '') + 'm. ' + measure
+            : formatTime(time) + ' / ' + formatTime(duration)}</span>
+          <ChevronDown size={17} aria-hidden="true" />
         </button>
       )}
       <header id="vu-song-controls" className={hideTopBar ? 'vu-song-head is-hidden' : 'vu-song-head'} hidden={hideTopBar || undefined} aria-hidden={hideTopBar || undefined}>
@@ -1541,71 +1866,25 @@ export function Player({
             </div>
 
             <div className="vu-song-actions">
-              {scoreSource && view === 'sheet' && !useSvgPartSheet && (
-                <select className="vu-layout-select" aria-label="Systems per page" value={systemsPerPage}
-                  onChange={event => {
-                    const layout = event.target.value === '1' ? 1 : 2;
-                    setSystemsPerPage(layout);
-                    saveSettingAccount('systems-per-page', layout);
-                  }}>
-                  <option value={1}>1 system</option>
-                  <option value={2}>2 systems</option>
-                </select>
-              )}
               <div className="vu-part-menu" ref={partMenu}>
                 <button type="button" className="vu-part-trigger" aria-expanded={partOpen}
                   aria-label={`Choose voice part or recording (${partButtonLabel})`}
                   aria-haspopup="dialog"
                   onClick={() => setPartOpen(!partOpen)}>
+                  <AudioLines size={15} aria-hidden="true" />
                   <span>{partButtonLabel}</span>
                   <ChevronDown size={14} aria-hidden="true" />
                 </button>
                 {partOpen && (
                   <div className="vu-popover vu-part-popover" role="dialog" aria-label="Choose voice part">
-                    {(usesPiano || regular.length > 0) && <p className="vu-popover-label">Voice part</p>}
-                    <div className="vu-popover-parts">
-                      {usesPiano ? ['Full', ...(piano?.mix.tracks.keys() ?? [])].map(label => (
-                        <button key={label} type="button" className="vu-popover-part-btn"
-                          aria-pressed={pianoFocus === label} onClick={() => {
-                            setDrill('mix');
-                            setPianoFocus(label);
-                            rememberPart(label);
-                            setPartOpen(false);
-                          }}>{label}</button>
-                      )) : regular.map(file => (
-                        <button key={file.key} type="button" className="vu-popover-part-btn"
-                          aria-pressed={partTrack?.key === file.key}
-                          onClick={() => switchAudioTrack(file, isFullLabel(file.label) ? 'part' : audioMode, true)}>
-                          {formatPartLabel(file.label)}
-                        </button>
-                      ))}
+                    <div className="vu-popup-head">
+                      <strong>Sound</strong>
+                      <button type="button" aria-label="Close voice parts" onClick={() => setPartOpen(false)}><X size={18} /></button>
                     </div>
-                    {canMixWithFull && !usesPiano && (
-                      <div className="vu-popover-section">
-                        <p className="vu-popover-label">Track</p>
-                        <div className="vu-mix-segmented" role="group" aria-label="Track balance">
-                          <button type="button" aria-pressed={effectiveAudioMode === 'part'}
-                            onClick={() => switchAudioTrack(partTrack, 'part', false)}>My part</button>
-                          <button type="button" aria-pressed={effectiveAudioMode === 'blend'}
-                            onClick={() => switchAudioTrack(partTrack, 'blend', false)}>
-                            <Layers size={12} /> Blend
-                          </button>
-                          <button type="button" aria-pressed={effectiveAudioMode === 'full'}
-                            onClick={() => switchAudioTrack(partTrack, 'full', false)}>Full</button>
-                        </div>
-                        {effectiveAudioMode === 'blend' && (
-                          <label className="vu-blend-slider">
-                            <span>Full background</span>
-                            <input type="range" aria-label="Full background volume" min={0.1} max={0.85} step={0.05}
-                              value={blendLevel} onChange={event => {
-                                const val = Number(event.target.value);
-                                setBlendLevel(val);
-                                saveSettingAccount('blend-level', val);
-                              }} />
-                          </label>
-                        )}
-                      </div>
-                    )}
+                    {voiceControls}
+                    {hasMixer && <button type="button" className="vu-open-mix" onClick={() => showPane('Mixer')}>
+                      <SlidersHorizontal size={16} aria-hidden="true" /> Voice mixer
+                    </button>}
                     <div className="vu-popover-section">
                       <p className="vu-popover-label">Other recordings</p>
                       <div className="vu-popover-extras">
@@ -1642,6 +1921,17 @@ export function Player({
                 </div>
               )}
 
+              {useEngravedScore && view === 'sheet' && !useSvgPartSheet && (
+                <select className="vu-layout-select" aria-label="Systems per page" value={pageMode}
+                  onChange={event => changeLayout(event.target.value === 'legacy' ? 'legacy' : event.target.value === '1' ? 1 : 2)}>
+                  <option value={1}>1 system</option>
+                  <option value={2}>2 systems</option>
+                  {hasLegacyNotes && <option value="legacy">Earlier notes</option>}
+                </select>
+              )}
+            </div>
+
+            <div className="vu-song-secondary">
               {hasMdNotes && (
                 <div className="vu-files-menu" ref={mdNotesMenu}>
                   <button type="button" className="vu-icon-btn" aria-label="Director notes and recaps" title="Director notes & recaps"
@@ -1650,7 +1940,10 @@ export function Player({
                   </button>
                   {mdNotesOpen && (
                     <div className="vu-popover vu-mdnotes-read-popover" role="dialog" aria-label="Director notes">
-                      <p className="vu-popover-label">Director notes</p>
+                      <div className="vu-popup-head">
+                        <strong>Director notes</strong>
+                        <button type="button" aria-label="Close director notes" onClick={() => setMdNotesOpen(false)}><X size={18} /></button>
+                      </div>
                       {mdData.songNote && <p className="vu-md-read-note">{mdData.songNote}</p>}
                       {mdData.recaps.length > 0 && (
                         <div className="vu-md-read-recaps">
@@ -1682,12 +1975,21 @@ export function Player({
                     type="button"
                     className={broadcasting ? 'vu-director-trigger is-live' : 'vu-director-trigger'}
                     aria-expanded={directorOpen}
-                    onClick={() => setDirectorOpen(o => !o)}
+                    onClick={() => {
+                      setDirectorOpen(open => !open);
+                      if (!DirectorPanel && !directorOpen) {
+                        void import('./DirectorPanel').then(module => setDirectorPanel(() => module.DirectorPanel)).catch(() => {
+                          setDirectorOpen(false);
+                          setNotice('Director tools couldn’t load. Check your connection and try again.');
+                        });
+                      }
+                    }}
                   >
                     <Radio size={14} />
                     <span>{broadcasting ? 'Live MD' : 'MD'}</span>
                   </button>
-                  {directorOpen && (
+                  {directorOpen && !DirectorPanel && <div className="vu-popover" role="status">Loading director tools…</div>}
+                  {directorOpen && DirectorPanel && (
                     <DirectorPanel
                       songTitle={song.title}
                       allSongs={allSongs}
@@ -1733,7 +2035,7 @@ export function Player({
                       onPostRecapToSchedule={onPostRecapToSchedule}
                       onJumpMeasure={m => { seekMeasure(m); setFollow(true); }}
                       onLoopMeasure={m => loopMeasureSpan(m, m)}
-                      onApplyTapSpeed={ratio => { setRate(ratio); saveSettingAccount('speed', ratio); }}
+                      onApplyTapSpeed={changeSpeed}
                       onClose={() => setDirectorOpen(false)}
                     />
                   )}
@@ -1745,27 +2047,24 @@ export function Player({
                   aria-expanded={extras} onClick={() => setExtras(!extras)}>
                   <Download size={16} />
                 </button>
-                {extras && <div className="vu-files">
-                  {[...song.files.filter(file => file.key !== brokenSituationsPdf && (!renderedScore || file.kind !== 'score' || file.label === 'Alternate score')),
-                    ...(renderedScore ? [renderedScore] : [])]
-                    .map(file => <a key={file.key} href={fileUrl(file.key)} target="_blank" rel="noreferrer" download={file.name}>
-                    {file.kind === 'audio' ? <AudioLines size={15} /> : <FileText size={15} />}
-                    <span>{formatPartLabel(file.label)}{file.tempo < 1 ? ' · slow' : ''}</span>
-                  </a>)}
-                </div>}
+                {extras && <SongFiles files={[
+                  ...song.files.filter(file => file.key !== brokenSituationsPdf),
+                  ...(renderedScore ? [{ ...renderedScore, label: engraved?.legacy ? 'Earlier layout' :
+                    engraved?.layout === 1 ? 'Full score · 1 system' : 'Full score · 2 systems' }] : []),
+                ]} close={() => setExtras(false)} />}
               </div>
             </div>
           </div>
 
           {chart && chart.sections.length > 0 && (
-            <div className="vu-section-strip" aria-label="Song sections">
+            <div className="vu-section-strip" role="group" aria-label="Song sections">
               {chart.sections.map(([start, name]) => {
                 const isActive = activeSectionEntry?.[0] === start;
                 return (
                   <button key={start + ':' + name} type="button" className="vu-section-tab"
                     aria-current={isActive ? 'true' : undefined}
                     onClick={() => { setFollow(true); setControlsOpen(false); seekMeasure(start); }}>
-                    {name}
+                    <small aria-hidden="true">{start}</small>{name}
                   </button>
                 );
               })}
@@ -1834,8 +2133,11 @@ export function Player({
         onPlaying={() => setLoading(false)}
         onEnded={() => {
           mixAudio.current?.pause();
-          if (loop.enabled && loop.a !== null && loop.b !== null) { seek(toTrack(loop.a)); play(); }
-          else { setPlaying(false); lastPosition.current = 0; }
+          const { a, b, enabled } = loopRef.current;
+          if (enabled && a !== null && b !== null) {
+            seek(toTrack(a));
+            if (completePass()) play();
+          } else { setPlaying(false); lastPosition.current = 0; }
         }}
         onError={() => {
           if (!canPlayAudio) return;
@@ -1843,7 +2145,7 @@ export function Player({
             setCorsDisabled(true);
             return;
           }
-          setError('This track couldn’t load. Try another track or reload it.');
+          setError('Track unavailable. Reload or select another voice part.');
           setLoading(false);
           setPlaying(false);
         }}
@@ -1864,9 +2166,11 @@ export function Player({
       )}
 
       {chart && view === 'lyrics' ? (
-        <PracticeGuide chart={chart} measure={measure} seek={seekScore} setLoop={practiceRange} onScrollChange={setScoreScrolled} />
+        <PracticeGuide chart={chart} sections={lyricSections} measure={measure} seek={seekScore} setLoop={practiceRange}
+          train={trainerAvailable ? (start, end) => setTrainer({ selection: [start, end] }) : undefined}
+          onScrollChange={setScoreScrolled} />
       ) : useSvgPartSheet && chart && notationPart ? (
-        <Suspense fallback={<div className="vu-empty-score">Loading sheet music…</div>}>
+        <Suspense fallback={scorePlaceholder}>
           <PartScore
             key={notationPart}
             songId={song.id}
@@ -1898,11 +2202,12 @@ export function Player({
           />
         </Suspense>
       ) : displayScore ? (
-        <Suspense fallback={<div className="vu-empty-score" role="status">Loading sheet music…</div>}>
+        <Suspense fallback={scorePlaceholder}>
           <Score
             key={displayScore.key}
-            songId={displayScore.key === renderedScore?.key ? song.id + ':musescore:' + engraved?.layout : song.id}
+            songId={annotationKey}
             file={displayScore}
+            opening={displayScore === renderedScore || !useEngravedScore ? opening : undefined}
             chart={chart}
             part={part}
             measure={measure}
@@ -1934,13 +2239,47 @@ export function Player({
             duration={duration}
           />
         </Suspense>
-      ) : useEngravedScore ? (
-        <div className="vu-empty-score" role="status">
-          {scoreFailed ? 'Couldn’t load the score.' : 'Preparing the MuseScore sheet music…'}
-          {savedScore && <a href={fileUrl(savedScore.key)} target="_blank" rel="noopener noreferrer">Open original PDF</a>}
+      ) : useEngravedScore && !scoreFailed ? (
+        scorePlaceholder
+      ) : useEngravedScore && scoreFailed && !canPlayAudio ? (
+        <div className="vu-empty-score" role="alert">
+          <p>Couldn't open this score.</p>
+          <button type="button" onClick={retryScore}>Try again</button>
+          <a href={fileUrl(scoreSource.key)} download={scoreSource.name}>Open original</a>
         </div>
+      ) : canPlayAudio ? (
+        <AudioPractice time={time} duration={duration} part={musicOn ? partButtonLabel : 'Silent'} rate={rate}
+          cues={bookmarks} canFlag={!!duration && !flaggedHere} canTrain={trainerAvailable}
+          seek={jumpToTrackTime} flag={addCurrentBookmark} edit={editBookmark} remove={deleteBookmarkAt} toTrack={toTrack}
+          train={() => {
+            const range = totalMeasures
+              ? suggestedRange('measures', measure, totalMeasures)
+              : suggestedRange('seconds', time, Math.floor(duration * 10) / 10);
+            setTrainer({ selection: [range.start, range.end] });
+          }} />
       ) : (
-        <div className="vu-empty-score"><FileText size={24} /><p>No sheet music for this song.</p></div>
+        <div className="vu-empty-score"><FileText size={24} /><p>No sheet music or recording for this song.</p></div>
+      )}
+
+      {trainerOpen && trainerAvailable && (
+        <LoopTrainer
+          key={totalMeasures ? 'measures' : 'seconds'}
+          songId={song.id}
+          chart={totalMeasures ? chart : undefined}
+          duration={totalMeasures ? toScore(duration) : duration}
+          at={totalMeasures ? pendingLoopMeasure ?? measure : time}
+          selection={trainer?.selection ?? trainerRange}
+          plan={run?.plan ?? completed?.plan}
+          speed={rate}
+          trackTempo={totalMeasures ? trackTempo : 1}
+          countIn={countIn}
+          toScore={toScore}
+          toTrack={toTrack}
+          piano={usesPiano}
+          voice={usesPiano && musicOn ? isolatedPart : undefined}
+          start={startTraining}
+          close={() => setTrainer(undefined)}
+        />
       )}
 
       <div className="vu-transport" data-settings-open={settingsOpen || undefined} data-compact={fullscreen} aria-label="Playback controls">
@@ -1951,17 +2290,23 @@ export function Player({
               {loop.b === null
                 ? pendingLoopMeasure !== null
                   ? `From m. ${pendingLoopMeasure} · Tap end measure`
-                  : `Loop start set (${formatTime(loop.a)})`
+                  : `Loop start set (${formatLoopTime(toTrack(loop.a))})`
                 : loopMeasures
                   ? `${loop.enabled ? 'Loop' : 'Paused'} · m. ${loopMeasures[0]}${loopMeasures[1] === loopMeasures[0] ? '' : '–' + loopMeasures[1]}`
-                  : `${loop.enabled ? 'Loop' : 'Paused'} · ${formatTime(loop.a)}–${formatTime(loop.b)}`}
+                  : `${loop.enabled ? 'Loop' : 'Paused'} · ${formatLoopTime(toTrack(loop.a))}–${formatLoopTime(toTrack(loop.b))}`}
             </span>
+            {run && <strong className="vu-pass-count" role="status">
+              Pass {run.pass}{run.plan.passes > 0 && '/' + run.plan.passes}
+              {run.plan.ramp && ' · ' + Math.round(run.speed * 100) + '%'}
+              {alternating && (withoutPart ? ' · Without me' : ' · With me')}
+            </strong>}
             {loop.b !== null && (
               <button type="button" title="Restart loop" aria-label="Restart loop"
                 onClick={() => {
                   if (loop.a === null) return;
                   stopCount();
                   setFollow(true);
+                  if (run) updateRun({ plan: run.plan, pass: 1, speed: run.plan.speed });
                   setLoop({ ...loop, enabled: true });
                   seek(toTrack(loop.a));
                 }}>
@@ -1978,6 +2323,8 @@ export function Player({
                     seek(toTrack(loop.a));
                     setFollow(true);
                   }
+                  stopCount();
+                  if (loop.enabled) updateRun(null);
                   setLoop({ ...loop, enabled: !loop.enabled });
                 }}
               >
@@ -1995,6 +2342,21 @@ export function Player({
           </div>
         )}
 
+        {completed && !error && !notice && !followingLeader && loop.a === completed.a && loop.b === completed.b && (
+          <div className="vu-player-error" role="status">
+            {completed.plan.passes} passes complete.{' '}
+            <button type="button" onClick={() => startTraining(completed.plan, completed.a, completed.b)}>Repeat drill</button>{' '}
+            <button type="button" onClick={() => setCompleted(undefined)}>Dismiss</button>
+          </div>
+        )}
+        {scoreFailed && useEngravedScore && dismissedLayout !== pageMode && !notice && !error && !completed && (displayScore || canPlayAudio || useSvgPartSheet) && (
+          <div className="vu-player-error" role="status">
+            {displayScore ? 'That page layout is unavailable.' : 'Full score unavailable.'}{' '}
+            <button type="button" onClick={retryScore}>Try again</button>{' '}
+            <a href={fileUrl(scoreSource.key)} download={scoreSource.name}>Open original</a>{' '}
+            <button type="button" onClick={() => setDismissedLayout(pageMode)}>Dismiss</button>
+          </div>
+        )}
         {notice && !error && <div className="vu-player-error" role="status">
           {notice} <button type="button" onClick={() => setNotice('')}>Dismiss</button>
         </div>}
@@ -2004,7 +2366,7 @@ export function Player({
           audio.current?.load();
         }}>Reload</button> <button type="button" onClick={() => setError('')}>Dismiss</button></div>}
 
-        <button type="button" className="vu-play"
+        <button type="button" className="vu-play" aria-keyshortcuts="K Space"
           aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
           disabled={!canPlayAudio && !duration}
           title={!canPlayAudio ? (duration ? 'Scroll silently' : 'No playable track or timing') : undefined}
@@ -2050,8 +2412,13 @@ export function Player({
           </div>
 
           <div className="vu-play-group">
+            <button type="button" className="vu-trainer-trigger" aria-label="Loop trainer" aria-keyshortcuts="L" aria-haspopup="dialog"
+              title={followingLeader ? 'Leave leader sync to practice a loop' : 'Loop trainer (L)'}
+              disabled={!trainerAvailable} aria-expanded={trainerOpen} data-looping={loop.enabled} onClick={openTrainer}>
+              <Repeat2 size={18} /><span>Loop</span>
+            </button>
             <button type="button" className={musicOn ? 'vu-music-toggle-btn is-on' : 'vu-music-toggle-btn is-off'}
-              disabled={!canPlayAudio}
+              disabled={!canPlayAudio} aria-keyshortcuts="M"
               aria-label={!canPlayAudio ? 'No audio available' : musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
               title={!canPlayAudio ? 'No recording available' : musicOn ? 'Music on. Click to switch to silent auto-scroll' : 'Music off (auto-scroll only). Click to turn music on'}
               aria-pressed={musicOn}
@@ -2061,49 +2428,138 @@ export function Player({
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
-            <button type="button" aria-label="Practice settings" title="Mixer, playback, volume, looping, and bookmarks"
-              aria-expanded={settingsOpen} onClick={() => setSettingsOpen(!settingsOpen)}>
+            <button type="button" className="vu-speed-trigger" aria-label="Adjust playback speed" title="Adjust playback speed"
+              aria-haspopup="dialog" aria-expanded={settingsOpen && settingsPane === 'Playback'} onClick={() => {
+                if (settingsOpen && settingsPane === 'Playback') setSettingsOpen(false);
+                else showPane('Playback');
+              }}>
+              {Math.round(rate * 100)}%
+            </button>
+            <button type="button" ref={settingsTrigger} aria-label="Practice settings" title="Practice settings"
+              aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => {
+                if (settingsOpen) setSettingsOpen(false);
+                else showPane('Playback');
+              }}>
               <SlidersHorizontal size={18} />
             </button>
-            <button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+            <button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen (F)' : 'Fullscreen (F)'} aria-keyshortcuts="F"
               aria-pressed={fullscreen} onClick={toggleFullscreen}>
               {fullscreen ? <Shrink size={18} /> : <Expand size={18} />}
             </button>
 
             {settingsOpen && (
-              <div className="vu-settings-popover" role="dialog" aria-label="Practice settings">
-                <div className="vu-settings-head">
-                  <strong>Practice settings</strong>
-                  <button type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={16} /></button>
-                </div>
+              <PracticePanel pane={settingsPane} choose={setSettingsPane} close={closeSettings}
+                withScore={hasScore} withAudio={hasMixer}>
+                {settingsPane === 'Playback' && <>
+                  <div className="vu-setting-block">
+                    <div className="vu-setting-row-head">
+                      <span>Speed</span>
+                      <strong>{Math.round(selectedSpeed * 100)}%{chart && ' · ' + displayedBpm + ' BPM'}</strong>
+                    </div>
+                    <div className="vu-speed-control">
+                      <button type="button" aria-label="Decrease playback speed" disabled={selectedSpeed <= .25}
+                        onClick={() => changeSpeed(selectedSpeed - .05)}><Minus size={15} /></button>
+                      <input type="range" aria-label="Playback speed" min={25} max={200} step={5}
+                        value={Math.round(selectedSpeed * 100)} aria-valuetext={Math.round(selectedSpeed * 100) + '%'}
+                        onPointerDown={() => setSpeedDraft(selectedSpeed)}
+                        onPointerCancel={() => setSpeedDraft(undefined)}
+                        onPointerUp={event => changeSpeed(Number(event.currentTarget.value) / 100)}
+                        onBlur={() => setSpeedDraft(undefined)}
+                        onChange={event => {
+                          const value = Number(event.target.value) / 100;
+                          // Rendering a new piano mix for every pixel of a drag
+                          // stalls the player. Keyboard changes still apply now.
+                          if (speedDraft !== undefined) setSpeedDraft(value);
+                          else changeSpeed(value);
+                        }} />
+                      <button type="button" aria-label="Increase playback speed" disabled={selectedSpeed >= 2}
+                        onClick={() => changeSpeed(selectedSpeed + .05)}><Plus size={15} /></button>
+                    </div>
+                    <div className="vu-speed-pills">
+                      {rates.map(value => (
+                        <button key={value} type="button" aria-pressed={selectedSpeed === value}
+                          onClick={() => changeSpeed(value)}>
+                          {Math.round(value * 100) + '%'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                {scoreSource && (
-                  <details className="vu-setting-block vu-mixer-settings">
-                    <summary>Voice mixer</summary>
-                    <div className="vu-mixer-content">
+                  {usesPiano && rate !== requestedRate && (
+                    <p className="vu-piano-speed-status" role="status">
+                      {speedFailed ? 'The piano mix could not load at that speed.' : 'Switching to ' + Math.round(requestedRate * 100) + '%…'}
+                    </p>
+                  )}
+
+                  <div className="vu-setting-toggles">
+                    <button type="button" disabled={!canPlayAudio} aria-pressed={musicOn} onClick={toggleMusicOn}>
+                      {!canPlayAudio ? 'No recording' : musicOn ? 'Music on' : 'Music off'}
+                    </button>
+                    <button type="button" aria-pressed={run?.plan.countIn ?? countIn} onClick={() => {
+                      const next = !(run?.plan.countIn ?? countIn);
+                      if (run) updateRun({ ...run, plan: { ...run.plan, countIn: next } });
+                      setCountIn(next);
+                      saveSettingAccount('count-in', next);
+                    }}>Count in</button>
+                    <button type="button" aria-pressed={metronomeOn} onClick={() => {
+                      const next = !metronomeOn;
+                      if (next) getSound();
+                      lastBeatKey.current = '';
+                      setMetronomeOn(next);
+                      saveSettingAccount('metronome', next);
+                    }}>Metronome</button>
+                  </div>
+
+                  <div className="vu-setting-block">
+                    <span>Skip</span>
+                    <div className="vu-setting-toggles vu-setting-skip">
+                      <button type="button" disabled={!duration || time <= 0} aria-label="Back five seconds" onClick={() => jumpToTrackTime(time - 5)}>
+                        <RotateCcw size={15} aria-hidden="true" /> Back 5s
+                      </button>
+                      <button type="button" disabled={!duration || time >= duration} aria-label="Forward five seconds" onClick={() => jumpToTrackTime(time + 5)}>
+                        <RotateCw size={15} aria-hidden="true" /> Forward 5s
+                      </button>
+                    </div>
+                  </div>
+
+                  <button className="vu-panel-trainer" type="button" aria-label="Open loop trainer" disabled={!trainerAvailable} onClick={openTrainer}>
+                    <Repeat2 size={17} /> Loop trainer
+                  </button>
+                  <div className="vu-setting-keys">
+                    <span><kbd>K</kbd> Play / pause</span>
+                    <span><kbd>F</kbd> Fullscreen</span>
+                    <span><kbd>B</kbd> Bookmark</span>
+                    <span><kbd>M</kbd> Sound</span>
+                    <span><kbd>L</kbd> Loop trainer</span>
+                    <span><kbd>←</kbd><kbd>→</kbd> Skip 5s</span>
+                  </div>
+                </>}
+                {settingsPane === 'Mixer' && <>
+                  {scoreSource ? <div className="vu-setting-block vu-mixer-settings">
                     {hasRecording && (
                       <div className="vu-mix-segmented" role="group" aria-label="Playback source">
                         <button type="button" aria-pressed={pianoPreference} onClick={() => switchSource(true)}>Piano</button>
                         <button type="button" aria-pressed={!pianoPreference} onClick={() => switchSource(false)}>Recordings</button>
                       </div>
                     )}
+                    {voiceControls}
                     {pianoPreference && (piano ? (
                       <>
                         {usesPiano && <>
                           {isolatedPart && (
                             <div className="vu-drill-modes">
-                              <span>Practice {isolatedPart}</span>
+                              <span>{alternating ? 'Alternating ' : 'Practice '}{isolatedPart}</span>
                               <div className="vu-mix-segmented" role="group" aria-label={'Practice ' + isolatedPart}>
-                                <button type="button" aria-pressed={drill === 'mix'} onClick={() => setDrill('mix')}>My mix</button>
-                                <button type="button" aria-pressed={drill === 'solo'} onClick={() => setDrill('solo')}>Just me</button>
-                                <button type="button" aria-pressed={drill === 'minus'} onClick={() => setDrill('minus')}>Without me</button>
+                                <button type="button" aria-pressed={!alternating && drill === 'mix'} onClick={() => selectDrill('mix')}>My mix</button>
+                                <button type="button" aria-pressed={!alternating && drill === 'solo'} onClick={() => selectDrill('solo')}>Just me</button>
+                                <button type="button" aria-pressed={!alternating && drill === 'minus'} onClick={() => selectDrill('minus')}>Without me</button>
                               </div>
                             </div>
                           )}
                           {Object.entries(pianoLevels).map(([label, level]) => (
                             <label className="vu-mixer-level" key={label}>
                               <span>{label}</span>
-                              <input type="range" disabled={drill !== 'mix' && Boolean(isolatedPart)} aria-label={label + ' volume'} min={0} max={150} value={level}
+                              <input type="range" disabled={alternating || (drill !== 'mix' && Boolean(isolatedPart))} aria-label={label + ' volume'} min={0} max={150} value={level}
                                 onChange={event => {
                                   const next = { ...mixLevels, [label]: Number(event.target.value) };
                                   setMixLevels(next);
@@ -2113,248 +2569,190 @@ export function Player({
                             </label>
                           ))}
                           <button type="button" className="vu-mixer-reset" onClick={() => {
-                            setDrill('mix');
+                            selectDrill('mix');
                             setMixLevels({});
                             saveSettingAccount('score-part:mixer:' + song.id, {});
                           }}>Reset mix</button>
                         </>}
                         {!usesPiano && <p role="status">Pause playback to switch to piano.</p>}
                       </>
-                    ) : <p role="status">{pianoFailed || speedFailed ? 'The piano mix is unavailable for this score.' : 'Preparing piano parts…'}</p>)}
-                    </div>
-                  </details>
-                )}
-
-                <div className="vu-setting-block">
-                  <span>Playback position</span>
-                  <div className="vu-setting-toggles vu-setting-skip">
-                    <button type="button" aria-label="Back five seconds" onClick={() => jumpToTrackTime(time - 5)}>
-                      <RotateCcw size={15} aria-hidden="true" /> Back 5s
-                    </button>
-                    <button type="button" aria-label="Forward five seconds" onClick={() => jumpToTrackTime(time + 5)}>
-                      <RotateCw size={15} aria-hidden="true" /> Forward 5s
-                    </button>
-                  </div>
-                </div>
-
-                <div className="vu-setting-block">
-                  <div className="vu-setting-row-head">
-                    <span>Volume boost</span>
-                    <strong>{volumeBoost}%</strong>
-                  </div>
-                  <div className="vu-volume-boost-row">
-                    <input
-                      type="range"
-                      aria-label="Volume boost percentage"
-                      min={0}
-                      max={1000}
-                      step={10}
-                      value={volumeBoost}
-                      onChange={event => {
-                        const val = Number(event.target.value);
-                        setVolumeBoost(val);
-                        saveSettingAccount('volume-boost', val);
-                      }}
-                    />
-                  </div>
-                  <div className="vu-speed-pills">
-                    {[100, 200, 350, 500, 800].map(preset => (
-                      <button
-                        key={preset}
-                        type="button"
-                        aria-pressed={volumeBoost === preset}
-                        onClick={() => {
-                          setVolumeBoost(preset);
-                          saveSettingAccount('volume-boost', preset);
-                        }}
-                      >
-                        {preset}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="vu-setting-block">
-                  <span>Speed</span>
-                  <div className="vu-speed-pills">
-                    {rates.map(value => (
-                      <button key={value} type="button" aria-pressed={requestedRate === value}
-                        onClick={() => { setRate(value); saveSettingAccount('speed', value); }}>
-                        {value === 1 ? '1×' : value + '×'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {usesPiano && rate !== requestedRate && (
-                  <p className="vu-piano-speed-status" role="status">
-                    {speedFailed ? 'The piano mix could not load at that speed.' : 'Preparing piano at ' + requestedRate + '×…'}
-                  </p>
-                )}
-
-                <div className="vu-setting-toggles">
-                  <button type="button" disabled={!canPlayAudio} aria-pressed={musicOn} onClick={toggleMusicOn}>
-                    {!canPlayAudio ? 'No recording' : musicOn ? 'Music on' : 'Music off'}
-                  </button>
-                  <button type="button" aria-pressed={countIn} onClick={() => {
-                    const next = !countIn;
-                    setCountIn(next);
-                    saveSettingAccount('count-in', next);
-                  }}>Count in</button>
-                  <button type="button" aria-pressed={metronomeOn} onClick={() => {
-                    const next = !metronomeOn;
-                    if (next) getSound();
-                    lastBeatKey.current = '';
-                    setMetronomeOn(next);
-                    saveSettingAccount('metronome', next);
-                  }}>Metronome ({displayedBpm} BPM)</button>
-                </div>
-
-                {mdData.marks.length > 0 && !isDirectorCapable && (
-                  <div className="vu-setting-toggles">
-                    <button type="button" aria-pressed={showMdMarks} onClick={() => {
-                      const next = !showMdMarks;
-                      setShowMdMarks(next);
-                      saveSettingAccount('show-md-marks', next);
-                    }}>Director marks</button>
-                  </div>
-                )}
-
-                {isDirectorCapable && (
+                    ) : <p role="status">{pianoFailed || speedFailed ? 'Piano is unavailable for this score.' : 'Piano will be ready shortly.'}</p>)}
+                  </div> : voiceControls}
                   <div className="vu-setting-block">
-                    <span>Director tools</span>
+                    <div className="vu-setting-row-head">
+                      <span>Volume boost</span>
+                      <strong>{volumeBoost}%</strong>
+                    </div>
+                    <div className="vu-volume-boost-row">
+                      <input
+                        type="range"
+                        aria-label="Volume boost percentage"
+                        min={0}
+                        max={1000}
+                        step={10}
+                        value={volumeBoost}
+                        onChange={event => {
+                          const val = Number(event.target.value);
+                          setVolumeBoost(val);
+                          saveSettingAccount('volume-boost', val);
+                        }}
+                      />
+                    </div>
+                    <div className="vu-speed-pills">
+                      {[100, 200, 350, 500, 800].map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          aria-pressed={volumeBoost === preset}
+                          onClick={() => {
+                            setVolumeBoost(preset);
+                            saveSettingAccount('volume-boost', preset);
+                          }}
+                        >
+                          {preset}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>}
+                {settingsPane === 'Score' && <>
+                  {scoreSource && <PageOptions mode={pageMode} change={changeLayout} hasLegacy={hasLegacyNotes} />}
+                  {(displayScore || useSvgPartSheet || hasLyrics) && <div className="vu-setting-toggles">
+                    <button type="button" aria-pressed={follow} onClick={() => {
+                      setFollow(!follow);
+                      setView('sheet');
+                    }}>Follow score</button>
+                    {hasLyrics && <button type="button" aria-pressed={view === 'lyrics'} onClick={() => {
+                      setView(view === 'lyrics' ? 'sheet' : 'lyrics');
+                      closeSettings();
+                    }}>Lyrics</button>}
+                  </div>}
+                  {(scores.length > 1 || (hasParts && displayScore)) && (
+                    <div className="vu-setting-block">
+                      <span>Sheet music</span>
+                      <div className="vu-setting-loop">
+                        {hasParts && displayScore && notationPart && (
+                          <button type="button" aria-pressed={useSvgPartSheet} onClick={() => {
+                            setView('sheet');
+                            setShowPartSheet(!useSvgPartSheet);
+                            setSettingsOpen(false);
+                          }}>
+                            {useSvgPartSheet ? 'Show full score' : 'Show ' + notationPart + ' only'}
+                          </button>
+                        )}
+                        {scores.length > 1 && scores.map(item => (
+                          <button key={item.key} type="button" aria-pressed={!useSvgPartSheet && score?.key === item.key}
+                            onClick={() => {
+                              if (score?.key !== item.key) setRawChart(undefined);
+                              setShowPartSheet(false);
+                              setView('sheet');
+                              setScore(item);
+                              setSettingsOpen(false);
+                            }}>
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>}
+                {settingsPane === 'Markers' && <>
+                  <div className="vu-setting-block">
+                    <div className="vu-setting-row-head">
+                      <span>Bookmarks ({bookmarks.length})</span>
+                      <button type="button" aria-keyshortcuts="B" disabled={flaggedHere || (!duration && !chart)} onClick={addCurrentBookmark}>
+                        <Bookmark size={12} /> {flaggedHere ? 'Flagged' : 'Flag here'}
+                      </button>
+                    </div>
+                    <BookmarkEditor bookmarks={bookmarks} edit={editBookmark} remove={deleteBookmarkAt} toTrack={toTrack}
+                      jump={mark => {
+                        if (chart && mark.measure && mark.measure <= totalMeasures) seekMeasure(mark.measure);
+                        else seekScore(mark.time);
+                        setFollow(true);
+                        closeSettings();
+                      }} />
+                  </div>
+                  {memberInfo?.id && duration > 0 && (
+                    <PracticeLink songId={song.id} measure={chart ? measure : undefined} scoreTime={scoreTime}
+                      loop={loop.enabled ? loopMeasures : null} />
+                  )}
+                  <div className="vu-setting-block">
+                    <span>Quick loops</span>
+                    {followingLeader && <p>Leave leader sync to practice a loop.</p>}
+                    {!followingLeader && chart && totalMeasures > 0 && (
+                      <div className="vu-loop-presets" role="group" aria-label="Quick loops">
+                        {[1, 4, 8].map(length => {
+                          const end = measure + length - 1;
+                          if (end > totalMeasures) return null;
+                          return <button type="button" key={length} onClick={() => {
+                            loopMeasureSpan(measure, end);
+                            setSettingsOpen(false);
+                          }}>{length === 1 ? 'This bar' : length + ' bars'}</button>;
+                        })}
+                      </div>
+                    )}
+                    {!followingLeader && <div className="vu-setting-loop">
+                      {chart && activeSectionEntry && (
+                        <button type="button" onClick={() => {
+                          const idx = chart.sections.indexOf(activeSectionEntry);
+                          const end = (chart.sections[idx + 1]?.[0] ?? totalMeasures + 1) - 1;
+                          loopMeasureSpan(activeSectionEntry[0], end);
+                          setSettingsOpen(false);
+                        }}>Loop {activeSectionEntry[1]}</button>
+                      )}
+                      <button type="button" onClick={markLoopPoint}
+                        disabled={!duration || (loop.a !== null && loop.b === null && Math.abs(scoreTime - loop.a) < 0.4)}>
+                        {loop.a === null ? 'Set loop A' : loop.b === null ? 'Set loop B' : 'New loop A'}
+                      </button>
+                      {loop.a !== null && <button type="button" onClick={cancelPendingLoop}>Clear</button>}
+                    </div>}
+                    <div className="vu-setting-loop">
+                      <button type="button" disabled={!trainerAvailable} onClick={openTrainer}>
+                        <Repeat2 size={15} /> Open loop trainer
+                      </button>
+                    </div>
+                  </div>
+                  {mdData.marks.length > 0 && !isDirectorCapable && (
                     <div className="vu-setting-toggles">
-                      <button type="button" aria-pressed={directorMode} onClick={() => {
-                        const next = !directorMode;
-                        setDirectorMode(next);
-                        saveSettingAccount('director-mode', next);
-                      }}>MD toolbar</button>
                       <button type="button" aria-pressed={showMdMarks} onClick={() => {
                         const next = !showMdMarks;
                         setShowMdMarks(next);
                         saveSettingAccount('show-md-marks', next);
                       }}>Director marks</button>
-                      {!broadcasting && (
-                        <button type="button" aria-pressed={syncWithMd} onClick={() => {
-                          const next = !syncWithMd;
-                          setSyncWithMd(next);
-                          saveSettingAccount('sync-with-md', next);
-                          if (next && realtimeChannel.current) {
-                            void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
-                          }
-                        }}>
-                          <Radio size={12} /> {syncWithMd ? 'Synced' : 'Sync with leader'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="vu-setting-block">
-                  <span>Loop</span>
-                  {chart && totalMeasures > 0 && (
-                    <div className="vu-loop-presets" role="group" aria-label="Quick loops">
-                      {[1, 4, 8].map(length => {
-                        const end = measure + length - 1;
-                        if (end > totalMeasures) return null;
-                        return <button type="button" key={length} onClick={() => {
-                          loopMeasureSpan(measure, end);
-                          setSettingsOpen(false);
-                        }}>{length === 1 ? 'This bar' : length + ' bars'}</button>;
-                      })}
                     </div>
                   )}
-                  <div className="vu-setting-loop">
-                    {chart && activeSectionEntry && (
-                      <button type="button" onClick={() => {
-                        const idx = chart.sections.indexOf(activeSectionEntry);
-                        const end = (chart.sections[idx + 1]?.[0] ?? totalMeasures + 1) - 1;
-                        loopMeasureSpan(activeSectionEntry[0], end);
-                        setSettingsOpen(false);
-                      }}>Loop {activeSectionEntry[1]}</button>
-                    )}
-                    <button type="button" onClick={markLoopPoint}
-                      disabled={!duration || (loop.a !== null && loop.b === null && Math.abs(scoreTime - loop.a) < 0.4)}>
-                      {loop.a === null ? 'Set loop A' : loop.b === null ? 'Set loop B' : 'New loop A'}
-                    </button>
-                    {loop.a !== null && <button type="button" onClick={cancelPendingLoop}>Clear</button>}
-                  </div>
-                  {chart && (
-                    <form className="vu-setting-range" onSubmit={event => {
-                      event.preventDefault();
-                      const s = loopStartInput ? Number(loopStartInput) : measure;
-                      const e = loopEndInput ? Number(loopEndInput) : s;
-                      if (Number.isInteger(s) && Number.isInteger(e) && s >= 1 && e >= s && e <= totalMeasures) {
-                        loopMeasureSpan(s, e);
-                        setLoopStartInput('');
-                        setLoopEndInput('');
-                        setSettingsOpen(false);
-                      }
-                    }}>
-                      <span>Measures</span>
-                      <input type="number" inputMode="numeric" min={1} max={totalMeasures} placeholder={String(measure)}
-                        aria-label="Start measure" value={loopStartInput} onChange={e => setLoopStartInput(e.target.value)} />
-                      <span>to</span>
-                      <input type="number" inputMode="numeric" min={Number(loopStartInput) || measure} max={totalMeasures} placeholder="end"
-                        aria-label="End measure" value={loopEndInput} onChange={e => setLoopEndInput(e.target.value)} />
-                      <button type="submit">Loop</button>
-                    </form>
-                  )}
-                </div>
 
-                <div className="vu-setting-block">
-                  <div className="vu-setting-row-head">
-                    <span>Bookmarks ({bookmarks.length})</span>
-                    <button type="button" disabled={!duration && !chart} onClick={addCurrentBookmark}>
-                      <Bookmark size={12} /> Flag here
-                    </button>
-                  </div>
-                  {bookmarks.length > 0 && (
-                    <div className="vu-settings-bookmarks">
-                      {bookmarks.map(mark => (
-                        <div key={mark.time} className="vu-settings-bookmark">
-                          <button type="button" onClick={() => { seekScore(mark.time); setSettingsOpen(false); }}>
-                            <strong>{mark.measure ? `m. ${mark.measure}` : mark.label}</strong>
-                            <span>{mark.note || mark.section || mark.label}</span>
-                          </button>
-                          <button type="button" aria-label="Remove bookmark" onClick={() => deleteBookmarkAt(mark.time)}>
-                            <X size={13} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {(scores.length > 1 || (hasParts && displayScore)) && (
-                  <div className="vu-setting-block">
-                    <span>Sheet format</span>
-                    <div className="vu-setting-loop">
-                      {hasParts && displayScore && notationPart && (
-                        <button type="button" aria-pressed={useSvgPartSheet} onClick={() => {
-                          setView('sheet');
-                          setShowPartSheet(!useSvgPartSheet);
-                          setSettingsOpen(false);
-                        }}>
-                          {useSvgPartSheet ? 'Show full score' : 'Show ' + notationPart + ' only'}
-                        </button>
-                      )}
-                      {scores.length > 1 && scores.map(item => (
-                        <button key={item.key} type="button" aria-pressed={!useSvgPartSheet && score?.key === item.key}
-                          onClick={() => {
-                            if (score?.key !== item.key) setRawChart(undefined);
-                            setShowPartSheet(false);
-                            setView('sheet');
-                            setScore(item);
-                            setSettingsOpen(false);
+                  {isDirectorCapable && (
+                    <div className="vu-setting-block">
+                      <span>Director tools</span>
+                      <div className="vu-setting-toggles">
+                        <button type="button" aria-pressed={directorMode} onClick={() => {
+                          const next = !directorMode;
+                          setDirectorMode(next);
+                          saveSettingAccount('director-mode', next);
+                        }}>MD toolbar</button>
+                        <button type="button" aria-pressed={showMdMarks} onClick={() => {
+                          const next = !showMdMarks;
+                          setShowMdMarks(next);
+                          saveSettingAccount('show-md-marks', next);
+                        }}>Director marks</button>
+                        {!broadcasting && (
+                          <button type="button" aria-pressed={syncWithMd} onClick={() => {
+                            const next = !syncWithMd;
+                            setSyncWithMd(next);
+                            saveSettingAccount('sync-with-md', next);
+                            if (next && realtimeChannel.current) {
+                              void realtimeChannel.current.send({ type: 'broadcast', event: 'md-request', payload: { songId: song.id } });
+                            }
                           }}>
-                          {item.label}
-                        </button>
-                      ))}
+                            <Radio size={12} /> {syncWithMd ? 'Synced' : 'Sync with leader'}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                </>}
+              </PracticePanel>
             )}
           </div>
         </div>

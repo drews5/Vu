@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'r
 import { Check, FileAudio, FileMusic, FileText, Plus, Trash2, Upload as UploadIcon, X } from 'lucide-react';
 import { unzip } from 'fflate';
 import { formatChartSections } from './chart';
+import { publishEditions } from './scoreEdition';
 import { deleteSong, fileUrl, inferLabel, publishSong, uploadFile, type MusicFile, type Song } from './catalog';
 
 type DraftFile = { file?: File; item: MusicFile; saved: boolean };
@@ -129,13 +130,16 @@ export function Upload({ collections, song: initialSong, close, published, delet
         throw new Error('A song can have up to 48 files and 150 MB total.');
       }
       const notices: string[] = [];
-      const museScore = added.find(item => item.item.kind === 'source')?.file;
-      if (museScore && !draft.some(item => item.item.kind === 'audio')) {
+      const source = added.find(item => item.item.kind === 'source');
+      const museScore = source?.file;
+      const needsAudio = !draft.some(item => item.item.kind === 'audio');
+      const needsScore = !draft.some(item => item.item.kind === 'score');
+      if (source && museScore && (needsAudio || needsScore)) {
         setGenerationProgress('Preparing the practice files.');
         setBusy('generating');
         const { prepareMuseScoreUpload } = await import('./prepareMuseScoreUpload');
         const generated = await prepareMuseScoreUpload(museScore, {
-          needsScore: !draft.some(item => item.item.kind === 'score'),
+          item: source.item, needsScore, needsAudio,
           maximumFileBytes: fileLimit,
           availableBytes: zipLimit - totalBytes,
           availableFiles: 48 - draft.length,
@@ -203,6 +207,11 @@ export function Upload({ collections, song: initialSong, close, published, delet
         if (failure?.status === 'rejected') throw failure.reason;
       }
       const song = await publishSong({ id, title: title.trim(), collection: collection.trim(), files: files.map(draft => draft.item) });
+      const source = song.files.find(item => item.kind === 'source');
+      const local = source && files.find(draft => draft.item.key === source.key)?.file;
+      // The catalog write succeeded. Build both reader layouts in the
+      // background only for a new or replaced source, including retries.
+      if (source && local) void publishEditions(source, local).catch(() => {});
       published(song);
     } catch (reason) {
       setFiles(rows => rows.map(draft => ({ ...draft, saved: done.has(draft.item.key) })));
@@ -248,7 +257,7 @@ export function Upload({ collections, song: initialSong, close, published, delet
           <div className="vu-drop" data-active={dragging} onDrop={drop}
             onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}>
             <div className="vu-drop-icon"><UploadIcon size={23} /></div>
-            <div><strong>Drop a MuseScore file</strong><p>.mscz or .mscx generates a MuseScore PDF and practice tracks. You can also include your original exported PDF, audio, ZIPs, or folders.</p></div>
+            <div><strong>Drop your arrangement here</strong><p>Use a MuseScore file (.mscz or .mscx) for both page layouts and practice tracks. You can also add a PDF, recordings, a ZIP or a folder.</p></div>
             <div className="vu-drop-actions">
               <button type="button" className="vu-outline" onClick={() => fileInput.current?.click()} disabled={Boolean(busy)}><Plus size={16} /> Files</button>
               <button type="button" className="vu-outline" onClick={() => folderInput.current?.click()} disabled={Boolean(busy)}>Folder</button>

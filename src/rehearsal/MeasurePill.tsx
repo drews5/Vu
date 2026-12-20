@@ -139,10 +139,13 @@ export function MeasurePill({
         ) : (
           <form className="vu-measure-note-form" onSubmit={event => {
             event.preventDefault();
-            onToggleBookmark(measure, draft.trim());
+            // The bookmark callback is also the remove toggle for equal notes.
+            // Submitting an unchanged draft should simply close the editor.
+            const text = draft.trim();
+            if (text !== (flag?.note ?? '')) onToggleBookmark(measure, text);
             setEditing(false);
           }}>
-            <input type="text" maxLength={60} autoFocus placeholder={`Note for m. ${measure}…`}
+            <input type="text" aria-label="Measure note" maxLength={60} autoFocus placeholder={`Note for m. ${measure}…`}
               value={draft} onChange={event => setDraft(event.target.value)} />
             <button type="submit" className="vu-pill-icon-btn" aria-label="Save note" title="Save note">
               <Check size={14} aria-hidden="true" />

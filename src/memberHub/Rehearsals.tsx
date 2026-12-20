@@ -7,6 +7,7 @@ import { RehearsalCalendar, rehearsalCategory, rehearsalType } from './Rehearsal
 import { readRehearsals, type Rehearsal } from './api';
 import { centralDate, fetchHubEvents, getLocalHubEvents, type HubEvent } from './upcomingEvents';
 import { rehearsalFile, rehearsalRange } from './rehearsalCalendarFile';
+import { TargetEditor } from './TargetEditor';
 import './schedule.css';
 
 export { centralDate };
@@ -93,7 +94,8 @@ export function Rehearsals({
   const [layout, setLayout] = useState<Layout>(() => edit || focusDay ? 'month' : initialLayout());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [today, setToday] = useState(() => centralDate());
+  const [now, setNow] = useState(Date.now);
+  const today = centralDate(new Date(now));
   const record = editing && editing !== 'new' ? editing : undefined;
 
   const items = controlled ? itemsProp : localItems;
@@ -108,7 +110,7 @@ export function Rehearsals({
   }
 
   useEffect(() => {
-    const updateDay = () => setToday(centralDate());
+    const updateDay = () => { if (!document.hidden) setNow(Date.now()); };
     const timer = window.setInterval(updateDay, 60000);
     document.addEventListener('visibilitychange', updateDay);
     return () => {
@@ -173,12 +175,12 @@ export function Rehearsals({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<'day' | 'time' | 'room' | 'targets', string>;
-    void change('save', { id: record?.id, ...values });
+    if (!busy) void change('save', { id: record?.id, ...values });
   }
 
   const nextUpcomingId = useMemo(
-    () => (items ? nextTargetRehearsal(items, today)?.id : undefined),
-    [items, today],
+    () => (items ? nextTargetRehearsal(items, today, now)?.id : undefined),
+    [items, today, now],
   );
 
   function details(item: Rehearsal) {
@@ -208,6 +210,7 @@ export function Rehearsals({
 
           {matchedTargets.length > 0 && (
             <div className="vu-hub-target-chips vu-cal-target-chips" aria-label="Rehearsal target links">
+              <Link className="vu-hub-button" to={'/rehearsal?plan=' + encodeURIComponent(item.id)}>Start plan</Link>
               {matchedTargets.map(target => (
                 <div className="vu-hub-target-chip" key={target.id}>
                   <Link className="vu-hub-target-main" to={targetPracticeUrl(target, false)}>
@@ -273,7 +276,7 @@ export function Rehearsals({
             <label>Time<input name="time" maxLength={80} placeholder="6–8 PM or 11:59 PM" defaultValue={record?.time} /></label>
           </div>
           <label>Room or label<input name="room" maxLength={100} placeholder="Ferguson 105 (or Due)" defaultValue={record?.room} /></label>
-          <label>Notes / targets<textarea name="targets" rows={5} maxLength={3500} placeholder="All For Us m. 24–39 · or Due: Song submissions due" defaultValue={record?.targets} /></label>
+          <TargetEditor initial={record?.targets} songs={songs} />
           <div className="vu-hub-actions">
             <button className="vu-hub-button" disabled={busy}>{busy ? 'Saving…' : 'Save date'}</button>
             <button className="vu-hub-secondary" type="button" disabled={busy} onClick={() => { setEditing(null); setError(''); }}>Cancel</button>

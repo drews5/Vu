@@ -1,4 +1,4 @@
-import { loadSupabase } from '../utils/loadSupabase';
+import { loadMemberDatabase } from '../utils/loadMemberDatabase';
 import { HubError } from './api';
 
 export const choices = ['yes', 'no', 'maybe'] as const;
@@ -20,6 +20,7 @@ export type LiveSession = {
 export type LiveState = {
   session: LiveSession | null; item?: LiveItem | null; songs?: LiveSong[]; mine?: LiveSong[]; serverNow?: string;
 };
+export type LiveNotice = { id: string; phase: 'submissions' | 'live' } | null;
 type Submission = Omit<LiveSong, 'id' | 'pile'> & { id?: string };
 export type LiveCommand =
   | ['create', { title: string; limit: number; votingSeconds: number }]
@@ -34,27 +35,42 @@ export type LiveSource = {
   act: (...command: LiveCommand) => Promise<LiveState>;
 };
 
+async function readSnapshot<T>(endpoint: 'vu_hub_live_state' | 'vu_hub_live_notice', token: string, signal?: AbortSignal): Promise<T> {
+  const client = await loadMemberDatabase();
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = window.setTimeout(abort, 6000);
+  try {
+    const { data, error } = await client.rpc(endpoint, { p_token: token }).abortSignal(controller.signal);
+    if (error) throw new HubError(error.code, error.message);
+    return data;
+  } finally {
+    window.clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+export async function readLiveNotice(token: string, signal: AbortSignal, compact: boolean): Promise<LiveNotice> {
+  if (compact) {
+    try {
+      const { liveNotice } = await readSnapshot<{ liveNotice: LiveNotice }>('vu_hub_live_notice', token, signal);
+      return liveNotice;
+    } catch (error) {
+      // An older PostgREST cache can briefly lack the new notice endpoint.
+      if (!(error instanceof HubError) || error.code !== 'PGRST202') throw error;
+    }
+  }
+  const { session } = await readSnapshot<LiveState>('vu_hub_live_state', token, signal);
+  return session && session.phase !== 'finished' ? { id: session.id, phase: session.phase } : null;
+}
+
 export function liveSource(token: string): LiveSource {
   return {
-    async read(signal) {
-      const client = await loadSupabase();
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      if (signal?.aborted) abort();
-      else signal?.addEventListener('abort', abort, { once: true });
-      const timeout = window.setTimeout(abort, 6000);
-      try {
-        const { data, error } = await client.rpc('vu_hub_live_state', { p_token: token })
-          .abortSignal(controller.signal);
-        if (error) throw new HubError(error.code, error.message);
-        return data;
-      } finally {
-        window.clearTimeout(timeout);
-        signal?.removeEventListener('abort', abort);
-      }
-    },
+    read(signal) { return readSnapshot<LiveState>('vu_hub_live_state', token, signal); },
     async act(action, fields) {
-      const client = await loadSupabase();
+      const client = await loadMemberDatabase();
       const { data, error } = await client.rpc('vu_hub_live_action', { p_token: token, p_action: action, p_data: fields });
       if (error) throw new HubError(error.code, error.message);
       return data;
@@ -63,12 +79,12 @@ export function liveSource(token: string): LiveSource {
 }
 
 // One in-flight read per feed. Focus and visibility can fire together on mobile.
-export function pollVisible(intervalMs: number, refresh: (signal: AbortSignal) => Promise<void>) {
+export function pollVisible(intervalMs: number, refresh: (signal: AbortSignal) => Promise<void>, immediate = true) {
   let pending = false;
   let lastStart = -Infinity;
   const controller = new AbortController();
   async function poll() {
-    if (document.hidden || pending || controller.signal.aborted) return;
+    if (document.hidden || navigator.onLine === false || pending || controller.signal.aborted) return;
     const now = performance.now();
     if (now - lastStart < 350) return;
     lastStart = now;
@@ -76,17 +92,24 @@ export function pollVisible(intervalMs: number, refresh: (signal: AbortSignal) =
     try { await refresh(controller.signal); }
     finally { pending = false; }
   }
-  void poll();
-  const timer = window.setInterval(poll, intervalMs);
+  let timer: number | undefined;
+  function schedule(read = true) {
+    window.clearInterval(timer);
+    if (document.hidden) return;
+    if (read) void poll();
+    timer = window.setInterval(poll, intervalMs);
+  }
+  const visibility = () => schedule();
+  schedule(immediate);
   window.addEventListener('focus', poll);
   window.addEventListener('online', poll);
-  document.addEventListener('visibilitychange', poll);
+  document.addEventListener('visibilitychange', visibility);
   return () => {
     controller.abort();
     window.clearInterval(timer);
     window.removeEventListener('focus', poll);
     window.removeEventListener('online', poll);
-    document.removeEventListener('visibilitychange', poll);
+    document.removeEventListener('visibilitychange', visibility);
   };
 }
 
@@ -118,4 +141,8 @@ export function timeLabel(seconds: number) {
   const minutes = Math.floor(seconds / 60) % 60;
   const suffix = String(seconds % 60).padStart(2, '0');
   return hour ? `${hour}:${String(minutes).padStart(2, '0')}:${suffix}` : `${minutes}:${suffix}`;
+}
+
+export function clipLink(videoId: string, seconds: number) {
+  return 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoId) + '&t=' + seconds + 's';
 }

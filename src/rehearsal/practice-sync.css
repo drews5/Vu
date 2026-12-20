@@ -1,0 +1,30 @@
+.vu-rehearsal .vu-sync-notice {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+  padding: 5px 12px;
+  font-size: 0.825rem;
+  line-height: 1.35;
+  font-weight: 550;
+  background: #fff4df;
+  color: #694208;
+  border-bottom: 1px solid #efce97;
+}
+.vu-rehearsal .vu-sync-notice[data-sync=saving] {
+  background: var(--blue-light);
+  color: var(--ink);
+  border-color: var(--edge);
+}
+.vu-rehearsal .vu-sync-notice :is(a, button) {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  min-height: 34px;
+  border-radius: 8px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

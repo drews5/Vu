@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Eraser, Highlighter, PenLine, Pencil, Trash2, Undo2, X } from 'lucide-react';
 import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { MeasurePill } from './MeasurePill';
@@ -14,6 +14,49 @@ export const HIGHLIGHT_COLORS = [
   { value: '#facc15', label: 'Yellow highlighter' },
   { value: '#60a5fa', label: 'Blue highlighter' },
 ];
+
+// Keep focus and scroll inside a long page list. Hover never changes the
+// open state, avoiding synthetic mouse events closing a menu on touch.
+export function ScoreMenu({ label, right, close, children }: {
+  label: string; right?: boolean; close: () => void; children: ReactNode;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = menu.current;
+    if (!list) return;
+    const first = list.querySelector<HTMLElement>('[aria-current]') ?? list.querySelector<HTMLElement>('[role=menuitem]');
+    first?.focus({ preventScroll: true });
+    if (first) list.scrollTop = first.offsetTop - (list.clientHeight - first.offsetHeight) / 2;
+  }, []);
+  return (
+    <div ref={menu} className={right ? 'vu-corner-menu is-right' : 'vu-corner-menu'} role="menu" aria-label={label}
+      onClick={event => {
+        event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[aria-expanded=true]')?.focus({ preventScroll: true });
+      }}
+      onBlur={event => {
+        if (event.relatedTarget instanceof Node && !event.currentTarget.parentElement?.contains(event.relatedTarget)) close();
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[aria-expanded=true]')?.focus();
+          close();
+          return;
+        }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const choices = [...event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')];
+        const index = choices.indexOf(document.activeElement as HTMLElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+          : (index + choices.length + (event.key === 'ArrowUp' ? -1 : 1)) % choices.length;
+        choices[next]?.focus();
+      }}>
+      {children}
+    </div>
+  );
+}
 
 export function CornerMeasureControl({
   measure,
@@ -38,6 +81,7 @@ export function CornerMeasureControl({
   const numberRef = useRef<HTMLInputElement>(null);
   const idleTimer = useRef<number>();
   const digits = String(totalMeasures).length;
+  const inBounds = Number(inputVal) >= 1 && Number(inputVal) <= totalMeasures;
 
   const clearIdle = useCallback(() => {
     if (idleTimer.current !== undefined) window.clearTimeout(idleTimer.current);
@@ -115,6 +159,8 @@ export function CornerMeasureControl({
               enterKeyHint="go"
               autoFocus
               aria-label="Measure number"
+              aria-invalid={inputVal !== '' && !inBounds}
+              aria-description={'Enter a measure between 1 and ' + totalMeasures + '.'}
               value={inputVal}
               onFocus={event => { clearIdle(); event.currentTarget.select(); }}
               onChange={event => {
@@ -130,7 +176,7 @@ export function CornerMeasureControl({
                 <button type="button" onClick={() => onNudgeMeasureTime(measure, 0.15)}>+0.15s</button>
               </div>
             )}
-            <button type="submit" className="vu-measure-go">Go</button>
+            <button type="submit" disabled={!inBounds} className="vu-measure-go">Go</button>
             <button
               type="button"
               className="vu-measure-cancel"
@@ -141,6 +187,9 @@ export function CornerMeasureControl({
               <X size={13} aria-hidden="true" />
             </button>
           </form>
+          {inputVal !== '' && !inBounds && <span className="vu-measure-bound" role="status">
+            Choose a measure from 1 to {totalMeasures}.
+          </span>}
           <div className="vu-measure-scrub-row">
             <input
               type="range"
@@ -188,6 +237,29 @@ export function CornerDrawControl({
   onUndo: () => void;
   onClear: () => void;
 }) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!drawOpen || !canUndo) setConfirmClear(false);
+  }, [drawOpen, canUndo]);
+  useEffect(() => {
+    if (!confirmClear) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !panel.current?.contains(event.target)) setConfirmClear(false);
+    }
+    function cancel(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setConfirmClear(false);
+      requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', cancel);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', cancel);
+    };
+  }, [confirmClear]);
   return (
     <div className="vu-corner-draw-wrap">
       <button
@@ -199,9 +271,21 @@ export function CornerDrawControl({
         onClick={onToggleOpen}
       >
         <PenLine size={14} aria-hidden="true" />
+        <span className="vu-tool-name">{drawOpen ? 'Done' : 'Draw'}</span>
       </button>
 
-      {drawOpen && (
+      {drawOpen && confirmClear && (
+        <div ref={panel} className="vu-draw-toolbar vu-draw-confirm" role="group" aria-label="Clear all drawings">
+          <span>Clear all drawings on this score?</span>
+          <button type="button" autoFocus onClick={() => {
+            setConfirmClear(false);
+            requestAnimationFrame(() => clearButton.current?.focus({ preventScroll: true }));
+          }}>Cancel</button>
+          <button type="button" onClick={() => { setConfirmClear(false); onClear(); }}>Clear all</button>
+        </div>
+      )}
+
+      {drawOpen && !confirmClear && (
         <div className="vu-draw-toolbar" role="toolbar" aria-label="Drawing tools">
           <button
             type="button"
@@ -262,7 +346,8 @@ export function CornerDrawControl({
             title="Clear drawings"
             aria-label="Clear drawings"
             disabled={!canUndo}
-            onClick={onClear}
+            ref={clearButton}
+            onClick={() => setConfirmClear(true)}
           >
             <Trash2 size={14} aria-hidden="true" />
           </button>

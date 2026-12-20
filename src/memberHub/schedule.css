@@ -58,3 +58,22 @@
 @media (max-width: 365px) {
   .vu-hub-schedule .vu-cal-count { display: none; }
 }
+
+.vu-plan-builder {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--hub-line);
+  background: #f4f8fc;
+}
+.vu-plan-builder legend { padding-inline: 6px; font-size: .95rem; font-weight: 700; }
+.vu-plan-fields { display: grid; grid-template-columns: minmax(135px, 1fr) repeat(2, 8rem) auto; align-items: end; gap: 10px; }
+.vu-plan-fields button { min-height: 44px; }
+.vu-plan-builder .vu-hub-error { margin-top: 12px; }
+.vu-target-preview { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.vu-target-preview span { background: var(--hub-powder); color: var(--hub-ink); border-radius: 8px; padding: 6px 10px; font-size: .9rem; overflow-wrap: anywhere; }
+@media (max-width: 950px) {
+  .vu-plan-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vu-plan-fields label:first-child, .vu-plan-fields button { grid-column: 1/-1; }
+}

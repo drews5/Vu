@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, RotateCw } from 'lucide-react';
-import { timeLabel, type LiveSong } from './liveApi';
+import { clipLink, timeLabel, type LiveSong } from './liveApi';
 import './clip-playback.css';
 
 type Player = {
@@ -79,24 +79,27 @@ function loadPlayer() {
   if (!iframeApi) {
     iframeApi = new Promise<YouTube>((resolve, reject) => {
       const script = document.createElement('script');
-      const timeout = window.setTimeout(() => {
+      const prior = target.onYouTubeIframeAPIReady;
+      function cleanup() {
+        window.clearTimeout(timeout);
+        if (target.onYouTubeIframeAPIReady === loaded) target.onYouTubeIframeAPIReady = prior;
+      }
+      function failed() {
+        cleanup();
         script.remove();
         reject(new Error('YouTube did not load.'));
-      }, 12000);
-      const prior = target.onYouTubeIframeAPIReady;
-      target.onYouTubeIframeAPIReady = () => {
-        prior?.();
-        window.clearTimeout(timeout);
+      }
+      function loaded() {
+        cleanup();
         if (target.YT?.Player) resolve(target.YT);
-        else reject(new Error('YouTube did not load.'));
-      };
+        else failed();
+        prior?.();
+      }
+      const timeout = window.setTimeout(failed, 12000);
+      target.onYouTubeIframeAPIReady = loaded;
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
-      script.onerror = () => {
-        window.clearTimeout(timeout);
-        script.remove();
-        reject(new Error('YouTube did not load.'));
-      };
+      script.onerror = failed;
       document.head.append(script);
     }).catch(error => {
       iframeApi = undefined;
@@ -117,6 +120,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
 
   const [ready, setReady] = useState(Boolean(demo));
   const [status, setStatus] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [index, setIndex] = useState<number | null>(null);
   const [clipsDone, setClipsDone] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -226,16 +230,33 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     if (demo) return;
     let current = true;
     let instance: Player | undefined;
+    let timeout: number | undefined;
+    function fail(message: string) {
+      if (!current) return;
+      current = false;
+      window.clearTimeout(timeout);
+      sequence.current = undefined;
+      setReady(false);
+      setBlocked(false);
+      setIndex(null);
+      setPlaying(false);
+      setStatus(message);
+    }
     loadPlayer().then(api => {
       if (!current || !mount.current) return;
       const child = document.createElement('div');
       mount.current.replaceChildren(child);
+      // A loaded script does not guarantee the video iframe can connect.
+      timeout = window.setTimeout(() => fail('The player took too long to connect.'), 10000);
       instance = new api.Player(child, {
         videoId: song.videoId,
         playerVars: { cc_load_policy: 0, controls: 0, disablekb: 1, modestbranding: 1, playsinline: 1, origin: window.location.origin, rel: 0 },
         events: {
           onReady(event) {
             if (!current) return;
+            window.clearTimeout(timeout);
+            const frame = mount.current?.querySelector('iframe');
+            if (frame) frame.tabIndex = -1;
             player.current = event.target;
             const total = event.target.getDuration();
             if (Number.isFinite(total) && total > 0) setDuration(total);
@@ -268,19 +289,20 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
             }
           },
           onError() {
-            if (!current) return;
-            sequence.current = undefined;
-            setIndex(null);
-            setPlaying(false);
-            setStatus('This video can’t play here. Open each clip in YouTube, then return to vote.');
+            fail('This video can’t play here. Open each clip in YouTube, then return to vote.');
           },
           onAutoplayBlocked() { if (current && sequence.current) setBlocked(true); },
         },
       });
-    }).catch(error => { if (current) setStatus(error.message); });
+    }).catch(() => fail('YouTube did not load. Check your connection or open the clips directly.'));
 
-    return () => { current = false; instance?.destroy(); player.current = undefined; };
-  }, [song.videoId, demo]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      current = false;
+      window.clearTimeout(timeout);
+      instance?.destroy();
+      player.current = undefined;
+    };
+  }, [song.videoId, demo, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (demo || !playing) return;
@@ -327,6 +349,7 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     setClipsDone(false);
     setCurrentTime(clamped);
     setBlocked(false);
+    setStatus('');
     if (demo) {
       if (autoPlay) setPlaying(true);
       return;
@@ -338,14 +361,13 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
 
   const lyricRows = useMemo(() => lyrics.map(line => {
     const isActive = activeLyricId === line.id;
-    return line.time !== null ? (
+    return line.time !== null && ready ? (
       <button
         key={line.id}
         type="button"
         ref={isActive ? activeLyricRef : undefined}
         className="vu-live-lyric-line"
         data-active={isActive || undefined}
-        disabled={!ready}
         onClick={() => seekToTime(line.time!)}
       >
         <span className="vu-live-lyric-time">{timeLabel(Math.floor(line.time))}</span>
@@ -388,20 +410,48 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
     setScrubTime(null);
   }
 
+  function playbackLabel() {
+    if (!ready) return status ? 'Player unavailable' : 'Connecting to YouTube…';
+    if (blocked) return 'Tap Play to start';
+    if (index !== null) return (playing ? 'Playing Clip ' : 'Clip ') + (index + 1) + ' of 2';
+    if (clipsDone) return 'Clips finished · scrub or open voting';
+    return playing ? 'Playing audio' : 'Audio player';
+  }
+
+  const failed = !!status && !ready;
+  const clipStart = index === 1 ? song.clipTwo : song.clipOne;
+  const left = Math.max(0, Math.min(CLIP_DURATION, Math.ceil(clipStart + CLIP_DURATION - currentTime)));
   const clip1Pct = duration > 0 ? Math.min(100, Math.max(0, (song.clipOne / duration) * 100)) : 0;
   const clip2Pct = duration > 0 ? Math.min(100, Math.max(0, (song.clipTwo / duration) * 100)) : 0;
   const progressPct = duration > 0 ? Math.min(100, Math.max(0, (displayTime / duration) * 100)) : 0;
 
   return (
-    <div className="vu-live-playback">
+    <div className="vu-live-playback" data-unavailable={failed || undefined}>
+      {status && <p className="vu-hub-error" role="alert">{status}</p>}
+      {!demo && (status || blocked) && (
+        <div className="vu-hub-actions">
+          {!ready && <button className="vu-hub-button" type="button" onClick={() => {
+            autoStartedRef.current = false;
+            setStatus('');
+            setAttempt(value => value + 1);
+          }}>Retry player</button>}
+          {[song.clipOne, song.clipTwo].map((start, index) => (
+            <a key={start} className="vu-hub-secondary" target="_blank" rel="noreferrer"
+              onClick={() => player.current?.pauseVideo()}
+              href={clipLink(song.videoId, start)}>
+              Open clip {index + 1} in YouTube
+            </a>
+          ))}
+        </div>
+      )}
+
       <div className="vu-live-audio-stage">
         {!demo && <div className="vu-live-video-hidden" ref={mount} aria-hidden="true" />}
 
         <div className="vu-live-audio-overlay">
           <div className="vu-live-audio-header">
-            <span className="vu-live-audio-badge">
-              {index !== null ? `Playing Clip ${index + 1} of 2` : clipsDone ? 'Clips finished · scrub or open voting' : playing ? 'Playing audio' : 'Audio player'}
-            </span>
+            <span className="vu-live-audio-badge" role="status">{playbackLabel()}</span>
+            {index !== null && !demo && <span className="vu-live-time" role="timer">{left}s left</span>}
             <div className="vu-live-clip-jumps">
               <button type="button" className="vu-live-jump-btn" disabled={!ready} onClick={() => seekToTime(song.clipOne)}>
                 Clip 1 ({timeLabel(song.clipOne)})
@@ -424,8 +474,8 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
               <div className="vu-live-lyrics-lines">
                 {lyricRows}
               </div>
-            ) : (
-              <p className="vu-live-lyrics-empty">No synced lyrics found for this song. Use the scrub bar or clip buttons below.</p>
+            ) : failed ? null : (
+              <p className="vu-live-lyrics-empty">No synced lyrics found. Use the clip buttons or scrub bar to listen.</p>
             )}
           </div>
 
@@ -497,18 +547,6 @@ export function ClipPlayback({ song, started, onStart, onComplete, demo }: {
         </div>
       </div>
 
-      {status && <p className="vu-hub-error" role="alert">{status}</p>}
-      {!demo && (status || blocked) && (
-        <div className="vu-hub-actions">
-          {[song.clipOne, song.clipTwo].map((start, index) => (
-            <a key={start} className="vu-hub-secondary" target="_blank" rel="noreferrer"
-              onClick={() => player.current?.pauseVideo()}
-              href={`https://www.youtube.com/watch?v=${encodeURIComponent(song.videoId)}&t=${start}s`}>
-              Open clip {index + 1} in YouTube
-            </a>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

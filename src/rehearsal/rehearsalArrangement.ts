@@ -2,22 +2,13 @@ import { fileUrl, type MusicFile } from './catalog';
 import { formatChartSections, type ScoreSystem } from './chart';
 import { readMuseScore } from './museScore';
 import { nativePianoTracks } from './museScoreMidi';
-import { openMuseScore, type NativeMeasurePositions, type NativeScore } from './museScorePdf';
+import { compactStyle, fitEdgeDirections, pairedSystems, systemRows } from './nativeLayout';
+import { exportMuseScorePdf, openMuseScore, type NativeBand, type NativeMeasurePositions, type NativeScore } from './museScorePdf';
 
 export type SystemsPerPage = 1 | 2;
+type LayoutKey = SystemsPerPage | 'legacy-2';
 
-function systemRows(positions: NativeMeasurePositions) {
-  const rows: NativeMeasurePositions['elements'][] = [];
-  for (const bar of positions.elements) {
-    if (bar.geometryAvailable === false) continue;
-    const previous = rows.at(-1)?.[0];
-    if (!previous || bar.page !== previous.page || Math.abs(bar.y - previous.y) > 2) rows.push([]);
-    rows.at(-1)!.push(bar);
-  }
-  return rows;
-}
-
-function applyLayout(document: Document, baseline: NativeMeasurePositions, systems: SystemsPerPage) {
+function applyLayout(document: Document, baseline: NativeMeasurePositions, systems: SystemsPerPage, staffCount: number, legacyLayout: boolean) {
   const score = document.querySelector('museScore > Score')!;
   const measures = [...score.querySelectorAll(':scope > Staff:first-of-type > Measure')];
   const rows = systemRows(baseline);
@@ -35,6 +26,15 @@ function applyLayout(document: Document, baseline: NativeMeasurePositions, syste
     measure.append(layoutBreak);
   });
 
+  if (systems === 1 || !legacyLayout) fitEdgeDirections(score, rows.map(row => row.at(-1)!.id), systems === 1);
+  if (systems === 2 && !legacyLayout) {
+    const style = score.querySelector(':scope > Style') ?? score.insertBefore(document.createElement('Style'), score.firstChild);
+    compactStyle(style, staffCount, pairedSystems(baseline, baseline));
+    return;
+  }
+
+  // Keep existing geometry for one-system pages and for reopening notes
+  // drawn on a previous, tall two-system page. Coordinates are page-relative.
   const pageHeight = score.querySelector(':scope > Style > pageHeight');
   if (pageHeight) {
     const unitsPerInch = baseline.pageSize.height / Number(pageHeight.textContent);
@@ -70,48 +70,52 @@ function addLetters(document: Document, sections: [number, string][]) {
 async function readSystems(score: NativeScore, positions: NativeMeasurePositions, names: string[]): Promise<ScoreSystem[]> {
   const { width, height } = positions.pageSize;
   const rows = systemRows(positions);
-  const pageBands = new Map<number, number[][]>();
-  for (const [first] of rows) {
-    if (pageBands.has(first.page)) continue;
-    const xml = new DOMParser().parseFromString(await score.saveSvg(first.page), 'image/svg+xml');
-    const staffs = new Map<string, number[]>();
-    for (const line of xml.querySelectorAll('.StaffLines[points]')) {
-      const transform = line.closest('[transform]')?.getAttribute('transform');
-      if (!transform?.startsWith('matrix(')) continue;
-      const [, , , scale, , y] = transform.slice(7, -1).trim().split(/[ ,]+/).map(Number);
-      const [, lineY] = (line.getAttribute('points') ?? '').trim().split(/[ ,]+/).map(Number);
-      if (!Number.isFinite(y + lineY * scale)) continue;
-      const values = staffs.get(transform) ?? [];
-      values.push(y + lineY * scale);
-      staffs.set(transform, values);
-    }
-    pageBands.set(first.page, [...staffs.values()].filter(lines => lines.length >= 4).sort((a, b) => a[0] - b[0]));
+  // Native bands are in the same coordinate space as measure positions.
+  // One engine call replaces exporting and XML-parsing every page as SVG.
+  const pageBands = new Map<number, NativeBand[]>();
+  const bands = await score.staffSystemBands();
+  for (const band of bands) {
+    const page = pageBands.get(band.page) ?? [];
+    page.push(band);
+    pageBands.set(band.page, page);
   }
-
+  const heights = bands.map(b => b.height).sort((a, b) => a - b);
+  const unit = heights[Math.floor(heights.length / 2)] || 100;
   return rows.map(row => {
     const first = row[0];
     const last = row.at(-1)!;
-    const bands = (pageBands.get(first.page) ?? []).filter(lines => lines[0] >= first.y - 2 && lines[0] < first.y + first.sy);
     const staffs: ScoreSystem['staffs'] = {};
-    if (bands.length === names.length) bands.forEach((band, index) => {
-      const start = Math.max(0, Math.min(...band) - 30) / height;
-      const end = Math.min(height, Math.max(...band) + 55) / height;
-      const name = names[index];
-      staffs[name] = staffs[name] ? [staffs[name][0], end] : [start, end];
-    });
+    for (const band of pageBands.get(first.page) ?? []) {
+      const middle = band.y + band.height / 2;
+      const name = names[band.partIndex];
+      if (!name || middle < first.y || middle > first.y + first.sy) continue;
+      const start = Math.max(0, band.y - unit * 0.3) / height;
+      const end = Math.min(height, band.y + band.height + unit * 0.55) / height;
+      staffs[name] = [start, end];
+    }
     return {
       page: first.page + 1, first: first.id + 1,
       x: [...row.map(bar => bar.x / width), (last.x + last.sx) / width],
-      y: [Math.max(0, first.y - 60) / height, Math.min(height, first.y + first.sy + 100) / height],
+      y: [Math.max(0, first.y - unit * 0.6) / height, Math.min(height, first.y + first.sy + unit) / height],
       staffs,
     };
   });
 }
 
-async function loadArrangement(source: MusicFile) {
-  const response = await fetch(fileUrl(source.key));
-  if (!response.ok) throw new Error('The MuseScore file could not load.');
-  const file = new File([await response.blob()], source.name);
+async function fetchSource(source: MusicFile) {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(fileUrl(source.key), { signal: controller.signal });
+    if (!response.ok) throw new Error('The score could not load.');
+    return new File([await response.blob()], source.name);
+  } finally { window.clearTimeout(timer); }
+}
+
+type StagedSource = { file: File; exportOriginal?: boolean };
+
+async function loadArrangement(source: MusicFile, preferredLayout?: SystemsPerPage, staged?: StagedSource) {
+  const file = staged?.file ?? await fetchSource(source);
   const practice = await readMuseScore(file.name, await file.arrayBuffer());
   const score = await openMuseScore(file);
   try {
@@ -128,16 +132,30 @@ async function loadArrangement(source: MusicFile) {
     }
     const chart = { ...practice.chart, times, tracks: {}, quality: 'score' as const,
       sections: practice.marks.length ? practice.marks : formatChartSections(practice.chart.sections) };
-    return { practice, chart, layout, xml, tracks, engravings: new Map<SystemsPerPage, Promise<Engraving>>() };
+    const engravings = new Map<LayoutKey, Promise<Engraving>>();
+    // Reuse the officer's open score for the original PDF, the MIDI tracks
+    // and subsequent layout exports. Do not refetch a just-uploaded file.
+    let originalPdf: Blob | undefined;
+    if (staged?.exportOriginal) originalPdf = await exportMuseScorePdf(score).catch(() => undefined);
+    // A native score that already has the required page turns and rehearsal
+    // marks can export directly. Avoid starting a second engine just to
+    // recreate the same geometry. Piano-only loads never render a page.
+    if (preferredLayout === 2 && (practice.marks.length || !chart.sections.length) && pairedSystems(layout, layout)) {
+      try {
+        const result = await exportScore(score, layout, chart, practice.staves, originalPdf);
+        engravings.set(2, Promise.resolve(result));
+      } catch { /* The regular layout pass can still retry the export. */ }
+    }
+    return { practice, chart, layout, xml, tracks, engravings, originalPdf };
   } finally { score.destroy(false); }
 }
 
 const arrangements = new Map<string, ReturnType<typeof loadArrangement>>();
-export function rehearsalArrangement(source: MusicFile) {
+export function rehearsalArrangement(source: MusicFile, preferredLayout?: SystemsPerPage, staged?: StagedSource) {
   const cached = arrangements.get(source.key);
   if (cached) return cached;
-  const request = loadArrangement(source).catch(error => {
-    arrangements.delete(source.key);
+  const request = loadArrangement(source, preferredLayout, staged).catch(error => {
+    if (arrangements.get(source.key) === request) arrangements.delete(source.key);
     throw error;
   });
   if (arrangements.size >= 3) arrangements.delete(arrangements.keys().next().value!);
@@ -148,30 +166,52 @@ export function rehearsalArrangement(source: MusicFile) {
 type Arrangement = Awaited<ReturnType<typeof loadArrangement>>;
 type Engraving = { pdf: Blob; chart: Arrangement['chart'] };
 
-export async function arrangeRehearsalPdf(source: MusicFile, systems: SystemsPerPage) {
-  const arrangement = await rehearsalArrangement(source);
-  const existing = arrangement.engravings.get(systems);
+export async function arrangeRehearsalPdf(source: MusicFile, systems: SystemsPerPage, legacyLayout = false) {
+  const key: LayoutKey = systems === 2 && legacyLayout ? 'legacy-2' : systems;
+  const arrangement = await rehearsalArrangement(source, legacyLayout ? 1 : systems);
+  const existing = arrangement.engravings.get(key);
   if (existing) return existing;
   const preceding = [...arrangement.engravings.values()];
-  const render = Promise.allSettled(preceding).then(() => engrave(arrangement, systems)).catch(error => {
-    arrangement.engravings.delete(systems);
+  const render = Promise.allSettled(preceding).then(() => engrave(arrangement, systems, legacyLayout)).catch(error => {
+    arrangement.engravings.delete(key);
     throw error;
   });
-  arrangement.engravings.set(systems, render);
+  arrangement.engravings.set(key, render);
   return render;
 }
 
-async function engrave(arrangement: Arrangement, systems: SystemsPerPage): Promise<Engraving> {
+async function engrave(arrangement: Arrangement, systems: SystemsPerPage, legacyLayout: boolean): Promise<Engraving> {
   const document = new DOMParser().parseFromString(arrangement.xml, 'application/xml');
+  const { staves } = arrangement.practice;
   if (!arrangement.practice.marks.length) addLetters(document, arrangement.chart.sections);
-  applyLayout(document, arrangement.layout, systems);
+  applyLayout(document, arrangement.layout, systems, staves.filter(staff => staff.visible).length, legacyLayout);
   const file = new File([new XMLSerializer().serializeToString(document)], 'Practice.mscx');
   const score = await openMuseScore(file);
   try {
-    const pdf = await score.savePdf();
-    const layout = await score.measurePositions();
-    const names = arrangement.practice.staves.filter(staff => staff.visible).map(staff => staff.label);
-    const systems = await readSystems(score, layout, names);
-    return { pdf: new Blob([new Uint8Array(pdf)], { type: 'application/pdf' }), chart: { ...arrangement.chart, systems } };
+    let layout = await score.measurePositions();
+    if (systems === 2 && !legacyLayout) {
+      // Read the engine's internal units once and adjust them proportionally.
+      // Relayout on the same instance, without reloading the score or worker.
+      for (let i = 0; !pairedSystems(layout, arrangement.layout); i++) {
+        if (i >= 4) throw new Error('This score needs more space. Use one system per page.');
+        const { spatium } = await score.getStyleValues(['spatium']);
+        if (!(spatium > 0) || !await score.setStyleValues({ spatium: spatium * 0.9 })) {
+          throw new Error('The score spacing could not be adjusted.');
+        }
+        await score.relayout();
+        layout = await score.measurePositions();
+      }
+    }
+    return await exportScore(score, layout, arrangement.chart, staves);
   } finally { score.destroy(false); }
+}
+
+async function exportScore(
+  score: NativeScore, layout: NativeMeasurePositions, chart: Arrangement['chart'], staves: Arrangement['practice']['staves'],
+  original?: Blob,
+): Promise<Engraving> {
+  const names = [...new Set(staves.map(staff => staff.label))];
+  const systems = await readSystems(score, layout, names);
+  const pdf = original ?? await exportMuseScorePdf(score);
+  return { pdf, chart: { ...chart, systems } };
 }

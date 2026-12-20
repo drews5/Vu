@@ -298,26 +298,71 @@ export function intersectsInk(stroke: DrawStroke, path: Point[], aspect: number,
   return false;
 }
 
-function compactStroke(stroke: DrawStroke) {
+// Finished strokes are immutable. Only encode new points after a pen lift.
+const packed = new WeakMap<DrawStroke, Omit<DrawStroke, 'points' | 'weights'> & { packed: string }>();
+
+export function compactStroke(stroke: DrawStroke) {
   if (!stroke.weights || !stroke.aspect) return stroke;
+  const cached = packed.get(stroke);
+  if (cached) return cached;
   const { points, weights, ...meta } = stroke;
   const coord = (n: number) => clamp(Math.round(n * 10000), 0, 10000).toString(36).padStart(3, '0');
-  return { ...meta, packed: points.map(([x,y],i) => coord(x) + coord(y) + weights[i]).join('') };
+  const result = { ...meta, packed: points.map(([x,y],i) => coord(x) + coord(y) + weights[i]).join('') };
+  packed.set(stroke, result);
+  return result;
+}
+
+// Apply only the local additions and removals. A second tab may have
+// marked a different measure or erased a stroke since this score opened.
+export function mergeInk(before: DrawStroke[], next: DrawStroke[], latest: DrawStroke[]) {
+  const original = new Set(before.map(stroke => stroke.id));
+  const keep = new Set(next.map(stroke => stroke.id));
+  const ids = new Set(latest.map(stroke => stroke.id));
+  const merged = latest.filter(stroke => !original.has(stroke.id) || keep.has(stroke.id));
+  for (const stroke of next) {
+    if (!original.has(stroke.id) && !ids.has(stroke.id)) merged.push(stroke);
+  }
+  return merged;
 }
 
 export function useInkStore(songId: string) {
-  const { read, save } = usePracticeSettings();
-  const [strokes, setStrokes] = useState<DrawStroke[]>(() => normalizeDrawStrokes(read('cues:' + songId, null)));
+  const { read, save, sync } = usePracticeSettings();
+  const key = 'cues:' + songId;
+  const [initial] = useState(() => read<unknown>(key, null));
+  const [strokes, setStrokes] = useState(() => normalizeDrawStrokes(initial));
+  const committed = useRef({ raw: initial, strokes });
   const current = useRef(strokes);
   const erased = useRef(false);
+  // Another tab can change the same page, or a slow reconnect can deliver
+  // the account's ink after the score is visible. Do not interrupt an eraser
+  // gesture. Its final commit will merge any intervening changes below.
+  useEffect(() => {
+    if (!sync) return;
+    function refresh() {
+      if (erased.current) return;
+      const raw = read<unknown>(key, null);
+      if (raw === committed.current.raw) return;
+      const latest = normalizeDrawStrokes(raw);
+      committed.current = { raw, strokes: latest };
+      current.current = latest;
+      setStrokes(latest);
+    }
+    const unsubscribe = sync.subscribe(refresh);
+    refresh();
+    return unsubscribe;
+  }, [sync, key, read]);
   const persist = useCallback((next: DrawStroke[]) => {
+    const latest = read<unknown>(key, null);
+    if (latest && latest !== committed.current.raw) {
+      next = mergeInk(committed.current.strokes, next, normalizeDrawStrokes(latest));
+    }
     current.current = next; setStrokes(next); erased.current = false;
-    let packed = next.map(compactStroke);
-    // Account setting size is currently capped at 30 KB. Keep legacy policy,
-    // but compact new ink so far more samples fit within the same allowance.
-    while (JSON.stringify({ strokes: packed }).length > 28500 && packed.length > 1) packed = packed.slice(1);
-    save('cues:' + songId, { strokes: packed });
-  }, [songId, save]);
+    // Keep every stroke, including on dense pages. Any declined server save
+    // remains visible on this device and is surfaced by PracticeSyncStatus.
+    const raw = { strokes: next.map(compactStroke) };
+    committed.current = { raw, strokes: next };
+    save(key, raw);
+  }, [key, read, save]);
   const add = useCallback((stroke: DrawStroke) => persist([...current.current, stroke]), [persist]);
   const erase = useCallback((page: number, path: Point[], aspect: number, radius: number) => {
     const next = current.current.filter(s => s.page !== page || !intersectsInk(s, path, aspect, radius));

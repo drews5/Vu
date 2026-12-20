@@ -1,5 +1,6 @@
 import type { Rehearsal } from '../memberHub/api';
 import { rehearsalCategory } from '../memberHub/rehearsalTypes';
+import { rehearsalRange } from '../memberHub/rehearsalCalendarFile';
 import { formatTime, type Song } from './catalog';
 
 export type PracticeBookmark = {
@@ -48,10 +49,21 @@ function normalizeTitle(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
-export function nextTargetRehearsal(rehearsals: Rehearsal[], todayIso: string): Rehearsal | undefined {
+// Use the calendar's Central time conversion, including DST. A free-form time
+// such as "TBD" must stay visible for the whole day. Handle two practices on
+// one day in time order even if the director entered them in reverse.
+export function upcomingRehearsals(rehearsals: Rehearsal[], todayIso: string, now = Date.now()): Rehearsal[] {
   return rehearsals
-    .filter(item => item.day >= todayIso && rehearsalCategory(item) === 'rehearsal')
-    .sort((a, b) => a.day.localeCompare(b.day))[0];
+    .filter(item => item.day >= todayIso)
+    .map(item => ({ item, range: rehearsalRange(item) }))
+    .filter(({ item, range }) => item.day !== todayIso || !range || range.end.getTime() > now)
+    .sort((a, b) => a.item.day.localeCompare(b.item.day) ||
+      (a.range?.start.getTime() ?? Number.MAX_SAFE_INTEGER) - (b.range?.start.getTime() ?? Number.MAX_SAFE_INTEGER))
+    .map(row => row.item);
+}
+
+export function nextTargetRehearsal(rehearsals: Rehearsal[], todayIso: string, now = Date.now()): Rehearsal | undefined {
+  return upcomingRehearsals(rehearsals, todayIso, now).find(item => rehearsalCategory(item) === 'rehearsal');
 }
 
 export function parseRehearsalTargets(rehearsal: Rehearsal | undefined, songs: Song[]): RehearsalTargetItem[] {

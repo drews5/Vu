@@ -1,6 +1,4 @@
-import { readMuseScore } from './museScore';
-import { exportMuseScorePdf, openMuseScore } from './museScorePdf';
-import { nativePianoTracks } from './museScoreMidi';
+import { rehearsalArrangement } from './rehearsalArrangement';
 import type { PracticeAudioRequest } from './practiceAudio';
 import { loadPianoSamples } from './pianoSamples';
 import type { MusicFile } from './catalog';
@@ -37,54 +35,46 @@ async function generateAudio(request: PracticeAudioRequest, baseName: string, re
 
 export async function prepareMuseScoreUpload(
   source: File,
-  options: { needsScore: boolean; maximumFileBytes: number; availableBytes: number; availableFiles: number },
+  options: { item: MusicFile; needsScore: boolean; needsAudio: boolean; maximumFileBytes: number; availableBytes: number; availableFiles: number },
   report: (message: string) => void,
 ) {
-  report('Reading the MuseScore file.');
-  const practice = await readMuseScore(source.name, await source.arrayBuffer());
-  const native = await openMuseScore(source);
-  let tracks: PracticeAudioRequest['tracks'];
-  try {
-    tracks = nativePianoTracks(await native.saveMidi(false, false), practice.staves);
-  } finally {
-    native.destroy(false);
-  }
-  const partCount = Object.keys(tracks).length;
-  if (!partCount) throw new Error('No playable notes were found in the MuseScore file.');
-  if (partCount + 1 + Number(options.needsScore) > options.availableFiles) {
+  report('Preparing the score and parts…');
+  const { practice, tracks, originalPdf } = await rehearsalArrangement(options.item, 2, {
+    file: source, exportOriginal: options.needsScore,
+  });
+  const partCount = tracks ? Object.keys(tracks).length : 0;
+  if (options.needsAudio && !partCount) throw new Error('No playable notes were found. Add recorded tracks or try a different score.');
+  if ((options.needsAudio ? partCount + 1 : 0) + Number(options.needsScore) > options.availableFiles) {
     throw new Error('The generated score and tracks exceed the song’s 48-file limit.');
   }
   const seconds = practice.chart.times.at(-1)! + .32;
-  if (seconds <= 0 || !Number.isFinite(seconds)) throw new Error('The score does not have a valid duration.');
+  if (options.needsAudio && (seconds <= 0 || !Number.isFinite(seconds))) throw new Error('The score does not have a valid duration.');
   const baseName = practice.title.replace(/[\u0000-\u001f<>:"/\\|?*]/g, ' ').trim().slice(0, 86) || 'Rehearsal';
   const files: GeneratedFile[] = [];
   let budget = options.availableBytes;
   let scoreWarning = '';
   if (options.needsScore) {
-    report('Engraving the original score with MuseScore 4.');
-    try {
-      const pdf = await exportMuseScorePdf(source);
-      if (pdf.size > options.maximumFileBytes || pdf.size >= budget) throw new Error('PDF exceeds upload limits');
-      files.push({ file: new File([pdf], baseName + ' - MuseScore.pdf', { type: 'application/pdf' }), kind: 'score', label: 'Full score' });
-      budget -= pdf.size;
-    } catch (error) {
-      console.warn('MuseScore PDF export failed', error);
-      scoreWarning = 'The MuseScore PDF could not be generated. Add the matching PDF exported from MuseScore before publishing.';
+    if (originalPdf && originalPdf.size <= options.maximumFileBytes && originalPdf.size <= budget) {
+      const file = new File([originalPdf], baseName + ' - MuseScore.pdf', { type: 'application/pdf' });
+      files.push({ file, kind: 'score', label: 'Full score' });
+      budget -= originalPdf.size;
+    } else scoreWarning = 'Add a matching PDF before publishing. An automatic copy could not be created within the upload limits.';
+  }
+  if (options.needsAudio && tracks) {
+    const perTrack = Math.min(options.maximumFileBytes, Math.floor(budget / (partCount + 1)));
+    const sampleRate = Math.min(44100, Math.floor((perTrack - 46) / (2 * seconds)));
+    if (sampleRate < 12000) {
+      throw new Error('This score is too long for the song’s upload limits. Try splitting it into shorter scores.');
     }
+    report('Preparing the piano parts…');
+    const samples = await loadPianoSamples(tracks, sampleRate, report);
+    files.push(...await generateAudio({ tracks, seconds, sampleRate, samples }, baseName, report));
   }
-  const perTrack = Math.min(options.maximumFileBytes, Math.floor(budget / (partCount + 1)));
-  const sampleRate = Math.min(44100, Math.floor((perTrack - 46) / (2 * seconds)));
-  if (sampleRate < 12000) {
-    throw new Error('This score is too long for the song’s upload limits. Try splitting it into shorter scores.');
-  }
-  report('Loading acoustic grand piano samples.');
-  const samples = await loadPianoSamples(tracks, sampleRate, report);
-  files.push(...await generateAudio({ tracks, seconds, sampleRate, samples }, baseName, report));
   return {
     files,
     title: practice.title,
     sections: practice.chart.sections,
     scoreWarning,
-    linearPlayback: practice.repeatEnds.size > 0 || practice.hasJumps,
+    linearPlayback: options.needsAudio && (practice.repeatEnds.size > 0 || practice.hasJumps),
   };
 }

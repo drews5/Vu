@@ -8,7 +8,7 @@ import type { DrawTool, DynamicKind, MeasureDynamicMark } from './director';
 import { InkLayer, useInkInput, useInkStore } from './ink';
 import { useScorePinch } from './useScorePinch';
 import {
-  CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
+  CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay, ScoreMenu,
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
 import type { PracticeBookmark } from './targets';
@@ -397,18 +397,16 @@ export function PartScore({
         <div
           className="vu-corner-page-wrap"
           ref={sectionMenuRef}
-          onMouseEnter={() => setSectionMenuOpen(true)}
-          onMouseLeave={() => setSectionMenuOpen(false)}
         >
-          <button type="button" className="vu-corner-page" aria-label="Jump to section"
+          <button type="button" className="vu-corner-page" aria-label="Jump to section" aria-haspopup="menu" disabled={!chart.sections.length}
             aria-expanded={sectionMenuOpen} onClick={() => setSectionMenuOpen(o => !o)}>
             <span>{activeSection}</span>
             <ChevronDown size={11} aria-hidden="true" />
           </button>
           {sectionMenuOpen && chart.sections.length > 0 && (
-            <div className="vu-corner-menu" role="menu">
+            <ScoreMenu label="Jump to section" close={() => setSectionMenuOpen(false)}>
               {chart.sections.map(([start, label]) => (
-                <button key={start + ':' + label} type="button" role="menuitem"
+                <button key={start + ':' + label} type="button" role="menuitem" tabIndex={-1} aria-current={activeSection === label ? 'true' : undefined}
                   onClick={() => {
                     changeFollow(false);
                     scrollToMeasureCell(start);
@@ -418,7 +416,7 @@ export function PartScore({
                   <span>m. {start}</span>
                 </button>
               ))}
-            </div>
+            </ScoreMenu>
           )}
         </div>
 
@@ -457,14 +455,12 @@ export function PartScore({
       <div
         className="vu-corner-zoom-wrap"
         ref={zoomMenuRef}
-        onMouseEnter={() => setZoomMenuOpen(true)}
-        onMouseLeave={() => setZoomMenuOpen(false)}
       >
-        <div className="vu-corner-zoom" aria-label="Zoom">
+        <div className="vu-corner-zoom" role="group" aria-label="Zoom">
           <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(70, v - 15))} disabled={zoom <= 70}>
             <Minus size={14} aria-hidden="true" />
           </button>
-          <button type="button" className="vu-zoom-percent-btn" aria-label="Choose zoom percentage"
+          <button type="button" className="vu-zoom-percent-btn" aria-label="Choose zoom percentage" aria-haspopup="menu"
             aria-expanded={zoomMenuOpen} onClick={() => setZoomMenuOpen(o => !o)}>
             {zoom}%
           </button>
@@ -473,14 +469,14 @@ export function PartScore({
           </button>
         </div>
         {zoomMenuOpen && (
-          <div className="vu-corner-menu is-right" role="menu">
+          <ScoreMenu label="Zoom presets" right close={() => setZoomMenuOpen(false)}>
             {ZOOM_PRESETS.map(preset => (
-              <button key={preset} type="button" role="menuitem" aria-current={preset === zoom ? 'true' : undefined}
+              <button key={preset} type="button" role="menuitem" tabIndex={-1} aria-current={preset === zoom ? 'true' : undefined}
                 onClick={() => { setZoom(preset); setZoomMenuOpen(false); }}>
                 {preset === 100 ? '100% (Fit)' : `${preset}%`}
               </button>
             ))}
-          </div>
+          </ScoreMenu>
         )}
       </div>
 
@@ -611,7 +607,7 @@ export function PartScore({
           {effectiveDrawMode && (
             <div
               className="vu-draw-capture"
-              aria-label="Drawing surface"
+              role="group" aria-label="Drawing surface"
             />
           )}
         </div>

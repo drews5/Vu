@@ -4,6 +4,7 @@ import { GlobalHaptics } from './components/GlobalHaptics';
 import { HelmetProvider } from 'react-helmet-async';
 import { springShowcasePath } from './utils/eventRoutes';
 import { isStandaloneApp } from './utils/standaloneApp';
+import { RoomOpening } from './rehearsal/RoomOpening';
 import currentShowcase from './data/currentShowcase.json';
 
 const PublicLayout = lazy(() => import('./components/PublicLayout'));
@@ -14,7 +15,8 @@ const About = lazy(() => import('./pages/About').then(m => ({ default: m.About }
 const Members = lazy(() => import('./pages/Members').then(m => ({ default: m.Members })));
 const Media = lazy(() => import('./pages/Media').then(m => ({ default: m.Media })));
 const MemberHub = lazy(() => import('./pages/MemberHub').then(m => ({ default: m.MemberHub })));
-const Rehearsal = lazy(() => import('./pages/Rehearsal').then(m => ({ default: m.Rehearsal })));
+const room = () => import('./pages/Rehearsal');
+const Rehearsal = lazy(() => room().then(m => ({ default: m.Rehearsal })));
 const Program = lazy(() => import('./pages/Program').then(m => ({ default: m.Program })));
 const Donate = lazy(() => import('./pages/Donate').then(m => ({ default: m.Donate })));
 const Merch = lazy(() => import('./pages/Merch').then(m => ({ default: m.Merch })));
@@ -105,6 +107,29 @@ function AppContent() {
   const launchRehearsal = location.pathname === '/' && homeLaunchKey === location.key;
   const path = launchRehearsal ? '/rehearsal' : location.pathname.replace(/\/$/, '');
   const hideHeaderFooter = ['/merch', '/rehearsal', '/alumni/all-for-us', '/s'].includes(path);
+  const practice = path === '/rehearsal' || path === '/alumni/all-for-us';
+
+  // An intentional hover, focus or tap on a practice link can download the
+  // room UI while the hub is still open. Never prefetch private song data.
+  useEffect(() => {
+    if (path !== '/s') return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || connection?.effectiveType?.includes('2g')) return;
+    const stop = () => {
+      document.removeEventListener('pointerdown', warm);
+      document.removeEventListener('pointermove', warm);
+      document.removeEventListener('focusin', warm);
+    };
+    function warm(event: Event) {
+      if (!(event.target instanceof Element) || !event.target.closest('a[href^="/rehearsal"]')) return;
+      stop();
+      void room().then(module => module.loadPlayer()).catch(() => {});
+    }
+    document.addEventListener('pointerdown', warm);
+    document.addEventListener('pointermove', warm);
+    document.addEventListener('focusin', warm);
+    return stop;
+  }, [path]);
 
   const routes = (
     <Routes location={location} key={location.pathname}>
@@ -134,8 +159,8 @@ function AppContent() {
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
-  const fallback = hideHeaderFooter
-    ? <div className="grid min-h-[60dvh] place-items-center text-[#2e4c6d]" role="status">Opening {path === '/s' ? 'Member Hub' : path === '/merch' ? 'merch' : 'practice'}…</div>
+  const fallback = practice ? <RoomOpening /> : hideHeaderFooter
+    ? <div className="grid min-h-[60dvh] place-items-center text-[#2e4c6d]" role="status">Opening {path === '/s' ? 'Member Hub' : 'merch'}…</div>
     : <PageLoader />;
 
   return (

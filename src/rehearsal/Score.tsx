@@ -10,7 +10,7 @@ import {
   type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark, type NoteSpot,
 } from './director';
 import {
-  CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay,
+  CornerDrawControl, CornerMeasureControl, FloatingMeasureOverlay, ScoreMenu,
   HIGHLIGHT_COLORS, PEN_COLORS, measureTapAnchor, useMeasureDragLoop, type MeasureSelection,
 } from './scoreControls';
 import { usePracticeSettings } from './settings';
@@ -58,6 +58,7 @@ const isUiOverlayTarget = (target: EventTarget | null) =>
   Boolean(target.closest('.vu-measure-pill-wrap, .vu-note-spot, .vu-corner-left-bar, .vu-corner-page-wrap, .vu-corner-draw-wrap, .vu-corner-zoom-wrap, .vu-corner-measure-wrap, .vu-draw-toolbar, .vu-drag-loop-badge'));
 
 type PageProps = {
+  opening?: string;
   pdf: PDFDocumentProxy;
   page: number;
   viewport: HTMLDivElement | null;
@@ -94,7 +95,7 @@ type PageProps = {
 };
 
 const ScorePage = memo(function ScorePage({
-  pdf, page, viewport, register, systems, activeMeasure, selectedMeasure,
+  opening, pdf, page, viewport, register, systems, activeMeasure, selectedMeasure,
   loopMeasures, pendingLoopMeasure, dragLoopMeasures, flaggedMeasures, mdMarksByMeasure, showMdMarks,
   heatmapOn, heatByMeasure, maxHeat, heatmapSpots,
   noteSpots, pageStrokes, part, pinNoteMode,
@@ -105,6 +106,7 @@ const ScorePage = memo(function ScorePage({
   const [visible, setVisible] = useState(page === 1);
   const [aspect, setAspect] = useState(612 / 792);
   const [failed, setFailed] = useState(false);
+  const [painted, setPainted] = useState(false);
   const node = useRef<HTMLElement | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const ink = useInkInput({ page, tool: drawTool, color: drawColor, penDetected, pinNoteMode,
@@ -162,7 +164,7 @@ const ScorePage = memo(function ScorePage({
       output.height = Math.ceil(view.height);
       const render = pageData.render({ canvasContext: context, viewport: view });
       cancel = () => render.cancel();
-      try { await render.promise; }
+      try { await render.promise; if (opening && alive) setPainted(true); }
       catch (error) {
         if (alive && (!(error instanceof Error) || error.name !== 'RenderingCancelledException')) setFailed(true);
       }
@@ -189,7 +191,7 @@ const ScorePage = memo(function ScorePage({
       observer.disconnect();
       viewport?.removeEventListener('vu-score-pinch-end', update);
     };
-  }, [pdf, page, visible, viewport, failed]);
+  }, [pdf, page, visible, viewport, failed, opening]);
 
   function getCoords(clientX: number, clientY: number): [number, number] | null {
     const host = node.current;
@@ -229,6 +231,7 @@ const ScorePage = memo(function ScorePage({
         onClick={event => { event.stopPropagation(); setFailed(false); }}>Retry</button></p> :
         visible && <canvas ref={canvas} aria-label={'Sheet music, page ' + page} role="img" />}
 
+      {opening && !painted && !failed && <img className="vu-first-sheet" src={opening} alt="" />}
       {visible && (
         <svg className="vu-score-svg" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
           {systems.map(system => {
@@ -389,7 +392,7 @@ const ScorePage = memo(function ScorePage({
       {effectiveDrawMode && (
         <div
           className="vu-draw-capture"
-          aria-label="Drawing surface"
+          role="group" aria-label="Drawing surface"
         />
       )}
     </figure>
@@ -397,6 +400,7 @@ const ScorePage = memo(function ScorePage({
 });
 
 type ScoreProps = {
+  opening?: string;
   songId: string;
   file: MusicFile;
   chart?: Chart;
@@ -435,7 +439,7 @@ const estimate = (page: number, pages: number, duration: number) => duration * (
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 export function Score({
-  songId, file, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
+  opening, songId, file, chart, part, measure, loopMeasures, pendingLoopMeasure, bookmarks, mdMarks, showMdMarks,
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
   onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange,
@@ -875,8 +879,6 @@ export function Score({
           <div
             className="vu-corner-page-wrap"
             ref={pageMenuRef}
-            onMouseEnter={() => setPageMenuOpen(true)}
-            onMouseLeave={() => setPageMenuOpen(false)}
           >
             <button
               type="button"
@@ -886,16 +888,17 @@ export function Score({
               aria-haspopup="menu"
               onClick={() => setPageMenuOpen(open => !open)}
             >
+              <span className="vu-tool-name">Page</span>
               <span className="vu-position-count">{page}<span className="vu-position-total">/{count}</span></span>
               <ChevronDown size={11} aria-hidden="true" />
             </button>
             {pageMenuOpen && (
-              <div className="vu-corner-menu" role="menu" aria-label="Jump to page">
+              <ScoreMenu label="Jump to page" close={() => setPageMenuOpen(false)}>
                 {pageOptions.map(opt => (
                   <button
                     key={opt.page}
                     type="button"
-                    role="menuitem"
+                    role="menuitem" tabIndex={-1}
                     aria-current={opt.page === page ? 'page' : undefined}
                     onClick={() => scrollToPageElement(opt.page)}
                   >
@@ -903,7 +906,7 @@ export function Score({
                     {opt.section && <span>{opt.section}</span>}
                   </button>
                 ))}
-              </div>
+              </ScoreMenu>
             )}
           </div>
         )}
@@ -940,17 +943,15 @@ export function Score({
       <div
         className="vu-corner-zoom-wrap"
         ref={zoomMenuRef}
-        onMouseEnter={() => setZoomMenuOpen(true)}
-        onMouseLeave={() => setZoomMenuOpen(false)}
       >
-        <div className="vu-corner-zoom" aria-label="Zoom">
+        <div className="vu-corner-zoom" role="group" aria-label="Zoom">
           <button type="button" aria-label="Zoom out" onClick={() => setZoom(v => Math.max(60, v - 15))} disabled={zoom <= 60}>
             <Minus size={14} aria-hidden="true" />
           </button>
           <button
             type="button"
             className="vu-zoom-percent-btn"
-            aria-label="Choose zoom percentage"
+            aria-label="Choose zoom percentage" aria-haspopup="menu"
             aria-expanded={zoomMenuOpen}
             onClick={() => setZoomMenuOpen(open => !open)}
           >
@@ -961,19 +962,19 @@ export function Score({
           </button>
         </div>
         {zoomMenuOpen && (
-          <div className="vu-corner-menu is-right" role="menu" aria-label="Zoom presets">
+          <ScoreMenu label="Zoom presets" right close={() => setZoomMenuOpen(false)}>
             {ZOOM_PRESETS.map(preset => (
               <button
                 key={preset}
                 type="button"
-                role="menuitem"
+                role="menuitem" tabIndex={-1}
                 aria-current={preset === zoom ? 'true' : undefined}
                 onClick={() => { setZoom(preset); setZoomMenuOpen(false); }}
               >
                 {preset === 100 ? '100% (Fit)' : `${preset}%`}
               </button>
             ))}
-          </div>
+          </ScoreMenu>
         )}
       </div>
 
@@ -1070,7 +1071,7 @@ export function Score({
         tabIndex={0}
         aria-label="Scroll through score"
       >
-        {!count && <p className="vu-score-message" role="status">{failure ? <>Couldn’t load the score. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> <a href={fileUrl(file.key)} target="_blank" rel="noreferrer">Open PDF</a></> : 'Loading score…'}</p>}
+        {!count && (failure ? <p className="vu-score-message" role="alert">Couldn’t load the score. <button type="button" onClick={() => setAttempt(n => n + 1)}>Retry</button> <a href={fileUrl(file.key)} target="_blank" rel="noreferrer">Open PDF</a></p> : opening ? <img className="vu-first-sheet" src={opening} alt="First page of the score" /> : <div className="vu-score-placeholder" role="status" aria-label="Opening score" />)}
         {pdf && <div className="vu-score-paper" style={{ '--score-zoom': zoom / 100 } as React.CSSProperties}>
           {Array.from({ length: count }, (_, index) => {
             const pageNum = index + 1;
@@ -1078,6 +1079,7 @@ export function Score({
               <ScorePage
                 key={pageNum}
                 page={pageNum}
+                opening={index === 0 ? opening : undefined}
                 pdf={pdf}
                 viewport={viewport}
                 register={register}

@@ -7,7 +7,7 @@ import {
   localEventsCatalog,
   mergeWithLocalEvents,
 } from '../utils/eventRoutes';
-import { loadSupabase } from '../utils/loadSupabase';
+import { loadMemberDatabase } from '../utils/loadMemberDatabase';
 
 export type HubEvent = {
   id: string;
@@ -85,7 +85,7 @@ export function getLocalHubEvents(): HubEvent[] {
 
 export async function fetchHubEvents(signal?: AbortSignal): Promise<HubEvent[]> {
   try {
-    const client = await loadSupabase();
+    const client = await loadMemberDatabase();
     let query = client
       .from('events')
       .select('id, slug, date, display_time, title, location, address, description')

@@ -1,12 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CalendarDays, Headphones, LockKeyhole,
-  PanelLeftClose, PanelLeftOpen, Pencil, Plus, Repeat2, Search, Star,
+  LayoutGrid, PanelLeftClose, PanelLeftOpen, Plus, X,
 } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
-import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, matchesSong, resetCatalog, songParam, songSlug, type Song } from '../rehearsal/catalog';
+import { alumniSong, fetchSongs, findSongByParam, formatPartLabel, resetCatalog, songParam, songSlug, type Song } from '../rehearsal/catalog';
 import { appendRecap, endSession, HubError, readHub, readPracticeData, readRehearsals, setMemberView as updateMemberView, type Rehearsal as RehearsalEvent } from '../memberHub/api';
 import { centralDate } from '../memberHub/upcomingEvents';
 import { AccountMenu } from '../memberHub/AccountMenu';
@@ -14,10 +14,18 @@ import { readMemberId, readMemberSession, saveMemberSession, watchSession } from
 import { PracticeSettings, createPracticeSettings, usePracticeSettings } from '../rehearsal/settings';
 import type { MemberDirectorInfo } from '../rehearsal/Player';
 import { defaultPartForMember, isMusicDirectorRole, isUsageStatsRole, officerTitleForMember } from '../rehearsal/memberPart';
-import { nextTargetRehearsal, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
+import { upcomingRehearsals, parseRehearsalTargets, type RehearsalTargetItem } from '../rehearsal/targets';
+import { rehearsalCategory } from '../memberHub/rehearsalTypes';
+import { readHubBootstrap } from '../memberHub/bootstrap';
+import { PracticeSyncStatus } from '../rehearsal/PracticeSyncStatus';
+import { RoomOpening } from '../rehearsal/RoomOpening';
+import { acceptOpenings, preloadScore, requestedOpenings } from '../rehearsal/scoreCache';
+import { PracticeLibrary, QueueControls } from '../rehearsal/PracticeLibrary';
+import { cleanQueue, prependPlan, queueKey, queueLimit, serializeQueue, type QueueItem } from '../rehearsal/practiceQueue';
 import '../styles/rehearsal.css';
+import '../rehearsal/room.css';
 
-const loadPlayer = () => import('../rehearsal/Player').then(module => ({ default: module.Player }));
+export const loadPlayer = () => import('../rehearsal/Player').then(module => ({ default: module.Player }));
 const Player = lazy(loadPlayer);
 const Upload = lazy(() => import('../rehearsal/Upload').then(module => ({ default: module.Upload })));
 
@@ -30,146 +38,46 @@ function fullscreenElement() {
   return document.fullscreenElement ?? (document as FullscreenDocument).webkitFullscreenElement;
 }
 
-const rehearsalDateFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-function startLibrary(token: string) {
-  // Start the independent reads together, even on a cold deep link. Never
-  // display catalog results until the member session has been checked.
-  const songs = fetchSongs();
-  const agenda = readRehearsals(token);
+function startLibrary(token: string, signal: AbortSignal) {
+  // Fetch the media catalog in parallel with the member snapshot. Older
+  // installations can still serve these reads individually during rollout.
+  const layout = requestedOpenings(token);
+  const bootstrap = readHubBootstrap(token, signal, 'practice', layout).then(snapshot => {
+    if (!signal.aborted) acceptOpenings(token, layout, snapshot.openings);
+    return snapshot;
+  });
+  const songs = fetchSongs(signal, bootstrap.then(data => data.removedSongIds));
+  function missingSnapshot(error: unknown) {
+    return !signal.aborted && error instanceof HubError && error.code === 'PGRST202';
+  }
+  const agenda = bootstrap.then(data => data.rehearsals).catch(error => {
+    if (!missingSnapshot(error)) throw error;
+    return readRehearsals(token);
+  });
+  const account = bootstrap.then(({ practice, hub }) => [practice, hub] as const).catch(error => {
+    if (!missingSnapshot(error)) throw error;
+    return Promise.all([readPracticeData(token), readHub(token)]).then(([practice, hub]) => {
+      if (!practice.memberId || practice.memberId !== hub?.member?.id) {
+        throw new HubError('INVALID_BOOTSTRAP', 'Couldn’t read this account.');
+      }
+      return [practice, hub] as const;
+    });
+  });
+  // Auth may finish after a media failure or a route change. Workspace
+  // handles the original promises as soon as access is established.
   void songs.catch(() => {});
   void agenda.catch(() => {});
   void loadPlayer().catch(() => {});
-  return { songs, agenda };
+  void import('../rehearsal/Score').catch(() => {});
+  return { songs, agenda, account };
 }
 
-function SongList({
-  songs, selected, canAddSong, openSong, openTarget, openUpload, onEditSong, close, loading, error, reload, upcoming, mobileOpen,
-}: {
-  songs: Song[];
-  selected?: string;
-  canAddSong: boolean;
-  openSong: (id: string) => void;
-  openTarget: (target: RehearsalTargetItem, autoLoop: boolean) => void;
-  openUpload: () => void;
-  onEditSong?: (song: Song) => void;
-  close: () => void;
-  loading: boolean;
-  error: string;
-  reload: () => void;
-  upcoming?: RehearsalEvent;
-  mobileOpen: boolean;
-}) {
-  const [search, setSearch] = useState('');
-  const [onlyStarred, setOnlyStarred] = useState(false);
-  const [stars, setStars] = useState<Record<string, boolean>>({});
-  const { read, save } = usePracticeSettings();
-  const starred = (id: string) => stars[id] ?? read('star:' + id, false);
-  function toggleStar(id: string) {
-    const next = !starred(id);
-    save('star:' + id, next);
-    setStars(current => ({ ...current, [id]: next }));
-  }
-
-  const targets = useMemo(() => parseRehearsalTargets(upcoming, songs), [upcoming, songs]);
-  const groups = Array.from(new Set(songs.map(song => song.collection))).sort((a, b) =>
-    Number(b === 'Fall 2026') - Number(a === 'Fall 2026') || a.localeCompare(b));
-  const normalized = search.trim();
-  const matches = songs.filter(song => (!onlyStarred || starred(song.id)) && matchesSong(song, normalized));
-  const grouped = new Map<string, Song[]>();
-  for (const song of matches) {
-    const list = grouped.get(song.collection) ?? [];
-    list.push(song);
-    grouped.set(song.collection, list);
-  }
-
-  return <aside className="vu-song-list" id="vu-library" aria-label="Song library"
-    role={mobileOpen ? 'dialog' : undefined} aria-modal={mobileOpen || undefined}>
-    <div className="vu-list-heading">
-      <h2>Songs <span className="vu-library-count">{matches.length}</span></h2>
-      <button type="button" className="vu-icon vu-close-list" aria-label="Hide songs" title="Hide songs" onClick={close}>
-        <PanelLeftClose size={19} />
-      </button>
-    </div>
-
-    {upcoming && targets.length > 0 && !normalized && !onlyStarred && (
-      <section className="vu-upcoming-box" aria-label="Next rehearsal targets">
-        <div className="vu-upcoming-head">
-          <span><CalendarDays size={13} /> {rehearsalDateFmt.format(new Date(upcoming.day + 'T00:00:00Z'))}</span>
-          <Link to={'/s?view=rehearsals&day=' + upcoming.day}>Schedule</Link>
-        </div>
-        {(upcoming.time || upcoming.room) && (
-          <p className="vu-upcoming-meta">{[upcoming.time, upcoming.room].filter(Boolean).join(' · ')}</p>
-        )}
-        <div className="vu-target-list">
-          {targets.map(target => (
-            <div className="vu-target-item" key={target.id}>
-              <button type="button" className="vu-target-open" onClick={() => openTarget(target, false)}>
-                <strong>{target.songLabel}</strong>
-                <span>{target.label}</span>
-              </button>
-              <button type="button" className="vu-target-loop" title={`Loop ${target.songLabel}`}
-                aria-label={`Loop ${target.songLabel} ${target.label}`} onClick={() => openTarget(target, true)}>
-                <Repeat2 size={13} />
-              </button>
-            </div>
-          ))}
-        </div>
-      </section>
-    )}
-
-    <div className="vu-library-tools">
-      <label className="vu-song-search">
-        <Search size={16} aria-hidden="true" />
-        <input type="search" aria-label="Search songs" placeholder="Find a song or part" value={search}
-          onChange={event => setSearch(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && matches.length === 1) openSong(matches[0].id);
-          }} />
-      </label>
-      <button type="button" className="vu-outline vu-star-filter" aria-pressed={onlyStarred}
-        title="Starred songs" aria-label="Starred songs" onClick={() => setOnlyStarred(!onlyStarred)}>
-        <Star size={17} fill={onlyStarred ? 'currentColor' : 'none'} />
-      </button>
-    </div>
-
-    <nav className="vu-song-groups" aria-label="Songs">
-      {groups.map(collection => {
-        const collectionSongs = grouped.get(collection) ?? [];
-        return collectionSongs.length > 0 && <div className="vu-song-group" key={collection}>
-          <h3>{collection}</h3>
-          {collectionSongs.map(song => <div className="vu-song-entry" key={song.id}>
-            <button type="button" aria-current={selected === song.id ? 'true' : undefined} onClick={() => openSong(song.id)}>
-              <span>{song.title}</span>
-            </button>
-            {canAddSong && onEditSong && (
-              <button className="vu-star-song" type="button" aria-label={`Edit ${song.title}`} title={`Edit ${song.title}`}
-                onClick={() => onEditSong(song)}>
-                <Pencil size={15} />
-              </button>
-            )}
-            <button className="vu-star-song" type="button" aria-pressed={starred(song.id)}
-              aria-label={`Star ${song.title}`} onClick={() => toggleStar(song.id)}>
-              <Star size={17} fill={starred(song.id) ? 'currentColor' : 'none'} />
-            </button>
-          </div>)}
-        </div>;
-      })}
-      {loading && <p role="status">Loading songs…</p>}
-      {error && <div className="vu-list-error" role="alert"><p>{error}</p><button type="button" onClick={reload}>Try again</button></div>}
-      {!matches.length && !loading && !error && <div className="vu-list-error" role="status">
-        <p>{normalized ? 'No matching songs.' : onlyStarred ? 'Star songs to find them here.' : 'No songs yet.'}</p>
-        {(normalized || onlyStarred) && <button type="button" onClick={() => { setOnlyStarred(false); setSearch(''); }}>Show all songs</button>}
-      </div>}
-    </nav>
-    {canAddSong && (
-      <button type="button" className="vu-add-song" onClick={openUpload}><Plus size={18} /> Add song</button>
-    )}
-  </aside>;
-}
+const emptyQueue: QueueItem[] = [];
+const noSubscription = () => () => {};
 
 function Workspace({
   alumni, token, library, memberDefaultPart, memberInfo, accountStaff = false, memberView = false,
-  onToggleMemberView, onSignOut, fullscreen, toggleFullscreen,
+  onToggleMemberView, accountBusy, onSignOut, fullscreen, toggleFullscreen,
 }: {
   alumni: boolean;
   token?: string;
@@ -178,40 +86,81 @@ function Workspace({
   memberInfo?: MemberDirectorInfo;
   accountStaff?: boolean;
   memberView?: boolean;
+  accountBusy?: boolean;
   onToggleMemberView?: () => void;
   onSignOut?: () => void;
   fullscreen: boolean;
   toggleFullscreen: () => void;
 }) {
   const [params, setParams] = useSearchParams();
-  const { read: readSetting, save: saveSetting } = usePracticeSettings();
+  const { read: readSetting, save: saveSetting, sync } = usePracticeSettings();
   const [songs, setSongs] = useState<Song[]>([]);
   const [rehearsals, setRehearsals] = useState<RehearsalEvent[]>([]);
   const [loading, setLoading] = useState(!alumni);
   const [error, setError] = useState('');
   const [scheduleFailed, setScheduleFailed] = useState(false);
+  const [agendaReady, setAgendaReady] = useState(alumni);
+  const [planError, setPlanError] = useState('');
+  const [view, setView] = useState<'songs' | 'queue'>(() => params.get('queue') === '1' ? 'queue' : 'songs');
+  // An account may finish recovering after the player first mounts. Read
+  // the latest queue before editing, including changes from another tab.
+  const items = useSyncExternalStore(sync?.subscribe ?? noSubscription,
+    () => alumni ? emptyQueue : readSetting('score-part:queue', emptyQueue));
+  const activeKey = useSyncExternalStore(sync?.subscribe ?? noSubscription,
+    () => alumni ? '' : readSetting<string>('score-part:queue-active', ''));
+  const rows = useMemo(() => cleanQueue(items, songs), [items, songs]);
   const [reload, setReload] = useState(0);
   const [upload, setUpload] = useState(false);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
-  const [mobileList, setMobileList] = useState(false);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => readSetting('sidebar-open', true));
-  const savedPart = formatPartLabel(readSetting('part', '') || memberDefaultPart || 'Full');
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  const linkedDrawer = params.get('queue') === '1' || params.get('library') === '1';
+  const [mobileList, setMobileList] = useState(!alumni && compact && linkedDrawer);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => linkedDrawer || readSetting<boolean>('sidebar-open', true));
+  const storedPart = readSetting<unknown>('part', '');
+  const savedPart = formatPartLabel((typeof storedPart === 'string' && storedPart) || memberDefaultPart || 'Full');
   const [preferredPart, setPreferredPart] = useState(() => savedPart);
   const [pendingTarget, setPendingTarget] = useState<{
     songId: string;
     nonce: number;
+    startTime?: number;
     startMeasure?: number;
     endMeasure?: number;
     autoLoop?: boolean;
   }>();
   const listButton = useRef<HTMLButtonElement>(null);
-  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const restoreFocus = useCallback(() => {
+    (opener.current?.isConnected ? opener.current : listButton.current)?.focus();
+    opener.current = null;
+  }, []);
   useEffect(() => {
     const query = window.matchMedia('(max-width: 900px)');
     function changed() { setCompact(query.matches); setMobileList(false); }
     query.addEventListener('change', changed);
     return () => query.removeEventListener('change', changed);
   }, []);
+
+  useEffect(() => {
+    if (alumni || fullscreen || upload) return;
+    let frame = 0;
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== '/' || event.repeat || event.defaultPrevented || event.isComposing ||
+        event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]') ||
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role=dialog]:not(#vu-library)'))) return;
+      event.preventDefault();
+      opener.current ??= listButton.current;
+      setView('songs');
+      if (compact) setMobileList(true);
+      else setDesktopSidebarOpen(true);
+      frame = window.requestAnimationFrame(() => {
+        const search = document.querySelector<HTMLInputElement>('#vu-library input[type=search]');
+        search?.focus();
+        search?.select();
+      });
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => { window.removeEventListener('keydown', shortcut); window.cancelAnimationFrame(frame); };
+  }, [alumni, compact, fullscreen, upload]);
 
   const effectiveMemberInfo = useMemo(() => memberInfo && (memberView ? {
     ...memberInfo,
@@ -248,7 +197,9 @@ function Workspace({
     request.then(result => {
       if (!controller.signal.aborted) setSongs(result);
     }).catch(() => {
-      if (!controller.signal.aborted) setError('Couldn’t load the song library.');
+      if (!controller.signal.aborted) setError(navigator.onLine
+        ? 'Couldn’t reach the song library. Try again in a moment.'
+        : 'You’re offline. Connect to load the song library.');
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
@@ -260,19 +211,20 @@ function Workspace({
     let active = true;
     (library?.agenda ?? readRehearsals(token)).then(list => {
       if (active) { setRehearsals(list); setScheduleFailed(false); }
-    }).catch(() => { if (active) setScheduleFailed(true); });
+    }).catch(() => { if (active) setScheduleFailed(true); })
+      .finally(() => { if (active) setAgendaReady(true); });
     return () => { active = false; };
   }, [alumni, token, library]);
 
   useEffect(() => {
     if (!mobileList) return;
     const drawer = document.getElementById('vu-library');
-    drawer?.querySelector<HTMLButtonElement>('.vu-close-list')?.focus();
+    if (!drawer?.contains(document.activeElement)) drawer?.querySelector<HTMLButtonElement>('.vu-close-list')?.focus();
     function exit(event: KeyboardEvent) {
-      if (document.querySelector('dialog[open]')) return;
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (event.key === 'Escape') {
         setMobileList(false);
-        listButton.current?.focus();
+        restoreFocus();
       } else if (event.key === 'Tab' && drawer) {
         const controls = Array.from(drawer.querySelectorAll<HTMLElement>('a[href],button:enabled,input:enabled'));
         const first = controls[0];
@@ -285,15 +237,51 @@ function Workspace({
     }
     window.addEventListener('keydown', exit);
     return () => window.removeEventListener('keydown', exit);
-  }, [mobileList]);
+  }, [mobileList, restoreFocus]);
 
-  const requested = params.get('song') ?? readSetting('last-song', '');
+  useEffect(() => {
+    if (alumni || (params.get('queue') !== '1' && params.get('library') !== '1')) return;
+    setView(params.get('queue') === '1' ? 'queue' : 'songs');
+    if (compact) setMobileList(true);
+    else {
+      setDesktopSidebarOpen(true);
+      if (params.get('library') === '1') document.querySelector<HTMLInputElement>('#vu-library input[type=search]')?.focus();
+    }
+    const next = new URLSearchParams(params);
+    next.delete('queue');
+    next.delete('library');
+    setParams(next, { replace: true });
+  }, [params, setParams, compact, alumni]);
+
+  const planId = params.get('plan');
+  // An edit in another tab may update the saved queue or last-song setting.
+  // Keep this tab's active score in place until the singer navigates.
+  const [lastSong] = useState(() => readSetting<unknown>('last-song', ''));
+  const requested = params.get('song') ?? (typeof lastSong === 'string' ? lastSong : '');
   const matched = findSongByParam(songs, requested);
   const missingLink = !alumni && Boolean(params.get('song')) && !matched && songs.length > 0;
-  const song = alumni ? alumniSong : missingLink ? undefined : matched ?? songs[0];
-  const collections = ['Fall 2026', ...new Set(songs.map(item => item.collection).filter(name => name !== 'Fall 2026'))];
-  const today = centralDate();
-  const upcoming = useMemo(() => nextTargetRehearsal(rehearsals, today), [rehearsals, today]);
+  const song = alumni ? alumniSong : missingLink || planId ? undefined : matched ?? songs[0];
+  useLayoutEffect(() => { if (song) preloadScore(song); }, [song]);
+  const exact = rows.findIndex(row => row.id === song?.id && queueKey(row) === activeKey);
+  const current = exact >= 0 ? exact : rows.findIndex(row => row.id === song?.id && !row.start);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (alumni) return;
+    const refresh = () => { if (!document.hidden) setNow(Date.now()); };
+    const timer = window.setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [alumni]);
+  const today = centralDate(new Date(now));
+  const semester = (Number(today.slice(5, 7)) <= 6 ? 'Spring ' : 'Fall ') + today.slice(0, 4);
+  const collections = [...new Set([semester, ...songs.map(item => item.collection).filter(Boolean)])];
+  const planned = useMemo(() => upcomingRehearsals(rehearsals, today, now)
+    .filter(item => rehearsalCategory(item) === 'rehearsal'), [rehearsals, today, now]);
+  const upcoming = planned[0];
+  const targets = useMemo(() => parseRehearsalTargets(upcoming, songs), [upcoming, songs]);
   const consumedUrlTarget = useRef('');
 
   useEffect(() => {
@@ -303,45 +291,91 @@ function Workspace({
     const m = Number(params.get('m'));
     const end = Number(params.get('end'));
     const loop = params.get('loop') === '1';
-    const hasMeasure = Number.isInteger(m) && m > 0;
-    if (!hasMeasure && !loop) { consumedUrlTarget.current = ''; return; }
-    const key = `${song.id}:${hasMeasure ? m : ''}:${Number.isInteger(end) && end > 0 ? end : ''}:${loop}`;
+    const hasMeasure = Number.isSafeInteger(m) && m > 0;
+    const seconds = Number(params.get('t'));
+    const hasTime = !hasMeasure && Boolean(params.get('t')?.trim()) && Number.isFinite(seconds) && seconds >= 0;
+    if (!hasMeasure && !hasTime && !loop) { consumedUrlTarget.current = ''; return; }
+    const endMeasure = Number.isSafeInteger(end) && end >= (hasMeasure ? m : 1) ? end : undefined;
+    const key = `${song.id}:${hasMeasure ? m : hasTime ? 't' + seconds : ''}:${endMeasure ?? ''}:${loop}`;
     if (consumedUrlTarget.current === key) return;
     consumedUrlTarget.current = key;
     setPendingTarget({
       songId: song.id,
       nonce: Date.now(),
+      startTime: hasTime ? seconds : undefined,
       startMeasure: hasMeasure ? m : undefined,
-      endMeasure: Number.isInteger(end) && end > 0 ? end : undefined,
+      endMeasure,
       autoLoop: loop,
     });
   }, [alumni, params, song]);
 
-  function openSong(id: string, available = songs) {
+  function updateQueue(next: QueueItem[], restoreKey?: string) {
+    saveSetting('score-part:queue', serializeQueue(next));
+    if (activeKey && !next.some(item => queueKey(item) === activeKey)) saveSetting('score-part:queue-active', '');
+    if (restoreKey && !activeKey && next.some(item => item.id === song?.id && queueKey(item) === restoreKey)) {
+      saveSetting('score-part:queue-active', restoreKey);
+    }
+  }
+
+  function openSong(id: string, available = songs, entry?: QueueItem, replace = false) {
+    setPlanError('');
     const target = findSongByParam(available, id);
     const paramValue = target ? songParam(target, available) : id;
+    const key = queueKey(entry ?? { id: target?.id ?? id });
+    if (entry || activeKey) saveSetting('score-part:queue-active', key);
     saveSetting('last-song', target?.id ?? id);
-    setParams({ song: paramValue }, { replace: false });
-    if (mobileList) listButton.current?.focus();
+    if (!entry) setPendingTarget(undefined);
+    setParams({ song: paramValue }, { replace });
+    if (mobileList) restoreFocus();
     setMobileList(false);
   }
 
-  function openTarget(target: RehearsalTargetItem, autoLoop: boolean) {
-    if (!target.song) return;
+  function select(entry: QueueItem, autoLoop = false, replace = false) {
     setPendingTarget({
-      songId: target.song.id,
+      songId: entry.id,
       nonce: Date.now(),
-      startMeasure: target.startMeasure,
-      endMeasure: target.endMeasure,
+      startMeasure: entry.start,
+      startTime: !entry.start && !autoLoop ? 0 : undefined,
+      endMeasure: entry.end,
       autoLoop,
     });
-    openSong(target.song.id);
+    openSong(entry.id, songs, entry, replace);
   }
+
+  function startPlan(plan: RehearsalTargetItem[], replace = false) {
+    const next = prependPlan(rows, plan, songs);
+    if (!next.length) {
+      setPlanError(scheduleFailed ? 'Rehearsal notes unavailable. Try again from Songs.'
+        : plan.length > queueLimit ? 'This plan has too many sections for your queue. Open a section from Songs.'
+        : plan.length ? 'Make room in your queue before starting this plan.'
+        : 'No available songs matched this rehearsal. Choose a song from the library.');
+      if (replace) {
+        const remaining = new URLSearchParams(params);
+        remaining.delete('plan');
+        setParams(remaining, { replace: true });
+      }
+      setView(plan.length ? 'queue' : 'songs');
+      if (compact) setMobileList(true);
+      else setDesktopSidebarOpen(true);
+      return;
+    }
+    updateQueue(next);
+    setView('queue');
+    if (!compact) setDesktopSidebarOpen(true);
+    select(next[0], false, replace);
+  }
+
+  useEffect(() => {
+    if (alumni || !planId || loading || error || !agendaReady) return;
+    const requestedPlan = planId === 'next' ? upcoming : rehearsals.find(item => item.id === planId);
+    startPlan(parseRehearsalTargets(requestedPlan, songs), true);
+  }, [alumni, planId, loading, error, agendaReady, upcoming, rehearsals, songs]);
 
   const clearPendingTarget = useCallback(() => {
     setPendingTarget(undefined);
-    if (params.has('m') || params.has('end') || params.has('loop')) {
+    if (params.has('t') || params.has('m') || params.has('end') || params.has('loop')) {
       const next = new URLSearchParams(params);
+      next.delete('t');
       next.delete('m');
       next.delete('end');
       next.delete('loop');
@@ -360,11 +394,13 @@ function Workspace({
     }
   }, [token, alumni, canManageSongs, upcoming]);
 
-  function toggleLibrary() {
+  function toggleLibrary(tab: 'songs' | 'queue', button: HTMLButtonElement) {
+    setView(tab);
+    const next = tab !== view || !sidebarExpanded;
+    opener.current = next ? button : null;
     if (compact) {
-      setMobileList(open => !open);
+      setMobileList(next);
     } else {
-      const next = !desktopSidebarOpen;
       setDesktopSidebarOpen(next);
       saveSetting('sidebar-open', next);
     }
@@ -377,49 +413,55 @@ function Workspace({
       setDesktopSidebarOpen(false);
       saveSetting('sidebar-open', false);
     }
-    listButton.current?.focus();
+    restoreFocus();
   }
 
   const sidebarExpanded = compact ? mobileList : desktopSidebarOpen;
+  const songsExpanded = sidebarExpanded && view === 'songs';
 
   return <>
     {!fullscreen && (
       <header className="vu-rehearsal-bar">
         <div className="vu-bar-left">
+          <Link to={alumni ? '/media' : '/s'} aria-label={alumni ? 'Back to Vocal U Media' : 'Back to Member Hub'} className="vu-rehearsal-brand">
+            <img src="/favicon.png" alt="Vocal U" width={34} height={34} />
+            <span>Practice</span>
+          </Link>
           {!alumni && (
             <button
               ref={listButton}
               type="button"
               className="vu-outline vu-show-list"
               aria-controls="vu-library"
-              aria-expanded={sidebarExpanded}
-              aria-label={sidebarExpanded ? 'Hide songs' : 'Show songs'}
-              onClick={toggleLibrary}
+              aria-expanded={songsExpanded}
+              aria-label={songsExpanded ? 'Hide song library' : 'Show song library'}
+              title="Song library (/ to search)"
+              onClick={event => toggleLibrary('songs', event.currentTarget)}
             >
-              {sidebarExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
-              <span>Songs</span>
+              {songsExpanded ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}
+              <span>Library</span>
             </button>
           )}
-          <Link to={alumni ? '/media' : '/s'} aria-label={alumni ? 'Back to Vocal U Media' : 'Back to Member Hub'} className="vu-rehearsal-brand">
-            <img src="/favicon.png" alt="Vocal U" width={30} height={30} />
-            <span>Practice</span>
-          </Link>
         </div>
+        {!alumni && <QueueControls rows={rows} current={current} select={select}
+          open={button => toggleLibrary('queue', button)} expanded={sidebarExpanded && view === 'queue'} />}
         <div className="vu-bar-right">
           {alumni ? (
             <Link to="/rehearsal" className="vu-outline"><LockKeyhole size={15} /> <span>Song library</span></Link>
           ) : (
             <>
-              <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" title="Rehearsal schedule">
+              <Link to="/s?view=rehearsals" className="vu-outline vu-schedule-link" aria-label="Schedule" title="Rehearsal schedule">
+                <CalendarDays size={18} />
                 <span>Schedule</span>
               </Link>
-              <Link to="/s" className="vu-outline vu-hub-back-link"><span>Member Hub</span></Link>
-              {memberInfo && onSignOut && (
+              <Link to="/s" className="vu-outline vu-hub-back-link" aria-label="Member Hub" title="Member Hub"><LayoutGrid size={17} /><span>Member Hub</span></Link>
+              {onSignOut && (
                 <AccountMenu
-                  name={memberInfo.name}
+                  name={memberInfo?.name ?? 'Member'}
                   staff={accountStaff}
                   detectedPart={preferredPart}
                   memberView={memberView}
+                  busy={accountBusy}
                   onToggleMemberView={onToggleMemberView}
                   onSignOut={onSignOut}
                 />
@@ -430,6 +472,10 @@ function Workspace({
       </header>
     )}
 
+    {planError && <div role="alert" className="vu-room-warning">
+      <span>{planError}</span>
+      <button type="button" aria-label="Dismiss message" onClick={() => setPlanError('')}><X size={17} /></button>
+    </div>}
     <div
       className="vu-rehearsal-workspace"
       data-alumni={alumni}
@@ -438,14 +484,24 @@ function Workspace({
       data-sidebar={desktopSidebarOpen ? 'open' : 'closed'}
     >
       {!alumni && <>
-        {mobileList && <button type="button" className="vu-list-backdrop" onClick={closeLibrary} aria-label="Close songs" />}
-        <SongList
+        {mobileList && <button type="button" className="vu-list-backdrop" tabIndex={-1} onClick={closeLibrary} aria-label="Close songs" />}
+        <PracticeLibrary
           songs={songs}
           selected={song?.id}
           mobileOpen={mobileList}
+          expanded={sidebarExpanded && !fullscreen}
           canAddSong={canManageSongs}
           openSong={openSong}
-          openTarget={openTarget}
+          preferredPart={preferredPart}
+          targets={targets}
+          rehearsals={planned}
+          view={view}
+          onView={setView}
+          rows={rows}
+          current={current}
+          update={updateQueue}
+          select={select}
+          startPlan={plan => startPlan(plan)}
           openUpload={() => { setMobileList(false); setEditingSong(null); setUpload(true); }}
           onEditSong={canManageSongs ? target => { setMobileList(false); setEditingSong(target); setUpload(true); } : undefined}
           close={closeLibrary}
@@ -456,13 +512,14 @@ function Workspace({
             if (scheduleFailed && token) void readRehearsals(token).then(list => {
               setRehearsals(list);
               setScheduleFailed(false);
+              setPlanError('');
             }).catch(() => {});
           }}
           upcoming={upcoming}
         />
       </>}
       {song ? (
-        <Suspense fallback={<div className="vu-empty-song" role="status">Opening {song.title}…</div>}>
+        <Suspense fallback={<RoomOpening stage />}>
         <Player
           key={song.id}
           song={song}
@@ -483,14 +540,13 @@ function Workspace({
           onConsumedTarget={clearPendingTarget}
         />
         </Suspense>
-      ) : (
+      ) : !error && (loading || planId) ? <RoomOpening stage /> : (
         <div className="vu-empty-song">
           <Headphones size={28} />
           <h1>Practice</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
-            loading ? <p role="status">Loading songs…</p> :
             missingLink ? <><p>This song isn’t in the library anymore.</p>
-              <button className="vu-primary" type="button" onClick={() => { setDesktopSidebarOpen(true); setMobileList(compact); }}>Choose a song</button></> :
+              <button className="vu-primary" type="button" onClick={() => { setView('songs'); setDesktopSidebarOpen(true); setMobileList(compact); }}>Choose a song</button></> :
             canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}><Plus size={17} /> Add a song</button> :
             <p>No songs posted yet.</p>}
         </div>
@@ -534,6 +590,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   const [accountStaff, setAccountStaff] = useState(false);
   const [memberView, setMemberView] = useState(false);
   const [viewError, setViewError] = useState(false);
+  const [accountBusy, setAccountBusy] = useState(false);
   const [practiceError, setPracticeError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
@@ -583,36 +640,26 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     let active = true;
     setLoadingPractice(true);
     setPracticeError(false);
-    const requests = startLibrary(token);
+    const controller = new AbortController();
+    const requests = startLibrary(token, controller.signal);
     setLibrary(requests);
-    Promise.all([
-      readPracticeData(token),
-      readHub(token).catch(error => {
-        if (error instanceof HubError && error.code === 'PT401') throw error;
-        return null;
-      }),
-    ]).then(([profile, hub]) => {
+    requests.account.then(([profile, hub]) => {
       if (!active || token !== readMemberSession()) return;
       saveMemberSession(token, profile.memberId);
-      const memberName = hub?.member.name ?? 'Member';
+      const memberName = hub.member.name;
       const defaultMd = isMusicDirectorRole(memberName);
-      const isOfficer = hub?.member.role === 'officer';
-      const memberPreview = Boolean(hub?.member.memberView);
-      const canUseOfficerTools = isOfficer && !memberPreview;
-      const canDirect = canUseOfficerTools;
-      const canSeeUsage = canUseOfficerTools && isUsageStatsRole(memberName);
-      const canUpload = canUseOfficerTools;
+      const isOfficer = hub.member.role === 'officer';
       setAccountStaff(isOfficer);
-      setMemberView(memberPreview);
+      setMemberView(Boolean(hub.member.memberView));
       setMemberDefaultPart(defaultPartForMember(memberName));
       setMemberInfo({
         id: profile.memberId,
         name: memberName,
-        roleTitle: canUseOfficerTools ? (officerTitleForMember(memberName) ?? (isOfficer ? 'Officer' : undefined)) : undefined,
-        directorCapable: canDirect,
-        defaultDirectorOn: canDirect && defaultMd,
-        canUploadSongs: canUpload,
-        canViewUsageStats: canSeeUsage,
+        roleTitle: isOfficer ? (officerTitleForMember(memberName) ?? 'Officer') : undefined,
+        directorCapable: isOfficer,
+        defaultDirectorOn: isOfficer && defaultMd,
+        canUploadSongs: isOfficer,
+        canViewUsageStats: isOfficer && isUsageStatsRole(memberName),
         token,
       });
       setPractice(createPracticeSettings(token, profile));
@@ -628,12 +675,24 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       }
       else {
         const id = readMemberId();
-        if (id) setPractice(createPracticeSettings(token, { memberId: id, settings: {} }));
-        else setPracticeError(true);
+        if (id && !navigator.onLine && !(problem instanceof HubError && /^PT4|^INVALID_/.test(problem.code))) {
+          setPractice(createPracticeSettings(token, { memberId: id, settings: {} }, true));
+        }
+        else {
+          setPractice(null);
+          setPracticeError(true);
+        }
       }
     }).finally(() => { if (active) setLoadingPractice(false); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [alumni, retry, token]);
+
+  useEffect(() => {
+    if (!token || alumni || memberInfo || loadingPractice) return;
+    const reconnect = () => setRetry(value => value + 1);
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [token, alumni, memberInfo, loadingPractice]);
 
   useEffect(() => {
     if (!practice) return;
@@ -729,15 +788,16 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
   }, [fullscreen, standalone]);
 
   const handleToggleMemberView = useCallback(async () => {
-    if (!token) return;
+    if (!token || accountBusy) return;
     const next = !memberView;
     try {
       setViewError(false);
+      setAccountBusy(true);
       await updateMemberView(token, next);
       setMemberView(next);
-      setRetry(value => value + 1);
     } catch { setViewError(true); }
-  }, [token, memberView]);
+    finally { setAccountBusy(false); }
+  }, [token, memberView, accountBusy]);
 
   const handleSignOut = useCallback(() => {
     if (token) void endSession(token).catch(() => {});
@@ -756,14 +816,20 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
     </button>}
     {alumni ? <Workspace alumni fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       : practice ? <PracticeSettings.Provider value={practice}>
+        <PracticeSyncStatus />
         <Workspace alumni={alumni} token={token} library={library} memberDefaultPart={memberDefaultPart} memberInfo={memberInfo}
-          accountStaff={accountStaff} memberView={memberView}
+          accountStaff={accountStaff} memberView={memberView} accountBusy={accountBusy}
           onToggleMemberView={() => void handleToggleMemberView()} onSignOut={handleSignOut}
           fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} />
       </PracticeSettings.Provider>
-      : loadingPractice ? <div className="vu-empty-song" role="status">Opening practice…</div>
+      : loadingPractice ? <RoomOpening />
       : practiceError ? <div className="vu-rehearsal-gate"><section className="vu-gate-card">
-        <p>Couldn’t load your practice settings.</p><button type="button" className="vu-primary" onClick={() => setRetry(value => value + 1)}>Retry</button>
+        <h1>Practice</h1>
+        <p role="alert">Couldn’t open your practice room. Check your connection and try again.</p>
+        <div className="vu-queue-actions">
+          <button type="button" className="vu-primary" onClick={() => setRetry(value => value + 1)}>Retry</button>
+          <button type="button" className="vu-outline" onClick={handleSignOut}>Sign out</button>
+        </div>
       </section></div>
       : <Navigate to="/s" replace state={{ rehearsalSearch: search }} />}
   </div>;

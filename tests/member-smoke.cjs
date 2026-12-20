@@ -1,0 +1,1206 @@
+/**
+ * Build first. Install Playwright + Chromium as development tools, then run
+ * node tests/member-smoke.cjs [all|phone|small|landscape|desktop].
+ * SHOTS=/tmp/vu captures each view. IDLE_SECONDS=61 measures idle requests.
+ * ROOM_ONLY=1 opens a cold practice deep link and measures its first load.
+ * ROOM_EXTENDED=1 adds keyboard, audio-only, recovery and queue stress tests.
+ * EDITION_ONLY=1 isolates synthetic prepared scores for load measurements.
+ * BUILD_DIR and CHROMIUM_PATH can override the build and Chromium locations.
+ * BASELINE=1 skips queue, loop trainer and bootstrap tests on older builds.
+ * All member and media responses here are synthetic. No requests leave Chromium.
+ */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { gzipSync } = require('node:zlib');
+const { chromium } = require('playwright');
+
+const origin = 'http://localhost:4173';
+const root = path.resolve(process.env.BUILD_DIR || path.join(__dirname, '..', 'build'));
+const screens = { phone: [390, 844], small: [320, 568], desktop: [1366, 875], landscape: [844, 390] };
+const selected = process.argv[2] || 'all';
+const shots = process.env.SHOTS;
+const idle = Number(process.env.IDLE_SECONDS || 0);
+const roomOnly = process.env.ROOM_ONLY === '1';
+const editionOnly = process.env.EDITION_ONLY === '1';
+const baseline = process.env.BASELINE === '1';
+const timeout = 8000;
+const sessionKey = 'vocal-u-member-session';
+const memberKey = 'vocal-u-session-member';
+const token = 'a'.repeat(32);
+const memberId = '00000000-0000-4000-8000-000000000090';
+const compression = new Map();
+
+function syntheticScore(layout = 2) {
+  const drawing = ['0 G 0 g 0.7 w'];
+  for (let i = 0; i < 4 * layout; ++i) {
+    const y = 708 - (layout === 2 ? 88 : 176) * i;
+    for (let line = y; line <= y + 28; line += 7) drawing.push('42 ' + line + ' m 570 ' + line + ' l S');
+    for (let bar = 42; bar <= 570; bar += 132) drawing.push(bar + ' ' + y + ' 1 28 re f');
+    for (let x = 55; x < 560; x += 33) {
+      const height = y + (x + i) % 18;
+      drawing.push(x + ' ' + height + ' 8 4 re f', (x + 7) + ' ' + height + ' 1 20 re f');
+    }
+  }
+  const stream = drawing.join('\n') + '\n';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    layout === 2 ? '<< /Type /Pages /Count 1 /Kids [3 0 R] >>' : '<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>',
+    '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
+  ];
+  if (layout === 1) objects.push(objects[2]);
+  let pdf = '%PDF-1.4\n';
+  const index = ['0000000000 65535 f '];
+  objects.forEach((body, i) => {
+    index.push(String(pdf.length).padStart(10, '0') + ' 00000 n ');
+    pdf += (i + 1) + ' 0 obj\n' + body + '\nendobj\n';
+  });
+  const start = pdf.length;
+  return Buffer.from(pdf + 'xref\n0 ' + index.length + '\n' + index.join('\n') + '\ntrailer\n<< /Size ' + index.length + ' /Root 1 0 R >>\nstartxref\n' + start + '\n%%EOF\n');
+}
+
+// Generate a matching PDF and coordinate map for both published editions.
+// This exercises the real decoder, PDF.js, and IndexedDB with no member files.
+function preparedScore(layout, withPiano) {
+  const chart = {
+    file: 'Fixture.pdf', parts: ['Tenor'], quality: 'score',
+    times: Array.from({ length: 9 }, (_, i) => i * 2),
+    tempos: [[1, 120]], sections: [[1, 'A'], [5, 'B']], tracks: {}, lyrics: {}, notes: {},
+    systems: [0, 1].map(index => {
+      const top = layout === 2 ? (56 + index * 352) / 792 : 56 / 792;
+      return {
+        page: layout === 2 ? 1 : index + 1, first: 1 + 4 * index,
+        x: [42, 174, 306, 438, 570].map(value => value / 612),
+        y: [top, top + (layout === 2 ? 292 : 556) / 792],
+        staffs: { Tenor: [top, top + 28 / 792] },
+      };
+    }),
+  };
+  const tracks = withPiano ? {
+    Tenor: Array.from({ length: 8 }, (_, i) => ({ pitch: 60, start: i * 2, end: i * 2 + 0.4 })),
+  } : undefined;
+  const compressed = gzipSync(JSON.stringify({ chart, tracks }));
+  const header = Buffer.alloc(8);
+  header.write('VUE1', 0);
+  header.writeUInt32BE(compressed.length, 4);
+  return Buffer.concat([header, compressed, syntheticScore(layout)]).toString('base64');
+}
+
+function syntheticWav(seconds = 90) {
+  // A real media clock and seekable byte ranges, without playing music.
+  const wav = Buffer.alloc(44 + 8000 * seconds, 128);
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34);
+  wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+  return wav;
+}
+
+const score = syntheticScore();
+const wav = syntheticWav();
+const titles = ['Body', 'Cure for Me', 'Disease', 'Across the Very Long Bridge in Minneapolis', 'Blue Moon', 'Yellow', 'Retired song'];
+const songs = titles.map((title, i) => ({
+  id: '00000000-0000-4000-8000-' + String(i + 1).padStart(12, '0'),
+  title, collection: i < 3 ? 'ICCA' : 'Concert',
+  files: ['Full', 'Tenor'].map(label => ({
+    key: 'mock/' + i + '-' + label + '.wav', label, name: title + ' ' + label + '.wav', kind: 'audio', tempo: 1,
+  })),
+}));
+songs[0].files.push({ key: 'mock/score.pdf', name: 'Body score.pdf', kind: 'score', label: 'Full score', tempo: 1 });
+
+function fixture(officer) {
+  const day = delta => new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
+  const member = { id: memberId, name: 'Jordan Example', role: officer ? 'officer' : 'member', canManageRoster: false, memberView: false };
+  const settings = {
+    part: 'Tenor', 'last-song': songs[0].id, 'recent-songs': [songs[0].id, songs[1].id],
+    ['bookmarks:' + songs[0].id]: [{ time: 12, label: 'Bridge entrance', measure: 8 }],
+  };
+  const rehearsals = [
+    { id: 'r1', day: day(1), time: '6–8 PM', room: 'Room 105', targets: 'Body m. 3–5 + Cure for Me m. 16–32' },
+    { id: 'r2', day: day(4), time: '7–9 PM', room: 'Studio B', targets: 'Disease run-through' },
+    { id: 'r3', day: day(7), time: '11:59 PM', room: 'Due', targets: 'Due: availability' },
+    { id: 'r4', day: day(-5), time: '6–8 PM', room: 'Studio A', targets: 'Previous rehearsal' },
+  ];
+  const hub = { member, people: null, resources: [
+    { id: 'link1', label: 'Concert folder', detail: 'Sheet music', url: 'https://example.test/folder' },
+  ] };
+  const recommended = { songId: songs[2].id, songTitle: songs[2].title };
+  const forms = [{ id: 'f1', label: 'Spring availability', url: 'https://example.test/forms/availability', open: true }];
+  const practice = { memberId, settings };
+  const removedSongIds = [songs.at(-1).id];
+  return {
+    bootstrap: { hub, rehearsals, practice, recommended, removedSongIds, forms },
+    state: hub, events: [], forms, rehearsals, practice, removed_practice_songs: removedSongIds, songs: { songs },
+    roster: [{ id: memberId, name: member.name, claimed: true, requiresSetup: false }],
+    live_state: { session: null, item: null },
+    live_notice: { liveNotice: null },
+    md_song: { recommendedSong: recommended, mdData: null },
+    set_member_view: true, sign_out: true,
+  };
+}
+
+const cors = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': 'GET,POST,OPTIONS,HEAD',
+};
+
+async function intercept(ctx, data, stats, scripts, controls) {
+  // Install context-wide routes before opening any tabs. No default passthrough.
+  await ctx.routeWebSocket('**/*', () => {});
+  await ctx.route('**/*', async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body, status = 200) => route.fulfill({ json: body, status, headers: cors });
+    try {
+      if (req.method() === 'OPTIONS') return await route.fulfill({ status: 204, headers: cors });
+      const pathname = decodeURIComponent(url.pathname);
+      if (url.origin === origin) {
+        if (pathname.startsWith('/musescore-engine/')) throw Error('Prepared scores should not load the engraving engine');
+        if (pathname.startsWith('/_vercel/')) return await route.fulfill({ contentType: 'application/javascript', body: '' });
+        let file = path.resolve(root, '.' + pathname);
+        if (!file.startsWith(root + path.sep) && file !== root) throw Error('Path outside build');
+        if (req.resourceType() === 'document') {
+          file = fs.existsSync(path.join(file, 'index.html')) ? path.join(file, 'index.html') : path.join(root, 'index.html');
+        }
+        if (!fs.existsSync(file)) throw Error('Missing build asset ' + pathname);
+        if (file.endsWith('.js') || file.endsWith('.mjs')) {
+          if (!compression.has(file)) compression.set(file, gzipSync(fs.readFileSync(file)).length);
+          scripts.add(file);
+        }
+        return await route.fulfill({ path: file });
+      }
+      if (pathname.endsWith('/salamander/C4.mp3')) {
+        stats.pianoRequests = (stats.pianoRequests || 0) + 1;
+        return await route.fulfill({ body: syntheticWav(1), contentType: 'audio/wav', headers: cors });
+      }
+      if (pathname === '/files/mock/score.pdf' || pathname === '/files/mock/revision.pdf') {
+        stats.pdfRequests++;
+        if (pathname.endsWith('/revision.pdf')) stats.previewRequests = (stats.previewRequests || 0) + 1;
+        if (controls.holdPdf) await controls.holdPdf;
+        return await route.fulfill({ body: score, contentType: 'application/pdf', headers: cors });
+      }
+      if (pathname.startsWith('/files/mock/') && pathname.endsWith('.wav')) {
+        const range = req.headers().range?.match(/^bytes=(\d+)-(\d*)$/);
+        const start = Number(range?.[1] || 0);
+        const end = Math.min(wav.length - 1, Number(range?.[2] || wav.length - 1));
+        const headers = { ...cors, 'accept-ranges': 'bytes' };
+        if (range) headers['content-range'] = 'bytes ' + start + '-' + end + '/' + wav.length;
+        return await route.fulfill({ body: wav.subarray(start, end + 1), status: range ? 206 : 200, contentType: 'audio/wav', headers });
+      }
+      const op = pathname.split('/').pop().replace(/^vu_hub_/, '');
+      if (!(pathname.startsWith('/rest/v1/') || pathname === '/songs')) throw Error('Unmocked request ' + pathname);
+      const args = req.postData() ? JSON.parse(req.postData()) : {};
+      const change = op === 'practice' && args.p_changes && !args.p_changes.__hubOnly;
+      const key = change ? 'settings-write' : op === 'bootstrap' ? 'bootstrap-' + args.p_view : op;
+      stats.calls[key] = (stats.calls[key] || 0) + 1;
+      if (op === 'action' || op === 'reset_password') return await json(require('./hub-admin.cjs').respond(data, args, op));
+      if (op === 'sign_in') return await json(args.p_password === 'fixture-password' ? { token } : { error: 'Incorrect password. Try again.' });
+      if (controls.expired && (args.p_token || args.p_code)) return await json({ code: 'PT401', message: 'Session expired.' }, 401);
+      if (controls.noBootstrap && op === 'bootstrap') return await json({ code: 'PGRST202', message: 'Unknown procedure' }, 404);
+      if (controls.catalogOffline && op === 'songs') return await json({ error: 'Library unavailable' }, 503);
+      if (op === 'score_edition') {
+        assert.equal(args.p_token, token);
+        assert.equal(args.p_source, songs[0].id + '/' + songs[controls.delayedEdition ? 2 : 1].id + '.mscz');
+        assert.equal(args.p_data, null, 'The reader must not publish arrangements');
+        assert.equal(args.p_version, 1);
+        assert([1, 2].includes(args.p_layout));
+        if (controls.holdFirstEdition) await controls.holdFirstEdition;
+        if (controls.delayedEdition) await controls.delayedEdition;
+        return await json(preparedScore(args.p_layout, data.state.member.role === 'officer'));
+      }
+      if (op === 'bootstrap') {
+        const reader = args.p_view === 'practice';
+        if (args.p_openings != null) {
+          assert(reader && [1, 2].includes(args.p_openings), 'Only the reader requests first pages');
+        }
+        const { hub, practice, forms } = data.bootstrap;
+        if (controls.mismatchedMember) {
+          return await json({ ...data.bootstrap, practice: { ...practice, memberId: 'another-member' } });
+        }
+        const fields = ['part', 'last-song', 'recent-songs', 'score-part:recent-songs', 'score-part:queue', 'score-part:queue-active'];
+        const summary = Object.entries(practice.settings).flatMap(([key, value]) => {
+          if (fields.includes(key) || key.startsWith('star:')) return [[key, value]];
+          if (key.startsWith('bookmarks:')) {
+            const cues = value.slice(0, 8).map(({ label, measure, time }) => ({ label, measure, time }));
+            return [[key, cues]];
+          }
+          return [];
+        });
+        if (!reader && controls.resumeSave) {
+          controls.resumeSave.release();
+          controls.resumeSave = undefined;
+          await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        return await json({
+          ...data.bootstrap, hub: reader ? { ...hub, resources: [] } : hub,
+          forms: reader ? [] : forms, ...(!reader && { liveNotice: null }),
+          ...(reader && data.openings && args.p_openings && {
+            openings: Object.fromEntries(Object.entries(data.openings)
+              .filter(([key]) => key.endsWith(':' + args.p_openings))),
+          }),
+          practice: reader ? practice : { ...practice, settings: Object.fromEntries(summary) },
+        });
+      }
+      if (op === 'rehearsals' && args.p_action === 'save') {
+        assert.equal(data.state.member.role, 'officer');
+        assert.equal(data.state.member.memberView, false);
+        const item = { id: 'r' + (data.rehearsals.length + 1), ...args.p_data };
+        data.rehearsals.push(item);
+      }
+      if (op === 'set_member_view') data.state.member.memberView = args.p_enabled;
+      if (change) {
+        if (controls.syncPaused) return await json({ code: 'PT400', message: 'Mock write failure' }, 400);
+        const changes = Object.fromEntries(Object.entries(args.p_changes).filter(([k]) => !k.startsWith('__')));
+        if (controls.resumeSave && changes['last-song'] === songs[1].id) await controls.resumeSave.wait;
+        Object.assign(data.practice.settings, changes);
+        return await json({ memberId, settings: changes });
+      }
+      if (op === 'live_state') data.live_state.serverNow = new Date().toISOString();
+      if (!Object.hasOwn(data, op)) throw Error('Unexpected API method ' + op);
+      return await json(data[op]);
+    } catch (error) {
+      if (!/closed|cancelled|aborted/i.test(error.message)) stats.errors.push(error.message);
+      await route.abort().catch(() => {});
+    }
+  });
+}
+
+async function run(browser, screen) {
+  const [width, height] = screens[screen];
+  const officer = screen === 'desktop';
+  const ctx = await browser.newContext({
+    viewport: { width, height }, isMobile: !officer, hasTouch: !officer,
+    serviceWorkers: 'block', timezoneId: 'America/Chicago', reducedMotion: 'reduce',
+  });
+  ctx.setDefaultTimeout(timeout);
+  const stats = { screen, checks: [], calls: {}, pdfRequests: 0, errors: [], console: [], overflow: [], simulatedFailures: [] };
+  const scripts = new Set();
+  const controls = {};
+  const data = fixture(officer);
+  await intercept(ctx, data, stats, scripts, controls);
+  ctx.on('weberror', event => stats.errors.push({ step: stats.checks.at(-1), failure: String(event.error()?.stack || event.error()).slice(0, 700) }));
+  ctx.on('console', message => {
+    if (message.type() !== 'error') return;
+    const url = message.location().url;
+    if (/Failed to load resource/.test(message.text()) && (
+      (controls.expired && /\/rpc\/vu_hub_/.test(url) && /401/.test(message.text())) ||
+      (controls.noBootstrap && url.endsWith('/vu_hub_bootstrap') && /404/.test(message.text())) ||
+      (controls.syncPaused && url.endsWith('/vu_hub_practice') && /400/.test(message.text())) ||
+      (controls.catalogOffline && url.endsWith('/songs') && /503/.test(message.text()))
+    )) {
+      stats.simulatedFailures.push(url.split('/').pop());
+      return;
+    }
+    stats.console.push(message.text().slice(0, 250));
+  });
+  const page = await ctx.newPage();
+
+  const button = name => page.getByRole('button', { name, exact: true }).first();
+  const link = name => page.getByRole('link', { name, exact: true }).first();
+  const visible = locator => locator.first().waitFor({ state: 'visible' });
+  const heading = name => page.getByRole('heading', { name, exact: true });
+  const account = () => page.locator('button[aria-haspopup=menu]:visible').filter({ hasText: 'Jordan' }).first().click();
+  const schedule = () => page.locator('a[href="/s?view=rehearsals"]:visible').first().click();
+  const signedOut = async () => {
+    await visible(page.getByLabel(/your name/i));
+    for (const key of [sessionKey, memberKey]) {
+      assert.equal(await page.evaluate(k => localStorage.getItem(k), key), null);
+    }
+    assert.equal(await page.getByText(/Room 105/).count(), 0);
+    assert.equal(await link('Officers').count(), 0);
+  };
+  const check = async name => {
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (overflow > 1) stats.overflow.push({ name, pixels: overflow });
+    stats.checks.push(name);
+    if (shots) await page.screenshot({ path: path.join(shots, screen + '-' + name + '.jpg'), quality: 78, animations: 'disabled' });
+  };
+  const resume = page.locator('a:visible').filter({ hasText: /continue practicing|resume|pick up where|continue practice/i }).first();
+  const metrics = () => ({
+    scripts: scripts.size,
+    ...(process.env.TRACE_SIZES ? { modules: Object.fromEntries([...scripts].map(file => [path.basename(file), compression.get(file)])) } : {}),
+    gzipBytes: [...scripts].reduce((sum, file) => sum + compression.get(file), 0),
+    apiReads: Object.entries(stats.calls).reduce((n, [key, count]) => n + (['settings-write', 'sign_in', 'set_member_view', 'sign_out'].includes(key) ? 0 : count), 0),
+    apiRequests: Object.values(stats.calls).reduce((sum, n) => sum + n, 0),
+    calls: { ...stats.calls },
+  });
+
+  async function visitHub() {
+    await page.goto(origin + '/s');
+    if (officer) {
+      await page.getByLabel(/your name/i).first().selectOption(memberId);
+      const password = page.locator('input[name=password]');
+      await password.fill('incorrect');
+      await button('Sign in').click();
+      await visible(page.getByText(/Incorrect password/));
+      await check('login-retry');
+      await password.fill('fixture-password');
+      await button('Sign in').click();
+      await visible(link('Officers'));
+    }
+    await visible(page.getByText(/Room 105/));
+    await visible(resume);
+    assert.match(await resume.innerText(), /Body/i, 'Director pick must not override last song');
+    await check('overview');
+    stats.overview = metrics();
+    if (!baseline) {
+      assert.equal(stats.calls['bootstrap-hub'], 1, 'Expected one signed-in snapshot');
+      assert.equal(stats.calls.removed_practice_songs || 0, 0, 'The snapshot already includes hidden songs');
+      assert.equal(stats.calls.live_state || 0, 0, 'Opening Home does not require full voting state');
+      if (!officer) assert(stats.overview.apiReads <= 3, 'Opening Home should need at most three reads');
+    }
+    if (idle > 0) {
+      await page.waitForTimeout(idle * 1000);
+      stats.afterIdle = { seconds: idle, ...metrics() };
+    }
+  }
+
+  async function hubShortcuts() {
+    const plan = link('Start practice plan');
+    assert.match(await plan.getAttribute('href'), /plan=r1/);
+    const query = page.getByRole('searchbox', { name: 'Search the song library' });
+    await query.fill('Cure tenor');
+    const results = page.getByRole('list', { name: 'Songs', exact: true });
+    assert.equal(await results.getByRole('link').count(), 1);
+    await visible(results.getByText('Cure for Me'));
+    await query.fill('Retired song');
+    await visible(page.getByText('No matches in this view.', { exact: false }));
+    await button('Show all songs').click();
+    await button('Bookmarks').click();
+    const bookmark = page.getByRole('list', { name: 'Recent bookmarks' }).getByRole('link').first();
+    await visible(bookmark);
+    assert.match(await bookmark.getAttribute('href'), /song=body&m=8/);
+    await check('bookmarks');
+    await button('Search the hub').click();
+    const dialog = page.getByRole('dialog');
+    await visible(dialog);
+    const search = dialog.locator('input').first();
+    await search.fill('Cure for Me');
+    await visible(dialog.getByText(/Cure for Me/));
+    await check('find-song');
+    await search.fill('Concert folder');
+    await visible(dialog.getByText(/Concert folder/));
+    await search.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.href), 'https://example.test/folder');
+    await search.press('ArrowUp');
+    await search.fill('Studio B');
+    await visible(dialog.locator('a[href*="view=rehearsals&day="]'));
+    await search.fill('Bridge entrance');
+    await visible(dialog.locator('a[href*="song=body&m=8"]'));
+    await search.fill('Body m. 12–16');
+    await visible(dialog.locator('a[href*="song=' + songs[0].id + '&m=12&end=16&loop=1"]'));
+    await check('find-passage');
+    await search.fill('Body m. 16–12');
+    await visible(dialog.getByText(/No matches/));
+    assert.equal(await dialog.locator('a[href*="loop=1"]').count(), 0);
+    await search.fill('m. 5');
+    await visible(dialog.locator('a[href*="song=' + songs[0].id + '&m=5"]'));
+    await search.fill('Retired song');
+    await visible(dialog.getByText(/No matches/));
+    await button('Close search').click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.keyboard.press('Control+k');
+    await visible(dialog);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await check('search-keys');
+  }
+
+  async function rehearsalEditor() {
+    const scheduled = new Date(Date.now() + 11 * 86400000).toISOString().slice(0, 10);
+    await button('Add rehearsal').click();
+    await page.locator('input[name="day"]').fill(scheduled);
+    await page.locator('input[name="time"]').fill('5–7 PM');
+    await page.locator('input[name="room"]').fill('Mock choir hall');
+    const notes = page.locator('textarea[name="targets"]');
+    await notes.fill('Warmups first');
+    await page.getByLabel('Target song').selectOption(songs[0].id);
+    await page.getByLabel('From measure').fill('13');
+    await page.getByLabel('To measure').fill('12');
+    await button('Add target').click();
+    await visible(page.getByText(/last measure must be at or after/i));
+    assert.equal(await notes.inputValue(), 'Warmups first', 'Backwards ranges cannot be added');
+    await page.getByLabel('To measure').fill('19');
+    await button('Add target').click();
+    const updated = await notes.inputValue();
+    assert.match(updated, /Warmups first[\s\S]+Body\s+m{1,2}\.\s*13[–-]19/);
+    await page.getByLabel('From measure').fill('13');
+    await page.getByLabel('To measure').fill('19');
+    await button('Add target').click();
+    await visible(page.getByText(/already in the plan/i));
+    assert.equal(await notes.inputValue(), updated, 'Duplicate ranges cannot be added');
+    await notes.fill(updated + '\nCheck vowels');
+    await check('target-editor');
+    await button('Save date').click();
+    await visible(button('Add rehearsal'));
+    const item = data.rehearsals.find(entry => entry.day === scheduled);
+    assert(item && item.room === 'Mock choir hall' && item.targets.endsWith('Check vowels'));
+    await schedule();
+    await button('Agenda').click();
+    const entry = page.locator('.vu-hub-dates li').filter({ hasText: 'Mock choir hall' });
+    await visible(entry);
+    await visible(entry.locator('a[href*="m=13&end=19"]'));
+    await visible(entry.locator('a[href*="plan=' + item.id + '"]'));
+    await check('saved-target');
+    await link('Officers').click();
+  }
+
+  async function officerTools() {
+    await link('Officers').click();
+    await visible(page.getByText(/officer tools/i));
+    await check('officers');
+    await account();
+    await page.getByRole('menuitemcheckbox').click();
+    await visible(page.getByText(/member preview on/i));
+    assert.equal(await link('Officers').count(), 0, 'Preview must hide officer controls');
+    await check('preview');
+    await account();
+    await page.getByRole('menuitemcheckbox').click();
+    await visible(link('Officers'));
+    if (!baseline) {
+      await require('./hub-admin.cjs').exercise(page, data, check);
+      await link('Officers').click();
+      await rehearsalEditor();
+      await link('Demos').click();
+      await button('Start live vote').click();
+      await button('Start now').click();
+      await visible(heading('Sample opener'));
+      await button('Open voting').click();
+      for (const choice of ['Yes', 'No', 'Maybe']) {
+        await button(choice).click();
+        await visible(page.getByRole('button', { name: choice, exact: true, pressed: true }));
+      }
+      await check('live-ballot');
+      await button('Close voting now').click();
+      await button('Close now').click();
+      await visible(heading('Sort this song'));
+      assert(await button('Next song').isDisabled(), 'The host must choose a pile before advancing');
+      await button('Yes').click();
+      await button('Next song').click();
+      await visible(heading('Sample closer'));
+      await check('host-next-song');
+    }
+  }
+
+  async function formsAndSchedule() {
+    await link('Forms').click();
+    await visible(page.getByText(/Spring availability/));
+    await button('Mark done').click();
+    await visible(heading('Completed'));
+    await check('form-complete');
+    await button('Undo').click();
+    await visible(button('Mark done'));
+    await check('form-undo');
+
+    await schedule();
+    await button('Agenda').click();
+    if (!baseline) {
+      await button('Past').click();
+      await visible(page.getByText(/Previous rehearsal/));
+      await button('Upcoming').click();
+      const filter = page.getByRole('searchbox', { name: 'Search agenda' });
+      await filter.fill('Studio B');
+      await visible(page.getByText(/Disease run-through/));
+      assert.equal(await page.getByText(/Room 105/).count(), 0);
+      await check('agenda-search');
+      await filter.clear();
+    }
+    const range = page.locator('a[href*="m=3&end=5"]:visible');
+    await visible(range);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /to calendar.*ics/i }).first().click(),
+    ]);
+    const ics = fs.readFileSync(await download.path(), 'utf8');
+    assert.match(ics, /LOCATION:Room 105/);
+    assert.match(ics, /CLASS:PRIVATE/);
+    assert.match(ics, /DTSTART:\d{8}T\d{6}Z/);
+    await check('agenda');
+
+    await range.filter({ hasText: /Body/ }).first().click();
+    await visible(heading('Body'));
+    await page.waitForFunction(() => document.querySelector('audio')?.currentTime > 0);
+    assert.equal(await button('Pause loop').count(), 0, 'Opening a measure should not start a loop');
+    await check('direct-jump');
+    await schedule();
+    await button('Agenda').click();
+    await page.locator('a[href*="m=3&end=5&loop=1"]:visible').first().click();
+  }
+
+  async function waitForSheet() {
+    await page.waitForFunction(() => [...document.querySelectorAll('canvas[aria-label^="Sheet music"]')].some(canvas => {
+      if (!canvas.width || !canvas.height) return false;
+      const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let ink = false, paper = false;
+      for (let i = 0; i < rgba.length; i += 4) {
+        if (rgba[i + 3] < 128) continue;
+        ink ||= rgba[i] < 96;
+        paper ||= rgba[i] > 200;
+        if (ink && paper) return true;
+      }
+      return false;
+    }));
+  }
+
+  async function player() {
+    await visible(button('Clear loop'));
+    const loopBar = page.locator('.vu-active-loop-bar');
+    assert.match(await loopBar.innerText(), /m\.\s*3[–-]5\b/);
+    await waitForSheet();
+    assert(stats.pdfRequests > 0);
+    await check('loop-and-score');
+    if (roomOnly) stats.practice = metrics();
+    await button('Clear loop').click();
+    const start = await page.locator('audio').first().evaluate(el => el.currentTime);
+    await button('Play').click();
+    await visible(button('Pause'));
+    await page.waitForFunction(t => [...document.querySelectorAll('audio')].some(a => !a.paused && a.currentTime > t + 0.1), start);
+    await button('Pause').click();
+    await visible(button('Play'));
+    await check('play-pause');
+
+    if (!baseline) {
+      await button('Loop trainer').click();
+      const dialog = page.getByRole('dialog', { name: 'Loop trainer' });
+      const from = dialog.getByLabel('First measure', { exact: true });
+      const to = dialog.getByLabel('Last measure', { exact: true });
+      await from.fill('7');
+      await to.fill('5');
+      assert(await button('Start loop').isDisabled(), 'Inverted measures must be rejected');
+      await to.fill('9');
+      await button('3 passes').click();
+      await button('Save range').click();
+      await visible(button('Remove saved range'));
+      await check('loop-trainer');
+      await button('Start loop').click();
+      await visible(button('Clear loop'));
+      assert.match(await loopBar.innerText(), /m\.\s*7[–-]9\b/);
+      await check('three-passes');
+      await button('Clear loop').click();
+      if (await button('Pause').isVisible()) await button('Pause').click();
+    }
+  }
+
+  async function drawStroke() {
+    await button('Draw on score').click();
+    await visible(button('Pen'));
+    const surface = page.locator('.vu-draw-capture').first();
+    const rect = await surface.boundingBox();
+    assert(rect, 'Drawing surface must cover score');
+    const y = Math.min(rect.y + rect.height * 0.55, height - 120);
+    await page.mouse.move(rect.x + rect.width * 0.25, y);
+    await page.mouse.down();
+    await page.mouse.move(rect.x + rect.width * 0.57, y + 15, { steps: 12 });
+    await page.mouse.up();
+    const ink = page.locator('.vu-draw-svg .vu-draw-pen');
+    await visible(ink);
+    return ink;
+  }
+
+  async function scoreEditions() {
+    if (baseline || (!editionOnly && screen !== 'phone' && screen !== 'desktop')) return;
+    const source = { kind: 'source', key: songs[0].id + '/' + songs[1].id + '.mscz',
+      name: 'Arrangement.mscz', tempo: 1, label: 'Source' };
+    const edition = { ...songs[0], title: 'Arrangement', files: [source, ...songs[0].files.filter(f => f.kind === 'audio')] };
+    data.songs = { songs: [edition, ...songs.slice(1)] };
+    // A request the previous queue item started can still reach the mock
+    // after navigation. Count only the fallback belonging to this edition.
+    let expectedPreviews = 0;
+    const calls = () => stats.calls.score_edition || 0;
+    const settings = page.getByRole('dialog', { name: 'Practice settings' });
+    const change = async value => {
+      await button('Practice settings').click();
+      await settings.getByRole('button', { name: 'Score', exact: true }).click();
+      await settings.getByRole('button', { name: value === 1 ? '1 system' : '2 systems', exact: true }).click();
+      await button('Close settings').click();
+    };
+    const ink = page.locator('.vu-draw-svg .vu-draw-pen');
+    const verify = async layout => {
+      await page.waitForFunction(mode => {
+        const pages = document.querySelectorAll('.vu-score-page');
+        return pages.length === (mode === 2 ? 1 : 2) &&
+          pages[0].querySelectorAll('.vu-score-system').length === mode &&
+          pages[0].querySelectorAll('.vu-score-bar').length === mode * 4;
+      }, layout);
+      await waitForSheet();
+      // At the second compact staff, the single-system PDF has white space.
+      // Check the actual rendered pixels as well as the overlay's measure map.
+      const staff = await page.locator('.vu-score-page canvas').first().evaluate(canvas => {
+        const y = Math.round(144 * canvas.height / 792);
+        const pixels = canvas.getContext('2d').getImageData(0, y - 2, canvas.width, 5).data;
+        let marks = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+          if (pixels[i + 3] > 200 && pixels[i] < 250) marks++;
+        }
+        return marks > canvas.width / 2;
+      });
+      assert.equal(staff, layout === 2, 'Score artwork must match the selected layout');
+      assert.equal(await page.locator('.vu-score-page [data-measure="1"]').count(), 1);
+      const where = page.locator('.vu-score-page').first();
+      assert.equal(await where.locator('[data-measure="5"]').count(), layout === 2 ? 1 : 0);
+      assert.equal(await page.evaluate(() => window.readerMessage), undefined, 'No technical messages while opening');
+      assert.equal(stats.previewRequests || 0, expectedPreviews, 'Do not download a second score from storage');
+    };
+    await page.addInitScript(() => {
+      const watch = new MutationObserver(() => {
+        const match = document.body?.innerText.match(/(?:opening|reading|preparing|loading)[^\n]{0,30}musescore/i);
+        if (match) window.readerMessage = match[0];
+        if (document.querySelector('.vu-first-sheet')) window.sawFirstSheet = true;
+      });
+      watch.observe(document, { childList: true, subtree: true });
+    });
+    const preview = page.locator('.vu-first-sheet');
+    const checkPreview = screen === 'phone' && !editionOnly;
+    let release;
+    if (checkPreview) {
+      // The opening image travels with the bootstrap, ahead of the vector
+      // score. Draw a deterministic fixture with the same staff positions.
+      const png = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 612;
+        canvas.height = 792;
+        const pen = canvas.getContext('2d');
+        pen.fillStyle = '#fff';
+        pen.fillRect(0, 0, canvas.width, canvas.height);
+        pen.fillStyle = '#111';
+        for (let i = 0; i < 8; ++i) {
+          const y = 56 + i * 88;
+          for (let j = 0; j < 5; ++j) pen.fillRect(42, y + j * 7, 528, 1);
+          for (let x = 42; x <= 570; x += 132) pen.fillRect(x, y, 1, 28);
+          for (let x = 55; x < 560; x += 33) pen.fillRect(x, y + 24 - (x + i) % 18, 8, 4);
+        }
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      data.openings = { [source.key + ':2']: png };
+      controls.holdFirstEdition = new Promise(resolve => { release = resolve; });
+    }
+    try {
+      await page.goto(origin + '/rehearsal?song=arrangement');
+      if (checkPreview) {
+        await visible(preview);
+        await page.waitForFunction(() => {
+          const image = document.querySelector('img.vu-first-sheet, .vu-first-sheet img');
+          return image?.complete && image.naturalWidth === 612 && image.getBoundingClientRect().width > 100;
+        });
+        assert.equal(await page.locator('.vu-score-page').count(), 0, 'Preview should precede interactive pages');
+        assert.equal(await page.evaluate(() => window.readerMessage), undefined);
+        await check('first-page-preview');
+      }
+    } finally {
+      release?.();
+      controls.holdFirstEdition = undefined;
+    }
+    await verify(2);
+    if (checkPreview) await preview.waitFor({ state: 'hidden' });
+    if (editionOnly) {
+      stats.scoreTiming = { firstMs: await page.evaluate(() => Math.round(performance.now())), ...metrics() };
+    }
+    assert.equal(calls(), 1, 'Preloading and the player should share one request');
+    await check('compact-score');
+    let pianoClock;
+    if (officer) {
+      await page.waitForFunction(() => document.querySelector('audio')?.currentSrc.startsWith('blob:'));
+      pianoClock = await page.locator('audio').first().evaluate(a => a.currentSrc);
+      await button('Practice settings').click();
+      await settings.getByRole('button', { name: 'Mixer', exact: true }).click();
+      await visible(settings.getByRole('slider', { name: 'Tenor volume', exact: true }));
+      await button('Just me').click();
+      await check('prepared-piano');
+      await button('My mix').click();
+      await button('Close settings').click();
+      await button('Play').click();
+      await page.waitForFunction(() => !document.querySelector('audio')?.paused);
+      await button('Pause').click();
+    }
+    if (screen === 'phone') {
+      await drawStroke();
+      await button('Exit drawing mode').click();
+    }
+    await change(1);
+    await verify(1);
+    assert.equal(await ink.count(), 0, 'Compact layout ink cannot drift onto the other layout');
+    assert.equal(calls(), 2);
+    await check('single-score');
+    await change(2);
+    await verify(2);
+    if (screen === 'phone') await visible(ink);
+    assert.equal(calls(), 2, 'Switching back must hit the memory cache');
+    if (officer) {
+      assert.equal(await page.locator('audio').first().evaluate(a => a.currentSrc), pianoClock);
+      assert.equal(stats.pianoRequests, 1, 'Page changes must not restart piano preparation');
+    }
+    await page.reload();
+    await verify(2);
+    if (editionOnly) stats.scoreTiming.reloadMs = await page.evaluate(() => Math.round(performance.now()));
+    if (screen === 'phone') await visible(ink);
+    assert.equal(calls(), 2, 'A reload must hit the saved edition');
+    await check('cached-score');
+    await change(1);
+    await verify(1);
+    assert.equal(calls(), 2, 'Both layouts should persist');
+    assert.equal(await ink.count(), 0);
+    const shortcut = page.getByRole('combobox', { name: 'Systems per page' });
+    if (!await shortcut.isVisible()) await button('Show song controls').click();
+    await shortcut.selectOption('2');
+    await verify(2);
+    await check('cached-layout-switch');
+    if (!editionOnly && screen === 'phone') {
+      // A changed source must not reuse a stale edition. Hold its response
+      // and verify the supplied PDF and vocal recording remain usable.
+      const revision = { ...source, key: songs[0].id + '/' + songs[2].id + '.mscz' };
+      const original = { ...songs[0].files.find(f => f.kind === 'score'), key: 'mock/revision.pdf' };
+      data.songs = { songs: [{ ...edition, files: [revision, original, ...edition.files.slice(1)] }, ...songs.slice(1)] };
+      let release;
+      controls.delayedEdition = new Promise(resolve => { release = resolve; });
+      try {
+        await page.reload();
+        await waitForSheet();
+        assert.equal(await page.evaluate(() => window.sawFirstSheet), undefined, 'An old revision must never flash');
+        assert.equal(calls(), 3);
+        expectedPreviews++;
+        assert.equal(stats.previewRequests, expectedPreviews);
+        await button('Play').click();
+        await visible(button('Pause'));
+        await button('Pause').click();
+        await check('slow-edition-preview');
+      } finally {
+        release();
+        controls.delayedEdition = undefined;
+      }
+      await verify(2);
+      await check('slow-edition-ready');
+    }
+    delete data.openings;
+    data.songs = { songs };
+  }
+
+  // Use the actual PDF canvas, audio clock, and event handlers. This catches
+  // hidden controls and stale state that isolated transport tests cannot see.
+  async function practiceTools() {
+    const voice = page.getByRole('button', { name: /Choose voice part or recording/ });
+    await visible(button('Play'));
+    if (!await voice.isVisible()) await button('Show song controls').click();
+    await voice.click();
+    const partDialog = page.getByRole('dialog', { name: 'Choose voice part' });
+    await visible(partDialog);
+    await partDialog.getByRole('button', { name: 'Blend', exact: true }).click();
+    const blend = partDialog.getByRole('slider', { name: 'Full background volume' });
+    await visible(blend);
+    const initial = Number(await blend.inputValue());
+    await blend.press('ArrowRight');
+    assert.ok(Number(await blend.inputValue()) > initial);
+    await check('voice-blend');
+    await partDialog.getByRole('button', { name: 'My part', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await partDialog.waitFor({ state: 'hidden' });
+
+    await button('Practice settings').click();
+    const settings = page.getByRole('dialog', { name: 'Practice settings' });
+    await visible(settings);
+    const speed = settings.getByRole('slider', { name: 'Playback speed' });
+    const original = Number(await speed.inputValue());
+    await button('Decrease playback speed').click();
+    assert.equal(Number(await speed.inputValue()), original - 5);
+    await button('Increase playback speed').click();
+    assert.equal(Number(await speed.inputValue()), original);
+    await check('playback-settings');
+    const pane = name => settings.getByRole('button', { name, exact: true });
+    await pane('Mixer').click();
+    await visible(settings.getByRole('slider', { name: 'Volume boost percentage' }));
+    await check('mixer');
+    await pane('Score').click();
+    const follow = pane('Follow score');
+    const before = await follow.getAttribute('aria-pressed');
+    await follow.click();
+    assert.notEqual(await follow.getAttribute('aria-pressed'), before);
+    await follow.click();
+    await check('score-settings');
+    await pane('Markers').click();
+    await pane('Edit bookmark m. 8').click();
+    await settings.getByLabel('Note for m. 8').fill('Breathe together');
+    await pane('Save note').click();
+    await visible(settings.getByText('Breathe together'));
+    await pane('Remove bookmark m. 8').click();
+    await pane('Keep').click();
+    await visible(settings.getByText('Breathe together'));
+    await check('markers');
+    await button('Close settings').click();
+    await settings.waitFor({ state: 'hidden' });
+    await button('Fullscreen').click();
+    await visible(button('Exit fullscreen'));
+    if (await button('Hide song controls').isVisible()) await button('Hide song controls').click();
+    await visible(button('Show song controls'));
+    const row = await page.locator('.vu-transport').evaluate(el => {
+      const buttons = [...el.querySelectorAll('button')].filter(b => b.offsetWidth && b.offsetHeight &&
+        (b.closest('.vu-play-group, .vu-play-tools') || b.classList.contains('vu-play')));
+      const centers = buttons.map(b => {
+        const rect = b.getBoundingClientRect();
+        return (rect.top + rect.bottom) / 2;
+      });
+      return { count: centers.length, spread: Math.max(...centers) - Math.min(...centers) };
+    });
+    assert.ok(row.count >= 4 && row.spread <= 5, 'Fullscreen controls must fit one row');
+    await check('fullscreen');
+    await button('Show song controls').click();
+    await visible(voice);
+    await button('Hide song controls').click();
+    await button('Exit fullscreen').click();
+    await visible(button('Fullscreen'));
+    await button('Zoom in').click();
+    assert.equal(await button('Choose zoom percentage').innerText(), '115%');
+    await button('Zoom out').click();
+    assert.equal(await button('Choose zoom percentage').innerText(), '100%');
+    await check('score-zoom');
+    await require('./score-tools.cjs')({ page, button, visible, check });
+
+    if (screen !== 'phone') return;
+    const ink = await drawStroke();
+    await check('score-stroke');
+    const stroke = await ink.first().getAttribute('d');
+    await button('Exit drawing mode').click();
+    await page.reload();
+    await visible(ink);
+    assert.equal(await ink.first().getAttribute('d'), stroke, 'Ink must keep its original geometry');
+    await check('stroke-reloaded');
+    await button('Practice settings').click();
+    await pane('Markers').click();
+    await visible(settings.getByText('Breathe together'));
+    await check('note-reloaded');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+    await button('Draw on score').click();
+    await button('Clear drawings').click();
+    await visible(page.getByText('Clear all drawings on this score?'));
+    await check('clear-confirm');
+    await page.keyboard.press('Escape');
+    await visible(ink);
+    await button('Undo stroke').click();
+    await ink.waitFor({ state: 'detached' });
+    await button('Exit drawing mode').click();
+    if (await button('Clear loop').isVisible()) await button('Clear loop').click();
+    await check('stroke-undo');
+  }
+
+  async function drillCompletion() {
+    await button('Loop trainer').click();
+    const dialog = page.getByRole('dialog', { name: 'Loop trainer' });
+    await visible(dialog.getByRole('group', { name: 'Saved ranges' }));
+    await button('1 bar').click();
+    await button('3 passes').click();
+    await dialog.getByRole('checkbox', { name: /Add 5% each pass/ }).check();
+    await button('Start loop').click();
+    const indicator = page.locator('.vu-pass-count');
+    for (const [pass, percent] of [[1, 80], [2, 85], [3, 90]]) {
+      await visible(indicator.filter({ hasText: 'Pass ' + pass + '/3' }));
+      assert.match(await indicator.innerText(), new RegExp(percent + '%'));
+      await page.waitForFunction(rate => [...document.querySelectorAll('audio')].some(a =>
+        !a.paused && Math.abs(a.playbackRate - rate) < 0.01), percent / 100);
+    }
+    await visible(page.getByText(/3 passes complete/));
+    await visible(button('Play'));
+    assert(await page.locator('audio').first().evaluate(audio => audio.paused), 'Playback must stop after three passes');
+    await check('ramp-complete');
+    await button('Repeat drill').click();
+    await visible(indicator.filter({ hasText: 'Pass 1/3' }));
+    await button('Clear loop').click();
+    if (await button('Pause').isVisible()) await button('Pause').click();
+    await check('repeat-drill');
+  }
+
+  async function chooseSong() {
+    const search = page.locator('.vu-song-search input:visible').first();
+    if (!(await search.isVisible())) await page.locator('.vu-show-list:visible').first().click();
+    await visible(search);
+    assert.equal(await button('Star Retired song').count(), 0, 'Unpublished songs must be filtered out');
+    await check('library');
+    const drawer = page.getByRole('dialog', { name: 'Song library' });
+    const compact = await drawer.isVisible();
+    const entries = page.locator('.vu-song-entry:visible');
+    if (!baseline) {
+      await button('Upcoming songs').click();
+      assert.equal(await entries.count(), 3);
+      assert.equal(await button('Star Yellow').count(), 0, 'Upcoming songs should exclude unscheduled material');
+      await check('upcoming-songs');
+      await button('Recent').click();
+      assert.equal(await entries.count(), 2);
+      await button('All').click();
+    }
+    await search.fill('cure');
+    controls.syncPaused = !baseline && screen === 'phone';
+    await button('Star Cure for Me').click();
+    await visible(page.locator('[aria-label="Star Cure for Me"][aria-pressed=true]'));
+    await search.clear();
+    await button('Starred songs').click();
+    assert.equal(await entries.count(), 1, 'Only the starred song should be listed');
+    await visible(button('Star Cure for Me'));
+    await check('star');
+    await button('Starred songs').click();
+    await search.fill('cure');
+    if (!baseline && !roomOnly && screen === 'small') {
+      // Simulate a successful save arriving between starting a hub snapshot
+      // and displaying it. The singer's just-opened song should still win.
+      let release;
+      const wait = new Promise(resolve => { release = resolve; });
+      controls.resumeSave = { wait, release };
+    }
+    await search.press('Enter');
+    await visible(heading('Cure for Me'));
+    if (!baseline && compact) await drawer.waitFor({ state: 'hidden' });
+    await check('change-song');
+    if (controls.syncPaused) {
+      const notice = page.getByRole('status').filter({ hasText: /sync paused/i });
+      await visible(notice);
+      await check('save-retry');
+      controls.syncPaused = false;
+      await notice.getByRole('button', { name: 'Retry' }).click();
+      await notice.waitFor({ state: 'hidden' });
+      assert.equal(data.practice.settings['star:' + songs[1].id], true, 'Retry must save the pending star');
+      await check('save-recovered');
+    }
+  }
+
+  async function queue() {
+    // Keep the initial stream pending as we move away and back. Destroying
+    // PDF.js while it opens that stream produces an uncaught worker error.
+    let releasePdf;
+    const downloads = stats.pdfRequests;
+    if (officer) controls.holdPdf = new Promise(resolve => { releasePdf = resolve; });
+    try {
+      if (roomOnly) await page.goto(origin + '/rehearsal?plan=next');
+      else await link('Start practice plan').click();
+      await visible(heading('Body'));
+      if (officer && stats.pdfRequests === downloads) await page.waitForRequest('**/files/mock/score.pdf');
+      await button('Next in queue').click();
+      await visible(heading('Cure for Me'));
+      assert(await button('Next in queue').isDisabled());
+      await button('Previous in queue').click();
+      await visible(heading('Body'));
+    } finally {
+      releasePdf?.();
+      controls.holdPdf = undefined;
+    }
+    if (officer) {
+      await waitForSheet();
+      assert.equal(stats.pdfRequests, downloads + 1, 'Returning to an in-flight PDF must reuse the request');
+      await check('slow-score-return');
+    }
+    if (await button('Practice queue').getAttribute('aria-expanded') !== 'true') await button('Practice queue').click();
+    const rows = page.locator('.vu-queue-row:visible');
+    await visible(rows);
+    assert.equal(await rows.count(), 2);
+    assert.match(await rows.first().innerText(), /3[–-]5/);
+    await button('Browse songs').click();
+    await button('Add Yellow to queue').click();
+    await page.getByRole('group', { name: 'Library view' }).getByRole('button', { name: /Queue/ }).click();
+    assert.equal(await rows.count(), 3);
+    await button('Move Yellow up').click();
+    assert.match(await rows.nth(1).innerText(), /Yellow/);
+    await check('queue-order');
+    await button('Remove Yellow from queue').click();
+    assert.equal(await rows.count(), 2);
+    await button('Clear queue').click();
+    await button('Cancel').click();
+    assert.equal(await rows.count(), 2);
+    assert(stats.calls['bootstrap-practice'] > 0, 'Practice must request full settings');
+    if (screen === 'phone') {
+      await page.goto(origin + '/rehearsal?queue=1');
+      await visible(rows);
+      assert.equal(await rows.count(), 2, 'The queue must survive reopening practice');
+      await page.keyboard.press('Escape');
+      await rows.first().waitFor({ state: 'hidden' });
+      await page.goto(origin + '/rehearsal?song=body&t=12.5');
+      await visible(heading('Body'));
+      await page.waitForFunction(() => [...document.querySelectorAll('audio')].some(a =>
+        a.paused && Math.abs(a.currentTime - 12.5) < 0.1));
+      await check('timestamp');
+    }
+  }
+
+  async function recovery() {
+    if (screen !== 'phone') return;
+    controls.catalogOffline = true;
+    await page.reload();
+    await visible(button('Retry'));
+    await visible(page.getByText(/Room 105/));
+    await check('schedule-without-media');
+    controls.catalogOffline = false;
+    await button('Retry').click();
+    await visible(resume);
+    await check('library-recovered');
+
+    if (!baseline) {
+      controls.mismatchedMember = true;
+      await page.reload();
+      await visible(button('Retry'));
+      assert.equal(await page.getByText(/Room 105/).count(), 0, 'Mixed-member snapshots must never appear');
+      controls.mismatchedMember = false;
+      await button('Retry').click();
+      await visible(resume);
+      await check('account-recovered');
+    }
+  }
+
+  async function legacyFallback() {
+    if (screen !== 'phone' || baseline) return;
+    controls.noBootstrap = true;
+    const legacyReads = stats.calls.state || 0;
+    await page.goto(origin + '/rehearsal?song=body');
+    await visible(heading('Body'));
+    assert(stats.calls.state > legacyReads, 'A missing snapshot RPC should fall back to individual reads');
+    await check('legacy-practice');
+    if (!roomOnly) {
+      await page.goto(origin + '/s');
+      await visible(resume);
+      await check('legacy-hub');
+    }
+    controls.noBootstrap = false;
+  }
+
+  async function logout() {
+    const secondTab = screen === 'phone' ? await ctx.newPage() : null;
+    if (secondTab) {
+      await secondTab.goto(origin + '/s?view=officers');
+      await visible(secondTab.getByText(/Room 105/));
+      assert.equal(await secondTab.getByRole('heading', { name: 'Officer tools' }).count(), 0);
+      await page.bringToFront();
+    }
+    await account();
+    await page.getByRole('menuitem', { name: /sign out/i }).click();
+    await signedOut();
+    if (secondTab) {
+      await visible(secondTab.getByLabel(/your name/i));
+      assert.equal(await secondTab.getByText(/Room 105/).count(), 0, 'Other tabs must drop member data on sign out');
+      await secondTab.close();
+      await check('cross-tab-reset');
+    }
+    await page.reload();
+    await signedOut();
+    await check('logout-session-reset');
+
+    if (screen === 'phone') {
+      controls.expired = true;
+      await page.evaluate(({ token, sessionKey, memberKey, memberId }) => {
+        localStorage.setItem(sessionKey, token);
+        localStorage.setItem(memberKey, memberId);
+      }, { token, sessionKey, memberKey, memberId });
+      await page.goto(origin + '/rehearsal?song=body');
+      await signedOut();
+      controls.expired = false;
+      await check('expired-session');
+      await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
+      await page.goto(origin + '/');
+      await visible(heading(baseline ? 'Sign in to rehearse' : 'Practice room'));
+      await signedOut();
+      await check('standalone');
+      if (!baseline) {
+        await page.goto(origin + '/rehearsal?song=body&m=3&end=5&loop=1');
+        await signedOut();
+        await page.getByLabel(/your name/i).first().selectOption(memberId);
+        const pw = page.locator('input[name=password]');
+        await pw.fill('fixture-password');
+        await button('Show password').click();
+        assert.equal(await pw.getAttribute('type'), 'text');
+        await button('Hide password').click();
+        assert.equal(await pw.getAttribute('type'), 'password');
+        await button('Sign in').click();
+        await visible(button('Clear loop'));
+        assert.match(await page.locator('.vu-active-loop-bar').innerText(), /m\.\s*3[–-]5/);
+        await check('login-to-loop');
+      }
+    }
+  }
+
+  try {
+    if (!officer || roomOnly || editionOnly) {
+      await page.addInitScript(({ token, sessionKey, memberKey, memberId }) => {
+        if (sessionStorage.getItem('seeded')) return;
+        localStorage.setItem(sessionKey, token);
+        localStorage.setItem(memberKey, memberId);
+        sessionStorage.setItem('seeded', 'true');
+      }, { token, sessionKey, memberKey, memberId });
+    }
+    if (editionOnly) return await scoreEditions();
+    if (roomOnly) {
+      await page.goto(origin + '/rehearsal?song=body&m=3&end=5&loop=1');
+    } else {
+      await visitHub();
+      if (!baseline) await hubShortcuts();
+      if (officer) await officerTools();
+      await formsAndSchedule();
+    }
+    await player();
+    if (!baseline) {
+      await practiceTools();
+      if (screen === 'phone') await drillCompletion();
+    }
+    await chooseSong();
+    if (!roomOnly) {
+      await page.locator('a[href="/s"]:visible').first().click();
+      await visible(resume);
+      assert.match(await resume.innerText(), /Cure for Me/i);
+      await check('resume-updated');
+      if (!baseline) {
+        await button('Bookmarks').click();
+        await visible(page.getByRole('list', { name: 'Recent bookmarks' }).getByText('Bridge entrance'));
+        assert.equal(await page.getByText('Breathe together').count(), 0, 'Practice notes stay in the reader');
+        await button('Starred').click();
+        await visible(page.getByRole('list', { name: 'Songs', exact: true }).getByText('Cure for Me'));
+        await check('practice-to-hub');
+      }
+    }
+    if (!baseline) {
+      await queue();
+      if (process.env.ROOM_EXTENDED === '1') {
+        await require('./room-actions.cjs')({
+          screen, officer, page, origin, visible, heading, check, button, account, controls, stats, data, songs,
+        });
+      }
+      await scoreEditions();
+      if (process.env.ROOM_EXTENDED === '1' && screen === 'phone') {
+        await require('./audio-practice.cjs')({ page, button, visible, check, songs, origin });
+      }
+      if (!roomOnly) {
+        await page.goto(origin + '/s');
+        await visible(resume);
+      }
+    }
+    if (!roomOnly) await recovery();
+    await legacyFallback();
+    if (!roomOnly) await logout();
+  } catch (error) {
+    stats.failure = error.message.slice(0, 600);
+    stats.lastView = (await page.locator('body').innerText().catch(() => '')).slice(0, 500);
+    if (shots) await page.screenshot({ path: path.join(shots, screen + '-failure.jpg'), quality: 75 }).catch(() => {});
+  } finally {
+    await ctx.close();
+    console.log(JSON.stringify(stats));
+    if (stats.failure || stats.errors.length || stats.console.length || stats.overflow.length) process.exitCode = 1;
+  }
+}
+
+async function main() {
+  assert(!(editionOnly && baseline), 'Prepared scores require a current build.');
+  assert(fs.existsSync(path.join(root, 'index.html')), 'Build the site first, or set BUILD_DIR.');
+  assert(selected === 'all' || Object.hasOwn(screens, selected), 'Choose all, phone, small, desktop, or landscape');
+  if (editionOnly) {
+    // Exclude the test harness's gzip estimator from first-render timings.
+    const assets = path.join(root, 'assets');
+    for (const name of fs.readdirSync(assets).filter(name => /\.m?js$/.test(name))) {
+      const file = path.join(assets, name);
+      compression.set(file, gzipSync(fs.readFileSync(file)).length);
+    }
+  }
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const executablePath = process.env.CHROMIUM_PATH || undefined;
+  const browser = await chromium.launch({ executablePath, args: ['--disable-dev-shm-usage'] });
+  try {
+    for (const screen of selected === 'all' ? Object.keys(screens) : [selected]) await run(browser, screen);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

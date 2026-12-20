@@ -21,8 +21,26 @@ Never commit `.env` or a Supabase service-role key. The service-role key is only
 
 - `npm run typecheck` checks TypeScript.
 - `npm run build` generates the sitemap and creates a production build in `build/`.
-- `npm run test:members` runs offline checks for rehearsal targets, dates, calendar export, song matching and practice history.
+- `npm run test:members` runs offline checks for rehearsal targets, dates, calendar export, song matching, practice history, loops, queues and sync.
 - `npm run check` runs TypeScript, the member tests and a full production build.
+
+## Rehearsal release checks
+
+Run the following from a checkout with dependencies installed. The integration tools are optional and don't need production credentials.
+
+```bash
+npm install --no-save --package-lock=false playwright@1.57.0 @electric-sql/pglite@0.3.16
+npx playwright install chromium
+npm run check
+npm run test:database
+npm run test:engraving
+ROOM_EXTENDED=1 npm run test:browser
+```
+
+- The browser suite uses synthetic accounts, audio, forms and score pages. Set `CHROMIUM_PATH` for an existing Chromium binary, `SHOTS` to capture screenshots or `IDLE_SECONDS=61` to count requests after one minute. Use `EDITION_ONLY=1 node tests/member-smoke.cjs phone` for the cold-open and layout cache tests.
+- The database suite creates disposable PostgreSQL instances and checks member, officer, preview and expired sessions. The engraving suite runs the pinned local engine against a seven-voice fixture. To validate more scores, supply their paths after `npm run test:engraving --`. Keep member media outside the repository.
+- The room requests a signed-in snapshot, then uses the selected upload's immutable key and layout to retrieve matching score pages, measure coordinates and piano tracks. The database stores rendered editions privately. An officer publishing a new source starts preparation of both layouts in the background. Keep the tab open while it finishes. Missing caches fall back to the original and the in-browser engine.
+- First-page images for the existing catalog are private, optional, and bounded per cold session. Images are matched to the upload key and layout. Data Saver skips them. A replacement upload cannot reuse the old image. Personal annotations have separate storage for each layout, including the original two-system version.
 
 ## Audition signup notifications
 
