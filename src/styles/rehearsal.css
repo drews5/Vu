@@ -1,11 +1,13 @@
 .vu-rehearsal {
-  --ink: #1d2229;
-  --navy: #235486;
-  --blue: #65707b;
-  --blue-light: #edf2f7;
-  --subtle: #545e69;
-  --edge: #e6e8eb;
-  --desk: #f7f8f9;
+  --ink: #1b2a3b;
+  --navy: #2e4c6d;
+  --cover: #223b57;
+  --vocal: #91a8c6;
+  --blue: #5d6c7c;
+  --blue-light: #e3ebf4;
+  --subtle: #51606f;
+  --edge: #dce4ed;
+  --desk: #f1f5f9;
   --accent-amber: #d9822b;
   --accent-amber-soft: var(--desk);
   color: var(--ink);
@@ -51,7 +53,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-rehearsal :where(strong, b) { font-weight: 600; }
 .vu-rehearsal :is(button, h3, input, select) { font-family: var(--font-body); }
 .vu-rehearsal button:disabled { opacity: 0.42; cursor: default; }
-.vu-rehearsal :is(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid #235486; outline-offset: 2px; }
+.vu-rehearsal :is(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
 .vu-rehearsal svg { flex-shrink: 0; }
 .vu-rehearsal select { font: inherit; }
 .vu-rehearsal input:not([type=range]) { min-width: 0; font: inherit; color: var(--ink); }
@@ -83,7 +85,6 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 /* Gate / Loading */
 .vu-rehearsal-gate { display: grid; place-items: center; flex: 1; padding: 20px; background: var(--desk); }
 .vu-gate-card { width: min(100%, 405px); border: 1px solid var(--edge); background: white; padding: clamp(23px, 5vw, 39px); border-radius: 16px; }
-.vu-gate-icon { display: grid; place-items: center; width: 44px; height: 44px; color: var(--navy); background: var(--blue-light); border-radius: 13px; }
 .vu-gate-card h1 { font-size: 24px; line-height: 1.06; margin: 14px 0 24px; }
 .vu-gate-card form, .vu-upload-meta label { display: grid; gap: 8px; }
 .vu-gate-card label, .vu-upload-meta label { font-size: 0.84rem; font-weight: 600; }
@@ -125,7 +126,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 }
 
 .vu-score-viewport {
-  background: white;
+  background: #dfe7f0;
   min-height: 0;
   flex: 1;
   overflow: auto;
@@ -161,7 +162,17 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
 .vu-notation-sheet[data-draw-mode] .vu-svg-measure-btn {
   pointer-events: none;
 }
-.vu-score-page + .vu-score-page { border-top: 1px solid var(--edge); }
+.vu-score-page { box-shadow: 0 1px 3px #1b2a3b24; }
+.vu-score-page + .vu-score-page { margin-top: 10px; }
+.vu-playhead {
+  position: absolute;
+  z-index: 2;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--navy);
+  pointer-events: none;
+}
 .vu-score-page canvas { display: block; width: 100%; height: auto; }
 .vu-score-message { margin: 48px 20px; text-align: center; color: var(--subtle); font-size: 0.9rem; }
 .vu-score-message a { text-decoration: underline; }
@@ -195,7 +206,7 @@ html:has(.vu-rehearsal:is([data-fullscreen=true], [data-standalone=true])) { ove
   fill: rgba(217, 130, 43, 0.14);
 }
 .vu-svg-bar[data-active=true] {
-  fill: color-mix(in srgb, var(--navy) 20%, transparent);
+  fill: color-mix(in srgb, var(--vocal) 30%, transparent);
 }
 .vu-svg-active-edge {
   fill: var(--navy);

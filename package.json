@@ -40,6 +40,7 @@
     "typecheck": "tsc --noEmit",
     "test:members": "node scripts/check-member-tools.mjs && node scripts/check-loop-plan.mjs && node scripts/check-practice-queue.mjs && node scripts/check-practice-sync.mjs",
     "test:browser": "node tests/member-smoke.cjs all && node tests/form-voting.cjs",
+    "test:playback": "node tests/piano-room.cjs && node tests/playback-timing.cjs",
     "test:database": "node scripts/check-member-bootstrap.mjs && node scripts/check-score-editions.mjs",
     "test:engraving": "node tests/native-layout.cjs",
     "check": "npm run typecheck && npm run test:members && npm run build",

@@ -16,7 +16,6 @@ type Props = {
   toScore: (seconds: number) => number;
   toTrack: (seconds: number) => number;
   countIn: boolean;
-  piano: boolean;
   voice?: string;
   start: (plan: LoopPlan, from: number, to: number) => void;
   close: () => void;
@@ -52,7 +51,7 @@ function Stepper({ label, min, max, value, change, seconds }: {
 }
 
 export function LoopTrainer({ songId, chart, duration, at, selection, plan, speed, trackTempo, countIn,
-  piano, voice, start, close, toScore, toTrack }: Props) {
+  voice, start, close, toScore, toTrack }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { read, save } = usePracticeSettings();
   const key = 'score-part:drills:' + songId;
@@ -74,7 +73,7 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
   const playable = Boolean(from && to && validRange(range, limit) && b > a && a < duration &&
     (chart || toScore(b) > toScore(a)));
   const percent = Math.round(selectedSpeed * 100);
-  const secondsPerPass = (Math.min(b, duration) - a) / ((piano ? speed : selectedSpeed) * trackTempo);
+  const secondsPerPass = (Math.min(b, duration) - a) / (selectedSpeed * trackTempo);
   // Time ranges live in score seconds across recordings with different
   // tempos. Show and edit the clock printed on the current audio track.
   function trackRange(item: LoopRange): LoopRange {
@@ -111,8 +110,8 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
         event.preventDefault();
         if (!playable) return;
         start({
-          ...range, passes, speed: piano ? speed : selectedSpeed, countIn: count,
-          ramp: !piano && ramp && selectedSpeed < 1, alternate: Boolean(voice && alternate),
+          ...range, passes, speed: selectedSpeed, countIn: count,
+          ramp: ramp && selectedSpeed < 1, alternate: Boolean(voice && alternate),
         }, chart ? a : toScore(a), chart ? b : toScore(b));
         dialog.current?.close();
       }}>
@@ -166,28 +165,24 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
               </button>
             ))}
           </div>
-          {!piano && (
-            <label className="listen-level">
-              <span>Start speed</span>
-              <input type="range" aria-label="Start speed" min="25" max="200" step="5" value={percent}
-                onChange={event => setSelectedSpeed(Number(event.target.value) / 100)} />
-              <strong>{percent}%</strong>
-            </label>
-          )}
+          <label className="listen-level">
+            <span>Start speed</span>
+            <input type="range" aria-label="Start speed" min="25" max="200" step="5" value={percent}
+              onChange={event => setSelectedSpeed(Number(event.target.value) / 100)} />
+            <strong>{percent}%</strong>
+          </label>
           <div className="listen-switches">
             <label>
-              Four-beat count-in
+              Count-in
               <input type="checkbox" checked={count} onChange={event => setCount(event.target.checked)} />
             </label>
-            {!piano && (
-              <label>
-                Add 5% each pass, up to 100%
-                <input type="checkbox" checked={ramp && selectedSpeed < 1} onChange={event => {
-                  setRamp(event.target.checked);
-                  if (event.target.checked && selectedSpeed >= 1) setSelectedSpeed(0.8);
-                }} />
-              </label>
-            )}
+            <label>
+              Add 5% each pass, up to 100%
+              <input type="checkbox" checked={ramp && selectedSpeed < 1} onChange={event => {
+                setRamp(event.target.checked);
+                if (event.target.checked && selectedSpeed >= 1) setSelectedSpeed(0.8);
+              }} />
+            </label>
             {voice && (
               <label>
                 Mute {voice} every other pass
@@ -195,11 +190,10 @@ export function LoopTrainer({ songId, chart, duration, at, selection, plan, spee
               </label>
             )}
           </div>
-          {piano && <p>Piano speed is {Math.round(speed * 100)}%. Adjust it in Playback.</p>}
         </div>
         <footer>
           <p role="status">{playable
-            ? labelOf(range) + ' · ' + Math.max(0.1, Math.round(secondsPerPass * 10) / 10) + (ramp && !piano && selectedSpeed < 1 ? ' sec on first pass' : ' sec per pass')
+            ? labelOf(range) + ' · ' + Math.max(0.1, Math.round(secondsPerPass * 10) / 10) + (ramp && selectedSpeed < 1 ? ' sec on first pass' : ' sec per pass')
             : chart ? 'Choose measures from 1 to ' + limit + ' in order' : 'Choose at least 0.4 seconds within the track'}</p>
           <div>
             <button type="button" disabled={!playable || (!favorite && saved.length >= 20)}

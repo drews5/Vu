@@ -3,8 +3,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   font-variant-numeric: tabular-nums;
-  --usage-rule: var(--hub-line, var(--edge, #e6e8eb));
-  --usage-secondary: var(--hub-muted, var(--subtle, #545e69));
+  --usage-rule: var(--hub-line, var(--edge, #dce4ed));
+  --usage-secondary: var(--hub-muted, var(--subtle, #51606f));
 }
 .vu-usage-tabs { display: flex; gap: 20px; }
 .vu-usage-tabs button {

@@ -21,6 +21,15 @@ Use title or sentence case. Yearbook Solid should stay at its regular weight.
 - Use motion only when it clarifies a state change.
 - Write specific, conversational copy and avoid generic marketing language.
 
+## Member hub and practice room
+
+Think of a choir folder: a navy cover around white pages.
+
+- Header and player bar are the cover (`#223B57`). Scores sit on pale blue.
+- Use one bold panel or Yearbook heading per screen for the thing a singer came for: the next rehearsal, the song title, the count-in. Everything else stays plain DM Sans on white.
+- Avoid stacked cards, pills, eyebrow labels and icons beside words that don't need them.
+- Amber marks loops and bookmarks only.
+
 ## Accessibility
 
 - Maintain visible keyboard focus.

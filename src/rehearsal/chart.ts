@@ -166,3 +166,17 @@ export function soloStaffBands(system: ScoreSystem, excludePart?: string): Staff
 export function getLoopRange(chart: Chart, start: number, end = start): [number, number] {
   return [chart.times[start - 1], chart.times[end]];
 }
+
+export function beatsInMeasure(chart: Chart, measure: number) {
+  const start = chart.times[measure - 1] ?? 0;
+  const length = Math.max(0.15, (chart.times[measure] ?? start + 2) - start);
+  return Math.max(1, Math.min(8, Math.round(length * tempoAt(chart, measure) / 60)));
+}
+
+export function beatGrid(chart: Chart) {
+  return chart.times.slice(0, -1).flatMap((start, index) => {
+    const beats = beatsInMeasure(chart, index + 1);
+    const length = (chart.times[index + 1] - start) / beats;
+    return Array.from({ length: beats }, (_, beat) => ({ time: start + beat * length, accent: beat === 0 }));
+  });
+}

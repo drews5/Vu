@@ -25,7 +25,7 @@ async function generateAudio(request: PracticeAudioRequest, baseName: string, re
           report('Created ' + files.length + ' of ' + total + ' practice tracks.');
         }
       };
-      report('Rendering ' + total + ' acoustic piano practice tracks.');
+      report('Rendering ' + total + ' practice tracks with the MuseScore piano.');
       worker.postMessage(request, request.samples.map(sample => sample.data.buffer as ArrayBuffer));
     });
   } finally {

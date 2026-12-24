@@ -12,7 +12,7 @@
   position: relative;
   z-index: 14;
 }
-.vu-song > .vu-song-head { flex: none; padding: 0 8px; border-bottom: 1px solid var(--edge); }
+.vu-song > .vu-song-head { flex: none; padding: 0 8px; background: var(--cover); }
 .vu-song-head[hidden] { display: none; }
 .vu-song-main-row { position: relative; display: flex; gap: 8px; align-items: center; min-width: 0; height: 48px; }
 .vu-title-menu { min-width: 0; flex: 1 1 0; }
@@ -29,7 +29,9 @@
   font: 500 14px/20px var(--font-body);
   color: var(--subtle);
 }
-.vu-song-head button.vu-title-trigger { color: var(--ink); font-size: 16px; font-weight: 600; }
+.vu-song-main-row > :is(.vu-view-toggle, .vu-sync-chip, .vu-live-recording), .vu-song-head :is(.vu-title-trigger, .vu-part-trigger) { color: white; }
+.vu-song-head button.vu-title-trigger { font: 400 22px/1.2 'Yearbook Solid', Georgia, serif; }
+.vu-song-head .vu-part-trigger { background: #ffffff1f; }
 .vu-song-head :is(.vu-title-trigger,.vu-part-trigger,.vu-sync-chip) span {
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -38,11 +40,12 @@
   min-width: 0;
 }
 .vu-part-menu { flex: 0 1 auto; min-width: 0; max-width: 32%; }
-.vu-song-head :is(.vu-title-trigger,.vu-part-trigger) svg { color: #65707b; }
-.vu-song-head :is(.vu-title-trigger,.vu-part-trigger,.vu-view-toggle,.vu-live-recording,.vu-sync-chip):is(:hover,[aria-expanded=true]),
-.vu-song-head .vu-popover :is(a,button):hover { background: var(--desk); color: var(--ink); }
-.vu-song-head .vu-live-recording, .vu-sync-chip[aria-pressed=true] { color: #953023; }
-.vu-song-head .vu-sync-chip { max-width: 26%; color: var(--navy); }
+.vu-song-head :is(.vu-title-trigger,.vu-part-trigger) svg { color: #c6d4e4; }
+.vu-song-head :is(.vu-title-trigger,.vu-part-trigger,.vu-view-toggle,.vu-live-recording,.vu-sync-chip):is(:hover,[aria-expanded=true]) { background: #ffffff33; }
+.vu-song-head :is(.vu-title-trigger,.vu-part-trigger,.vu-view-toggle):focus-visible { outline-color: white; outline-offset: -2px; }
+.vu-song-head .vu-popover .vu-view-toggle:hover, .vu-song-head .vu-popover :is(a,button):hover { background: var(--desk); color: var(--ink); }
+.vu-song-head .vu-live-recording, .vu-song-head .vu-sync-chip[aria-pressed=true] { color: white; background: #b23a2b; }
+.vu-song-head .vu-sync-chip { max-width: 26%; }
 .vu-song-head .vu-popover {
   position: absolute;
   top: calc(100% + 4px);
@@ -112,12 +115,12 @@
 
 .vu-score-controls-handle {
   display: flex; gap: 12px; align-items: center; justify-content: space-between;
-  min-height: 36px; padding: 0 12px; border-bottom: 1px solid var(--edge);
-  background: white; font-size: 13px; font-weight: 500; color: var(--ink); touch-action: none;
+  min-height: 36px; padding: 0 12px;
+  background: var(--cover); font-size: 13px; font-weight: 500; color: white; touch-action: none;
 }
 .vu-score-controls-handle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vu-score-controls-handle > :first-child { flex: 1 1 45%; text-align: left; }
-.vu-score-controls-handle > :nth-child(2) { color: var(--subtle); }
+.vu-score-controls-handle > :nth-child(2) { color: #c6d4e4; }
 .vu-score-controls-handle[aria-expanded=true] svg { rotate: 180deg; }
 .vu-section-jump {
   position: relative; display: flex; gap: 4px; align-items: center;
@@ -147,6 +150,20 @@
   .vu-song > .vu-song-head .vu-part-popover { left: auto; right: 0; }
 }
 .vu-song .vu-score-paper { padding-top: 0; }
+/* One big number over the page, so a singer can count from across the room. */
+.vu-count {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--navy);
+  font: 400 clamp(160px, 44cqi, 320px)/1 'Yearbook Solid', Georgia, serif;
+}
+.vu-count > span { animation: vu-count 420ms ease-out both; text-shadow: 0 0 24px #fff, 0 0 48px #fff; }
+@keyframes vu-count { from { transform: scale(1.18); opacity: .35; } to { transform: none; opacity: .94; } }
+@media (prefers-reduced-motion: reduce) { .vu-count > span { animation: none; } }
 .vu-song .vu-first-frame { padding-top: 44px; }
 /* Lyrics and measure navigation */
 .vu-song .vu-lyrics-bar { gap: 6px; justify-content: flex-start; }

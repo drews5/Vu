@@ -66,6 +66,7 @@ function startLibrary(token: string, signal: AbortSignal) {
   void songs.catch(() => {});
   void agenda.catch(() => {});
   void loadPlayer().catch(() => {});
+  void import('../rehearsal/pianoSamples').then(module => module.warmPiano()).catch(() => {});
   void import('../rehearsal/Score').catch(() => {});
   return { songs, agenda, account };
 }

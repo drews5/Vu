@@ -64,7 +64,7 @@ function syntheticScore(layout = 2) {
 
 // Generate a matching PDF and coordinate map for both published editions.
 // This exercises the real decoder, PDF.js, and IndexedDB with no member files.
-function preparedScore(layout, withPiano) {
+function preparedScore(layout, withPiano, performance) {
   const chart = {
     file: 'Fixture.pdf', parts: ['Tenor', 'Solo'], quality: 'score',
     times: Array.from({ length: 9 }, (_, i) => i * 2),
@@ -80,9 +80,9 @@ function preparedScore(layout, withPiano) {
       };
     }),
   };
-  const tracks = withPiano ? {
+  const tracks = performance ?? (withPiano ? {
     Tenor: Array.from({ length: 8 }, (_, i) => ({ pitch: 60, start: i * 2, end: i * 2 + 0.4 })),
-  } : undefined;
+  } : undefined);
   const compressed = gzipSync(JSON.stringify({ chart, tracks }));
   const header = Buffer.alloc(8);
   header.write('VUE1', 0);
@@ -168,6 +168,7 @@ async function intercept(ctx, data, stats, scripts, controls) {
       const pathname = decodeURIComponent(url.pathname);
       if (url.origin === origin) {
         if (pathname.startsWith('/musescore-engine/')) throw Error('Prepared scores should not load the engraving engine');
+        if (pathname.endsWith('/60.mp3')) stats.pianoRequests = (stats.pianoRequests || 0) + 1;
         if (pathname.startsWith('/_vercel/')) return await route.fulfill({ contentType: 'application/javascript', body: '' });
         let file = path.resolve(root, '.' + pathname);
         if (!file.startsWith(root + path.sep) && file !== root) throw Error('Path outside build');
@@ -180,10 +181,6 @@ async function intercept(ctx, data, stats, scripts, controls) {
           scripts.add(file);
         }
         return await route.fulfill({ path: file });
-      }
-      if (pathname.endsWith('/salamander/C4.mp3')) {
-        stats.pianoRequests = (stats.pianoRequests || 0) + 1;
-        return await route.fulfill({ body: syntheticWav(1), contentType: 'audio/wav', headers: cors });
       }
       if (pathname === '/files/mock/score.pdf' || pathname === '/files/mock/revision.pdf') {
         stats.pdfRequests++;
@@ -218,7 +215,7 @@ async function intercept(ctx, data, stats, scripts, controls) {
         assert([1, 2].includes(args.p_layout));
         if (controls.holdFirstEdition) await controls.holdFirstEdition;
         if (controls.delayedEdition) await controls.delayedEdition;
-        return await json(preparedScore(args.p_layout, data.state.member.role === 'officer'));
+        return await json(preparedScore(args.p_layout, data.state.member.role === 'officer', data.tracks));
       }
       if (op === 'bootstrap') {
         const reader = args.p_view === 'practice';
@@ -731,8 +728,8 @@ async function run(browser, screen) {
     await check('compact-score');
     let pianoClock;
     if (officer) {
-      await page.waitForFunction(() => document.querySelector('audio')?.currentSrc.startsWith('blob:'));
-      pianoClock = await page.locator('audio').first().evaluate(a => a.currentSrc);
+      await visible(page.locator('.vu-transport[data-source=piano]'));
+      pianoClock = stats.pianoRequests;
       await button('Practice settings').click();
       await settings.getByRole('button', { name: 'Mixer', exact: true }).click();
       await visible(settings.getByRole('slider', { name: 'Tenor volume', exact: true }));
@@ -741,7 +738,7 @@ async function run(browser, screen) {
       await button('My mix').click();
       await button('Close settings').click();
       await button('Play').click();
-      await page.waitForFunction(() => !document.querySelector('audio')?.paused);
+      await visible(page.locator('.vu-transport[data-playing]'));
       await button('Pause').click();
     }
     if (screen === 'phone') {
@@ -771,8 +768,8 @@ async function run(browser, screen) {
     if (screen === 'phone') await visible(ink);
     assert.equal(calls(), 2, 'Switching back must hit the memory cache');
     if (officer) {
-      assert.equal(await page.locator('audio').first().evaluate(a => a.currentSrc), pianoClock);
-      assert.equal(stats.pianoRequests, 1, 'Page changes must not restart piano preparation');
+      await visible(page.locator('.vu-transport[data-source=piano]'));
+      assert.equal(stats.pianoRequests, pianoClock, 'Page changes must not restart piano preparation');
     }
     await page.reload();
     await verify(2);
@@ -1299,4 +1296,5 @@ async function main() {
     await browser.close();
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { intercept, fixture, preparedSong, songs, origin, token, sessionKey, memberKey, memberId };

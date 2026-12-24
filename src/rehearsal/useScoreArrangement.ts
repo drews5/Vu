@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import type { MusicFile } from './catalog';
 import type { Chart } from './chart';
 import type { Edition } from './scoreEdition';
-import type { PianoMix, loadPianoArrangement, connectPianoMixer } from './pianoMixer';
+import type { PianoEngine } from './pianoEngine';
 import type { SystemsPerPage } from './rehearsalArrangement';
 
 export function useScoreArrangement(
-  source: MusicFile | undefined, layout: SystemsPerPage, rate: number, preparePiano: boolean, legacy = false,
+  source: MusicFile | undefined, layout: SystemsPerPage, preparePiano: boolean, legacy = false,
 ) {
   const [preview, setPreview] = useState<Pick<Edition, 'chart' | 'tracks'> & { source: string }>();
   const [engraved, setEngraved] = useState<{
@@ -14,14 +14,8 @@ export function useScoreArrangement(
   }>();
   const [attempt, setAttempt] = useState(0);
   const [scoreFailed, setScoreFailed] = useState(false);
-  const [piano, setPiano] = useState<{
-    source: string; clock: MusicFile; mix: PianoMix; connect: typeof connectPianoMixer;
-  }>();
-  const [recordingSource, setRecordingSource] = useState<{
-    source: string; clock: MusicFile; arrangement: Awaited<ReturnType<typeof loadPianoArrangement>>;
-  }>();
+  const [piano, setPiano] = useState<{ source: string; engine: PianoEngine }>();
   const [pianoFailed, setPianoFailed] = useState(false);
-  const [speedFailed, setSpeedFailed] = useState(false);
 
   useEffect(() => {
     if (!source) return;
@@ -69,61 +63,40 @@ export function useScoreArrangement(
     if (engraved) URL.revokeObjectURL(engraved.file.key);
   }, [engraved]);
 
+  const tracks = preview?.source === source?.key ? preview?.tracks : undefined;
+  const lastBar = preview?.chart.times.at(-1) ?? 0;
+  const known = preview?.source === source?.key;
   useEffect(() => {
-    if (!source || !preparePiano || !preview || preview.source !== source.key) {
-      setRecordingSource(undefined);
-      setPiano(undefined);
-      return;
-    }
-    const controller = new AbortController();
-    const { signal } = controller;
-    let url: string | undefined;
+    if (!source || !preparePiano || !known) return;
+    let current = true;
+    let engine: PianoEngine | undefined;
     setPianoFailed(false);
-    setRecordingSource(undefined);
-    setPiano(undefined);
-    async function prepare(arrangement: Pick<Edition, 'chart' | 'tracks'>, sourceKey: string) {
-      signal.throwIfAborted();
-      if (!arrangement.tracks || !Object.keys(arrangement.tracks).length) throw new Error('No playable piano parts.');
-      const { loadPianoArrangement } = await import('./pianoMixer');
-      const recording = await loadPianoArrangement(arrangement.tracks, arrangement.chart.times.at(-1) ?? 0, signal);
-      signal.throwIfAborted();
-      url = URL.createObjectURL(recording.clock);
-      const clock: MusicFile = { key: url, name: 'Practice piano', kind: 'audio', label: 'Full mix', tempo: 1 };
-      setRecordingSource({ source: sourceKey, clock, arrangement: recording });
+    async function prepare(key: string) {
+      if (!tracks || !Object.keys(tracks).length) throw new Error('No playable piano parts.');
+      const [{ PianoEngine }, bank] = await Promise.all([
+        import('./pianoEngine'), import('./pianoSamples').then(module => module.loadPianoBank(tracks)),
+      ]);
+      if (!current) return;
+      engine = new PianoEngine(tracks, lastBar, bank);
+      setPiano({ source: key, engine });
     }
-    void prepare(preview, source.key).catch(error => {
-      if (signal.aborted) return;
+    void prepare(source.key).catch(error => {
+      if (!current) return;
       console.warn('Practice piano could not be prepared.', error);
       setPianoFailed(true);
     });
     return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
+      current = false;
+      engine?.dispose();
+      setPiano(undefined);
     };
-  }, [source?.key, preparePiano, preview]);
-
-  useEffect(() => {
-    if (!preparePiano || !recordingSource || recordingSource.source !== source?.key) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    setSpeedFailed(false);
-    import('./pianoMixer').then(async module => {
-      const mix = await module.renderPianoMix(recordingSource.arrangement, rate, signal);
-      if (signal.aborted) return;
-      setPiano({ source: recordingSource.source, clock: recordingSource.clock, mix, connect: module.connectPianoMixer });
-    }).catch(error => {
-      if (signal.aborted) return;
-      console.warn('Practice piano recordings could not be rendered.', error);
-      setSpeedFailed(true);
-    });
-    return () => controller.abort();
-  }, [recordingSource, source?.key, rate, preparePiano]);
+  }, [source?.key, preparePiano, known, tracks, lastBar, attempt]);
 
   return {
     preview: preview?.source === source?.key ? preview?.chart : undefined,
     engraved: engraved?.source === source?.key ? engraved : undefined, scoreFailed,
     piano: preparePiano && piano?.source === source?.key ? piano : undefined,
-    pianoFailed: pianoFailed || (scoreFailed && !preview), speedFailed,
-    retryScore: () => setAttempt(value => value + 1),
+    pianoFailed: pianoFailed || (scoreFailed && !preview),
+    retry: () => setAttempt(value => value + 1),
   };
 }

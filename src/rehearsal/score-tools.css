@@ -87,7 +87,7 @@
   stroke-width: 1.5;
 }
 .vu-position-count { color: var(--ink); }
-.vu-position-total { color: #65707b; font-weight: 400; }
+.vu-position-total { color: #5d6c7c; font-weight: 400; }
 .vu-score .vu-corner-zoom button.vu-zoom-percent-btn { width: 56px; padding-inline: 4px; }
 
 /* Menus share the same focus treatment and never scroll the sheet beneath. */

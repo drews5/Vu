@@ -2,8 +2,8 @@ import { createPortal } from 'react-dom';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark, ChevronDown, Download, Expand, FileText, Minus, Plus,
-  MessageSquareQuote, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
-  RotateCw, Shrink, SlidersHorizontal, Volume2, VolumeX, X,
+  MessageSquareQuote, Music2, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
+  RotateCw, Shrink, SlidersHorizontal, VolumeX, X,
 } from 'lucide-react';
 import {
   readHubMdSong, readProblemAreas, type ProblemMeasureStat, type ProblemSpotCoord,
@@ -15,7 +15,7 @@ import {
   sortTracks, type MusicFile, type Song,
 } from './catalog';
 import {
-  chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart,
+  beatGrid, beatsInMeasure, chartPart, getLoopRange, loadChart, measureAt, sectionAt, tempoAt, withCueOverrides, type Chart,
 } from './chart';
 import {
   normalizeMdSongData, normalizeNoteSpots, readLocalMdData, saveLocalMdData,
@@ -23,8 +23,8 @@ import {
 } from './director';
 import { buildSongLyrics } from './lyrics';
 import { originalRecordings } from './originalRecordings';
-import { playMetronomeClick } from './pitch';
-import type { connectPianoMixer } from './pianoMixer';
+import { followWithClicks, type CountIn, type PianoEngine, type PianoEvent } from './pianoEngine';
+import { partBalance } from './practiceAudio';
 import { firstSheet } from './scoreCache';
 import { useScoreArrangement } from './useScoreArrangement';
 import type { SystemsPerPage } from './rehearsalArrangement';
@@ -48,6 +48,10 @@ const brokenSituationsPdf = 'dbd358ea-a9cd-5d10-926b-2406f44a7bce/a6d5b2e5-59c5-
 // A song can arrive with only a score. The quiet clock stays in score
 // seconds until a native piano mix or a recording is available.
 const silentTrack: MusicFile = { kind: 'audio', label: 'Silent', tempo: 1, name: 'Silent', key: '' };
+const noteNames = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const noteName = (pitch: number) => noteNames[pitch % 12] + (Math.floor(pitch / 12) - 1);
+// Mixer percentages for the group's part-track balance, loudest voice at 100.
+const mixLevel = (label: string, focus?: string) => Math.round(100 * 10 ** ((partBalance(label, focus) - (focus ? 10 : 5)) / 20));
 const bounded = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 const cap = (value: number, duration: number) => Math.min(Math.max(0, value), duration || Infinity);
@@ -151,8 +155,10 @@ export function Player({
     return Number.isFinite(speed) && speed >= .25 && speed <= 2 ? speed : 1;
   });
   const [pianoPreference, setPianoPreference] = useState<boolean>(() => !hasRecording || readSettingAccount('piano-preference', true));
-  const { preview, engraved, scoreFailed, piano, pianoFailed, speedFailed, retryScore } =
-    useScoreArrangement(scoreSource, systemsPerPage, requestedRate, pianoPreference, legacyLayout);
+  const { preview, engraved, scoreFailed, piano, pianoFailed, retry } =
+    useScoreArrangement(scoreSource, systemsPerPage, pianoPreference, legacyLayout);
+  const pianoTrack = useMemo((): MusicFile | undefined => piano &&
+    { kind: 'audio', label: 'Full mix', tempo: 1, name: 'Practice piano', key: 'piano:' + piano.source }, [piano]);
   const [pianoOn, setPianoOn] = useState(false);
   const [pianoFocus, setPianoFocus] = useState(preferredPart || 'Full');
   const [mixLevels, setMixLevels] = useState<Record<string, number>>(() => {
@@ -163,7 +169,7 @@ export function Player({
   const usesPiano = pianoOn && Boolean(piano);
   const effectiveAudioMode: AudioFocusMode = !usesPiano && canMixWithFull ? audioMode : 'part';
   const recording = effectiveAudioMode === 'full' && fullMixTrack ? fullMixTrack : partTrack;
-  const track = usesPiano && piano ? piano.clock : recording ?? silentTrack;
+  const track = usesPiano && pianoTrack ? pianoTrack : recording ?? silentTrack;
   const canPlayAudio = Boolean(track.key);
   const useEngravedScore = scoreSource && score?.label !== 'Alternate score';
   const renderedScore = engraved?.file;
@@ -195,14 +201,17 @@ export function Player({
     runRef.current = next;
     setRun(next);
   }, []);
-  // The trainer never overwrites the account's normal speed. Piano uses
-  // pre-rendered stems and must stay at their pitch-preserving render rate.
-  const rate = usesPiano && piano ? piano.mix.rate : run?.speed ?? requestedRate;
+  // The trainer never overwrites the account's normal speed.
+  const rate = run?.speed ?? requestedRate;
   const [musicEnabled, setMusicOn] = useState<boolean>(() => readSettingAccount('music-on', true));
   const musicOn = musicEnabled && canPlayAudio;
   const [playing, setPlaying] = useState(false);
   const [silentPlaying, setSilentPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Remembers a tap on Play while the piano is still loading.
+  const [wantsPlay, setWantsPlay] = useState(false);
+  const pianoPending = Boolean(scoreSource && !hasRecording && !piano && !pianoFailed);
+  const [pitchLabel, setPitchLabel] = useState('');
   const [time, setTime] = useState(() => bounded(readSettingAccount('time:' + song.id, 0), 0, Number.MAX_SAFE_INTEGER, 0));
   const [audioDuration, setDuration] = useState(0);
   const [referenceDuration, setReferenceDuration] = useState(0);
@@ -272,7 +281,6 @@ export function Player({
     setSettingsOpen(false);
     settingsTrigger.current?.focus({ preventScroll: true });
   }
-  const [speedDraft, setSpeedDraft] = useState<number>();
   const [originalVideoId, setOriginalVideoId] = useState('');
 
   const [rawChart, setRawChart] = useState<Chart>();
@@ -301,15 +309,19 @@ export function Player({
     songMenu.current?.querySelector('button')?.focus({ preventScroll: true });
   }
   const settingsMenu = useRef<HTMLDivElement>(null);
-  const audio = useRef<HTMLAudioElement>(null);
-  const mixer = useRef<ReturnType<typeof connectPianoMixer>>();
+  // Recordings use a media element. The piano has its own engine with the
+  // same controls, so everything below can drive whichever is active.
+  const element = useRef<HTMLAudioElement>(null);
+  const audio = useRef<HTMLAudioElement | PianoEngine | null>(null);
+  const engine = usesPiano ? piano?.engine : undefined;
+  useLayoutEffect(() => { audio.current = engine ?? element.current; });
+  const counting = useRef(false);
   const swipeOpened = useRef(false);
   const mixAudio = useRef<HTMLAudioElement>(null);
   const resume = useRef(time);
   const lastPosition = useRef(time);
   const resumePlaying = useRef(false);
   const currentTrack = useRef(track);
-  const lastBeatKey = useRef('');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const realtimeChannel = useRef<any>(null);
   const silentPositionPending = useRef(false);
@@ -323,15 +335,16 @@ export function Player({
     [activeChart, mdData.cueOverrides],
   );
 
-  const isolatedPart = piano?.mix.tracks.has(pianoFocus) ? pianoFocus : undefined;
+  const isolatedPart = piano?.engine.parts.includes(pianoFocus) ? pianoFocus : undefined;
+  const levelsFor = useCallback((current: PracticeRun | null) => Object.fromEntries((piano?.engine.parts ?? []).map((label): [string, number] => {
+    if (current?.plan.alternate && isolatedPart) return [label, label === isolatedPart ? (current.pass % 2 ? 100 : 0) : 56];
+    if (isolatedPart && drill === 'solo') return [label, label === isolatedPart ? 100 : 0];
+    if (isolatedPart && drill === 'minus') return [label, label === isolatedPart ? 0 : 56];
+    return [label, mixLevels[label] ?? mixLevel(label, isolatedPart)];
+  })), [piano, isolatedPart, mixLevels, drill]);
   const alternating = Boolean(run?.plan.alternate && isolatedPart);
   const withoutPart = alternating && Boolean(run && run.pass % 2 === 0);
-  const pianoLevels = useMemo(() => Object.fromEntries([...(piano?.mix.tracks.keys() ?? [])].map((label): [string, number] => {
-    if (alternating) return [label, label === isolatedPart ? (withoutPart ? 0 : 100) : 65];
-    if (isolatedPart && drill === 'solo') return [label, label === isolatedPart ? 100 : 0];
-    if (isolatedPart && drill === 'minus') return [label, label === isolatedPart ? 0 : 65];
-    return [label, mixLevels[label] ?? (!isolatedPart ? 65 : label === isolatedPart ? 100 : /\bsolo\b/i.test(label) ? 34 : 26)];
-  })), [piano, isolatedPart, mixLevels, drill, alternating, withoutPart]);
+  const pianoLevels = useMemo(() => levelsFor(run), [levelsFor, run]);
 
   useEffect(() => {
     if (playing || silentPlaying || countdown !== undefined || run) return;
@@ -343,17 +356,17 @@ export function Player({
       currentTrack.current = track;
       resume.current = lastPosition.current;
     }
-    return () => {
-      mixer.current?.dispose();
-      mixer.current = undefined;
-    };
   }, [track]);
 
-  const latestLevels = useRef(pianoLevels);
-  latestLevels.current = pianoLevels;
+  useEffect(() => { engine?.setLevels(pianoLevels, volumeBoost); }, [engine, pianoLevels, volumeBoost]);
+  useEffect(() => { engine?.setMuted(!musicEnabled); }, [engine, musicEnabled]);
+  useEffect(() => { engine?.setMetronome(metronomeOn); }, [engine, metronomeOn]);
+  const beats = useMemo(() => chart ? beatGrid(chart) : [], [chart]);
+  useEffect(() => { if (chart) engine?.setBeats(beats, chart.times); }, [engine, beats, chart]);
   useEffect(() => {
-    mixer.current?.setLevels(pianoLevels, volumeBoost);
-  }, [pianoLevels, volumeBoost]);
+    const { a, b, enabled } = loop;
+    engine?.setLoop(enabled && a !== null && b !== null ? { a, b } : undefined);
+  }, [engine, loop]);
 
   const trackTiming = useCallback((file: MusicFile) => chart?.tracks[file.name] ?? [file.tempo, 0], [chart]);
   const [trackTempo] = trackTiming(track);
@@ -372,14 +385,6 @@ export function Player({
   const totalMeasures = chart ? chart.times.length - 1 : 0;
   const measure = chart ? measureAt(chart.times, scoreTime + 0.008) : 1;
   const currentBpm = chart ? tempoAt(chart, measure) : 120;
-  const currentBeatsPerBar = useMemo(() => {
-    if (!chart) return 4;
-    const start = chart.times[measure - 1] ?? 0;
-    const end = chart.times[measure] ?? start + 2;
-    const len = Math.max(0.15, end - start);
-    return Math.max(1, Math.min(8, Math.round(len * currentBpm / 60)));
-  }, [chart, measure, currentBpm]);
-
   const activeSectionEntry = chart && sectionAt(chart, measure);
 
   const activePartLabel = usesPiano ? pianoFocus : partTrack?.label && !isFullLabel(partTrack.label) ? partTrack.label : preferredPart;
@@ -636,7 +641,7 @@ export function Player({
   useEffect(() => {
     if (audio.current) {
       audio.current.playbackRate = rate;
-      audio.current.preservesPitch = true;
+      if ('preservesPitch' in audio.current) audio.current.preservesPitch = true;
     }
     if (mixAudio.current && fullMixTrack) {
       const [mixTempo] = trackTiming(fullMixTrack);
@@ -645,16 +650,12 @@ export function Player({
     }
     if (usesPiano) return;
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-    if (!corsDisabled && audio.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
-      boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+    if (!corsDisabled && element.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
+      boostPipeline.current.ensureAttached(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     } else {
-      boostPipeline.current.updateLevels(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+      boostPipeline.current.updateLevels(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     }
   }, [rate, track, trackTempo, fullMixTrack, blendLevel, trackTiming, volumeBoost, effectiveAudioMode, corsDisabled, usesPiano]);
-
-  useEffect(() => {
-    if (usesPiano && piano) mixer.current?.setRecording(piano.mix);
-  }, [usesPiano, piano]);
 
   useEffect(() => {
     const persist = () => saveSettingAccount('time:' + song.id, lastPosition.current);
@@ -674,7 +675,7 @@ export function Player({
   useEffect(() => {
     if (!isMoving || !memberInfo?.token) return;
     let lastTick = Date.now();
-    const activeMode: 'audio' | 'scroll' = playing ? 'audio' : 'scroll';
+    const activeMode: 'audio' | 'scroll' = playing && musicOn ? 'audio' : 'scroll';
     const partName = formatPartLabel(usesPiano ? pianoFocus : partTrack?.label);
     const memberName = memberInfo.name;
 
@@ -692,7 +693,7 @@ export function Player({
       window.clearInterval(timerId);
       flushElapsed();
     };
-  }, [isMoving, playing, song.id, partTrack?.label, usesPiano, pianoFocus, memberInfo?.token, memberInfo?.name, readSettingAccount, saveSettingAccount]);
+  }, [isMoving, playing, musicOn, song.id, partTrack?.label, usesPiano, pianoFocus, memberInfo?.token, memberInfo?.name, readSettingAccount, saveSettingAccount]);
 
   useEffect(() => saveSettingAccount('loop:' + song.id, loop), [loop, saveSettingAccount, song.id]);
 
@@ -716,7 +717,14 @@ export function Player({
   function getSound() {
     if (!window.AudioContext) return undefined;
     try {
-      if (!sound.current || sound.current.state === 'closed') sound.current = new AudioContext();
+      if (!sound.current || sound.current.state === 'closed') {
+        // Larger hardware buffers ride out a busy phone. Notes are placed on
+        // this context's clock, so the extra latency never affects timing.
+        sound.current = new AudioContext({ latencyHint: 'playback' });
+        // Without this, an iPhone's silent switch also silences the piano.
+        const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+        if (session) session.type = 'playback';
+      }
       const context = sound.current;
       if (context.state !== 'running') void context.resume().catch(() => {});
       return context;
@@ -737,11 +745,31 @@ export function Player({
     }
     if (silentPlaying && audio.current?.paused) silentPositionPending.current = true;
     resume.current = toScore(next);
-    lastBeatKey.current = '';
     updateTime(next);
     if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1) {
       mixAudio.current.currentTime = cap(toTrack(toScore(next), fullMixTrack), mixAudio.current.duration);
     }
+  }
+
+  // Changes made in the same tap as Play have not reached the effects yet.
+  function startPiano(player: PianoEngine, count?: CountIn) {
+    const context = getSound();
+    if (!context) {
+      setError('Piano playback couldn’t start. Try another browser or choose Recordings in the mixer.');
+      return;
+    }
+    const { a, b, enabled } = loopRef.current;
+    const current = runRef.current;
+    player.connect(context);
+    player.setLoop(enabled && a !== null && b !== null ? { a, b } : undefined);
+    player.playbackRate = current?.speed ?? requestedRate;
+    player.setLevels(levelsFor(current), volumeBoost);
+    player.play({ countIn: count }).catch(() => {
+      counting.current = false;
+      setCountdown(undefined);
+      setPlaying(false);
+      setError('Playback didn’t start. Tap play to retry.');
+    });
   }
 
   function play() {
@@ -760,24 +788,17 @@ export function Player({
     setError('');
     setSilentPlaying(false);
     setFollow(true);
-    if (usesPiano && piano && audio.current) {
-      const context = getSound();
-      if (!context) {
-        setError('Piano playback couldn’t start. Choose Recordings in Practice settings or try again.');
-        return;
-      }
-      mixer.current ??= piano.connect(context, audio.current, piano.mix);
-      // A count-in can finish after the first pass has changed the mix.
-      mixer.current.setLevels(latestLevels.current, volumeBoost);
-    } else if (metronomeOn) getSound();
-    if (!usesPiano) {
-      if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-      if (!corsDisabled && audio.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
-        boostPipeline.current.ensureAttached(audio.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
-      }
+    if (engine) {
+      startPiano(engine);
+      return;
     }
-    boostPipeline.current?.resumeContext();
-    audio.current?.play().then(() => {
+    if (metronomeOn) getSound();
+    if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
+    if (!corsDisabled && element.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
+      boostPipeline.current.ensureAttached(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
+    }
+    boostPipeline.current.resumeContext();
+    element.current?.play().then(() => {
       if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack) {
         const primary = audio.current;
         if (primary && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
@@ -793,6 +814,10 @@ export function Player({
   }
 
   function stopCount() {
+    if (counting.current) {
+      counting.current = false;
+      audio.current?.pause();
+    }
     for (const click of clicks.current) {
       try { click.stop(); } catch { /* Click already finished. */ }
     }
@@ -821,10 +846,18 @@ export function Player({
     const context = getSound();
     const countTempo = chart ? tempoAt(chart, measureAt(chart.times, from + 0.008)) : 120;
     const interval = 60000 / (countTempo * speed * trackTempo);
-    let beats = 4;
+    // Count one bar in the meter that is about to be sung.
+    const bar = chart ? beatsInMeasure(chart, measureAt(chart.times, from + 0.008)) : 4;
+    const total = bar < 3 ? 4 : bar;
+    let beats = total;
     setCountdown(beats);
+    if (mode === 'audio' && engine) {
+      counting.current = true;
+      startPiano(engine, { beats: total, interval: interval / 1000 });
+      return;
+    }
     if (context) {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < total; i++) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         const start = context.currentTime + i * interval / 1000;
@@ -885,12 +918,23 @@ export function Player({
   }
 
   function togglePlay() {
+    if (wantsPlay) { setWantsPlay(false); return; }
     if (countdown !== undefined) { stopCount(); return; }
+    if (pianoPending && pianoPreference) {
+      // Unlock audio during the tap, then start as soon as the piano is ready.
+      getSound();
+      setWantsPlay(true);
+      return;
+    }
+    playOrPause();
+  }
+
+  function playOrPause() {
     if (silentPlaying) {
       setSilentPlaying(false);
       return;
     }
-    if (!musicOn) {
+    if (!musicOn && !engine) {
       if (!duration && !canPlayAudio) return;
       startSilentPlayback();
       return;
@@ -915,6 +959,11 @@ export function Player({
     }
   }
 
+  const togglePlayRef = useRef(togglePlay);
+  togglePlayRef.current = togglePlay;
+  const playRef = useRef(playOrPause);
+  playRef.current = playOrPause;
+
   function toggleMusicOn() {
     if (!canPlayAudio) return;
     const nextMusic = !musicOn;
@@ -928,7 +977,9 @@ export function Player({
       setMetronomeOn(false);
       saveSettingAccount('count-in', false);
       saveSettingAccount('metronome', false);
-      if (playing) {
+      // The piano keeps its place while muted. A recording hands over to
+      // the silent clock.
+      if (playing && !engine) {
         audio.current?.pause();
         mixAudio.current?.pause();
         setPlaying(false);
@@ -939,24 +990,6 @@ export function Player({
       play();
     }
   }
-
-  // Trigger beat-locked metronome click cleanly from scoreTime
-  const fireBeatMetronome = useCallback((currentScoreTime: number) => {
-    if (!metronomeOn || !chart) return;
-    const m = measureAt(chart.times, currentScoreTime + 0.008);
-    const start = chart.times[m - 1] ?? 0;
-    const end = chart.times[m] ?? start + 2;
-    const len = Math.max(0.15, end - start);
-    const bpm = tempoAt(chart, m);
-    const beats = Math.max(1, Math.min(8, Math.round(len * bpm / 60)));
-    const beat = Math.min(beats - 1, Math.max(0, Math.floor(((currentScoreTime - start) / len) * beats)));
-    const beatKey = `${m}:${beat}`;
-    if (lastBeatKey.current !== beatKey) {
-      lastBeatKey.current = beatKey;
-      const context = getSound();
-      if (context) playMetronomeClick(context, beat === 0);
-    }
-  }, [metronomeOn, chart]);
 
   // Audio events, the animation clock and the silent reader must agree on
   // which pass is next, even when two callbacks fire before React repaints.
@@ -991,7 +1024,7 @@ export function Player({
     let frame = 0;
 
     const step = (now: number) => {
-      const dt = lastTs === undefined ? 0 : Math.min(0.08, (now - lastTs) / 1000);
+      const dt = lastTs === undefined ? 0 : Math.min(0.5, (now - lastTs) / 1000);
       lastTs = now;
       // The score is the clock while silent. Re-read it after every scrub,
       // bookmark jump or director cue, without constantly seeking paused audio.
@@ -1000,8 +1033,7 @@ export function Player({
       const wrapped = enabled && a !== null && b !== null && currentScore >= b;
       if (wrapped) {
         currentScore = a;
-        lastBeatKey.current = '';
-      }
+          }
       currentScore = Math.min(currentScore, totalScoreEnd);
       resume.current = lastPosition.current = currentScore;
       silentPositionPending.current = true;
@@ -1015,57 +1047,173 @@ export function Player({
         setSilentPlaying(false);
         return;
       }
-      fireBeatMetronome(currentScore);
       frame = requestAnimationFrame(step);
     };
 
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [silentPlaying, chart, duration, rate, trackTempo, toScore, toTrack, fireBeatMetronome, completePass]);
+  }, [silentPlaying, chart, duration, rate, trackTempo, toScore, toTrack, completePass]);
 
-  // Independent Metronome when paused (waits for chart tempo to resolve when switching songs)
+  // The piano schedules its own clicks. Recordings and silent scrolling keep
+  // other clocks, so their clicks are placed slightly ahead of them.
   useEffect(() => {
-    if (!metronomeOn || playing || silentPlaying || countdown !== undefined || chartStatus === 'loading') return;
+    if (!metronomeOn || !beats.length || !(silentPlaying || (playing && !engine))) return;
     const context = getSound();
-    let beatIdx = 0;
-    if (context) playMetronomeClick(context, true);
-    const effectiveBpm = currentBpm * rate * trackTempo;
-    const intervalMs = Math.max(180, Math.round(60000 / Math.max(20, effectiveBpm)));
-    const timerId = window.setInterval(() => {
-      beatIdx = (beatIdx + 1) % currentBeatsPerBar;
-      const ctx = getSound();
-      if (ctx) playMetronomeClick(ctx, beatIdx === 0);
-    }, intervalMs);
-    return () => window.clearInterval(timerId);
-  }, [metronomeOn, playing, silentPlaying, countdown, chartStatus, currentBpm, currentBeatsPerBar, rate, trackTempo]);
+    if (!context) return;
+    return followWithClicks(context, beats, () => {
+      const { b, enabled } = loopRef.current;
+      const until = enabled && b !== null ? b : undefined;
+      if (silentPlaying) return { time: lastPosition.current, rate: rate * trackTempo, until };
+      const player = element.current;
+      if (!player || player.paused || player.seeking || player.readyState < 3) return undefined;
+      return { time: toScore(player.currentTime), rate: rate * trackTempo, until };
+    });
+  }, [metronomeOn, beats, silentPlaying, playing, engine, rate, trackTempo, toScore]);
 
-  // Audio playback RAF loop (blend sync, loop wrapping, and metronome click)
+  // Watch loop ends and keep a blended backing track with the part.
   useEffect(() => {
-    if (!playing) return;
-    const needsRaf = loop.enabled || effectiveAudioMode === 'blend' || (metronomeOn && Boolean(chart));
-    if (!needsRaf) return;
+    if (!playing || engine || !(loop.enabled || effectiveAudioMode === 'blend')) return;
     let frame: number;
     const watch = () => {
       checkLoop();
-      const primary = audio.current;
-      if (primary && !primary.paused && currentTrack.current.key === track.key) {
-        const currentScoreTime = toScore(primary.currentTime);
-        if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1 && Number.isFinite(mixAudio.current.duration)) {
-          const targetMix = cap(toTrack(currentScoreTime, fullMixTrack), mixAudio.current.duration);
-          if (Math.abs(mixAudio.current.currentTime - targetMix) > 0.065) {
-            mixAudio.current.currentTime = targetMix;
-          }
-          if (mixAudio.current.paused && !primary.paused && mixAudio.current.readyState >= 2) {
-            mixAudio.current.play().catch(() => {});
-          }
+      const primary = element.current;
+      const second = mixAudio.current;
+      if (primary && !primary.paused && currentTrack.current.key === track.key && effectiveAudioMode === 'blend' &&
+        second && fullMixTrack && second.readyState >= 1 && Number.isFinite(second.duration)) {
+        const [mixTempo] = trackTiming(fullMixTrack);
+        const base = Math.min(2, Math.max(0.25, rate * (trackTempo / mixTempo)));
+        const drift = second.currentTime - cap(toTrack(toScore(primary.currentTime), fullMixTrack), second.duration);
+        // Seeking to correct a small drift makes an audible gap. Lean on the
+        // speed instead and jump only when the tracks are truly apart.
+        if (Math.abs(drift) > 0.25) second.currentTime -= drift;
+        else {
+          const next = Math.abs(drift) < 0.012 ? base : base * (1 - Math.max(-0.04, Math.min(0.04, drift)));
+          if (Math.abs(second.playbackRate - next) > 0.004 || next === base) second.playbackRate = next;
         }
-        fireBeatMetronome(currentScoreTime);
+        if (second.paused && second.readyState >= 2) second.play().catch(() => {});
       }
       frame = requestAnimationFrame(watch);
     };
     frame = requestAnimationFrame(watch);
     return () => cancelAnimationFrame(frame);
-  }, [playing, loop.enabled, effectiveAudioMode, metronomeOn, chart, fullMixTrack, track.key, toScore, toTrack, fireBeatMetronome]);
+  }, [playing, engine, loop.enabled, effectiveAudioMode, fullMixTrack, track.key, toScore, toTrack, trackTiming, rate, trackTempo]);
+
+  // The engine plans each loop turn early, so the next pass's speed and mix
+  // begin exactly on the downbeat instead of after a render.
+  const pianoEvents = useRef<Partial<Record<PianoEvent['type'], (value?: number) => void>>>({});
+  const planTurn = useRef<NonNullable<PianoEngine['planTurn']>>(() => ({}));
+  planTurn.current = ahead => {
+    let next = runRef.current;
+    if (!next) return {};
+    for (let i = 0; next && i <= ahead; i++) next = nextPass(next);
+    return next ? { rate: next.speed, levels: levelsFor(next) } : { stop: true };
+  };
+  pianoEvents.current = {
+    count: value => setCountdown(value),
+    play: () => {
+      counting.current = false;
+      setCountdown(undefined);
+      setPlaying(true);
+      setSilentPlaying(false);
+    },
+    pause: () => {
+      counting.current = false;
+      setCountdown(undefined);
+      setPlaying(false);
+    },
+    timeupdate: () => tick(),
+    wrap: () => {
+      const { a } = loopRef.current;
+      if (a !== null) {
+        lastPosition.current = resume.current = a;
+        setTime(a);
+      }
+      completePass();
+    },
+    ended: () => { lastPosition.current = 0; },
+  };
+  useEffect(() => {
+    if (!engine) return;
+    const forward = (event: Event) => {
+      const { type, value } = (event as CustomEvent<PianoEvent>).detail;
+      pianoEvents.current[type]?.(value);
+    };
+    engine.addEventListener('piano', forward);
+    engine.planTurn = ahead => planTurn.current(ahead);
+    loaded();
+    return () => {
+      engine.removeEventListener('piano', forward);
+      engine.pause();
+      counting.current = false;
+      setCountdown(undefined);
+      setPlaying(false);
+    };
+  }, [engine]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!wantsPlay) return;
+    if (engine) {
+      setWantsPlay(false);
+      playRef.current();
+    } else if (pianoFailed) {
+      setWantsPlay(false);
+      setNotice('The piano couldn’t load.');
+    }
+  }, [wantsPlay, engine, pianoFailed]);
+
+  function givePitch() {
+    const player = piano?.engine;
+    const context = getSound();
+    if (!player || !context) return;
+    player.connect(context);
+    const notes = player.entrance(lastPosition.current, isolatedPart);
+    const pitches = [...new Set(notes.map(note => note.pitch))];
+    if (!pitches.length) return;
+    player.sound(pitches);
+    setPitchLabel(pitches.map(noteName).join('  '));
+  }
+  useEffect(() => {
+    if (!pitchLabel) return;
+    const timeout = window.setTimeout(() => setPitchLabel(''), 2600);
+    return () => window.clearTimeout(timeout);
+  }, [pitchLabel]);
+
+  // Phones dim within seconds of the last touch, which is mid-phrase.
+  useEffect(() => {
+    if (!isMoving || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | undefined;
+    let active = true;
+    const hold = () => {
+      if (document.hidden) return;
+      navigator.wakeLock.request('screen').then(value => {
+        if (active) lock = value;
+        else void value.release();
+      }).catch(() => {});
+    };
+    hold();
+    document.addEventListener('visibilitychange', hold);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', hold);
+      void lock?.release().catch(() => {});
+    };
+  }, [isMoving]);
+
+  // Headset buttons and the lock screen.
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: song.title, artist: 'Vocal U' });
+    const actions: [MediaSessionAction, () => void][] = [
+      ['play', () => togglePlayRef.current()], ['pause', () => togglePlayRef.current()],
+    ];
+    for (const [name, run] of actions) { try { navigator.mediaSession.setActionHandler(name, run); } catch { /* Unsupported. */ } }
+    return () => {
+      for (const [name] of actions) { try { navigator.mediaSession.setActionHandler(name, null); } catch { /* Unsupported. */ } }
+    };
+  }, [song.title]);
+
+  const readClock = useCallback(() => silentPlaying || !audio.current ? lastPosition.current : toScore(audio.current.currentTime),
+    [silentPlaying, toScore]);
 
   function selectDrill(next: typeof drill) {
     if (run?.plan.alternate) updateRun({ ...run, plan: { ...run.plan, alternate: false } });
@@ -1077,6 +1225,8 @@ export function Player({
     stopCount();
     updateRun(null);
     setCompleted(undefined);
+    // Carry on from the same bar once the other source is ready.
+    resumePlaying.current = playing;
     audio.current?.pause();
     mixAudio.current?.pause();
     setDrill('mix');
@@ -1163,15 +1313,15 @@ export function Player({
   }
 
   function checkLoop() {
-    const player = audio.current;
+    const player = element.current;
+    if (engine) return;
     const { a, b, enabled } = loopRef.current;
     if (player && !player.paused && enabled && a !== null && b !== null && toScore(player.currentTime) >= b) {
       const target = toTrack(a);
       player.currentTime = target;
       lastPosition.current = resume.current = a;
       setTime(target);
-      lastBeatKey.current = '';
-      completePass();
+        completePass();
       if (effectiveAudioMode === 'blend' && mixAudio.current && fullMixTrack && mixAudio.current.readyState >= 1) {
         mixAudio.current.currentTime = cap(toTrack(a, fullMixTrack), mixAudio.current.duration);
       }
@@ -1224,8 +1374,9 @@ export function Player({
     setCompleted(undefined);
     practiceRange(from, to);
     updateRun({ plan, pass: 1, speed: plan.speed });
-    if (plan.countIn) startCount(from, musicOn ? 'audio' : 'silent', plan.speed);
-    else if (musicOn) play();
+    const audible = musicOn || Boolean(engine);
+    if (plan.countIn) startCount(from, audible ? 'audio' : 'silent', plan.speed);
+    else if (audible) play();
     else setSilentPlaying(true);
   }
 
@@ -1389,9 +1540,9 @@ export function Player({
       songId: song.id,
       songTitle: song.title,
       measure,
-      scoreTime: lastPosition.current,
-      playing,
-      autoScrolling: silentPlaying,
+      scoreTime: isMoving ? readClock() : lastPosition.current,
+      playing: playing && musicOn,
+      autoScrolling: silentPlaying || (playing && !musicOn),
       rate,
       loop,
       leaderName: memberInfo.name,
@@ -1400,7 +1551,7 @@ export function Player({
       ...overrides,
     };
     void realtimeChannel.current.send({ type: 'broadcast', event: 'md-sync', payload: packet });
-  }, [broadcasting, memberInfo, song.id, song.title, measure, playing, silentPlaying, rate, loop]);
+  }, [broadcasting, memberInfo, song.id, song.title, measure, playing, musicOn, silentPlaying, isMoving, readClock, rate, loop]);
 
   // The channel survives track changes. Route incoming cues through the latest
   // render so sync sees current timing, loop, mixer and silent playback state.
@@ -1437,7 +1588,8 @@ export function Player({
     const moving = payload.playing || payload.autoScrolling;
     let target = payload.scoreTime + (moving ? lag * payload.rate : 0);
     if (enabled && a !== null && b !== null && target >= b) target = a + (target - a) % (b - a);
-    if (Math.abs(lastPosition.current - target) > (moving ? .32 : .02)) seek(toTrack(target));
+    const here = isMoving ? readClock() : lastPosition.current;
+    if (Math.abs(here - target) > (moving ? .25 : .02)) seek(toTrack(target));
     const audible = payload.playing && !payload.autoScrolling && canPlayAudio && musicEnabled;
     const scrollOnly = moving && !audible;
     if (scrollOnly !== silentPlaying) {
@@ -1666,9 +1818,7 @@ export function Player({
     ? (loop.enabled && loopMeasures ? loopMeasures : targetRange?.[0] === measure ? targetRange : loopMeasures ?? undefined)
     : (loop.a !== null && loop.b !== null ? [Math.round(toTrack(loop.a) * 10) / 10, Math.floor(toTrack(loop.b) * 10) / 10] : undefined);
 
-  const selectedSpeed = speedDraft ?? (usesPiano ? requestedRate : rate);
-  function changeSpeed(speed: number) {
-    setSpeedDraft(undefined);
+    function changeSpeed(speed: number) {
     stopCount();
     const value = Math.max(0.25, Math.min(2, Math.round(speed * 100) / 100));
     if (run) updateRun({ ...run, speed: value, plan: { ...run.plan, speed: value, ramp: false } });
@@ -1703,6 +1853,7 @@ export function Player({
     else if (key === 'f') toggleFullscreen();
     else if (key === 'm') toggleMusicOn();
     else if (key === 'b') addCurrentBookmark();
+    else if (key === 'p') givePitch();
     else return;
     event.preventDefault();
   };
@@ -1748,7 +1899,7 @@ export function Player({
     <div className="vu-voice-controls">
       {hasVoices && !partOpen && <p className="vu-popover-label">Voice part</p>}
       <div className="vu-popover-parts">
-        {usesPiano ? ['Full', ...(piano?.mix.tracks.keys() ?? [])].map(label => (
+        {usesPiano ? ['Full', ...(piano?.engine.parts ?? [])].map(label => (
           <button key={label} type="button" className="vu-popover-part-btn"
             aria-pressed={pianoFocus === label} onClick={() => {
               setDrill('mix');
@@ -2105,14 +2256,14 @@ export function Player({
       )}
 
       <audio
-        ref={audio}
-        src={canPlayAudio ? fileUrl(track.key) : undefined}
+        ref={element}
+        src={!engine && canPlayAudio ? fileUrl(track.key) : undefined}
         crossOrigin={corsDisabled ? undefined : 'anonymous'}
         preload="metadata"
         onLoadedMetadata={loaded}
         onTimeUpdate={tick}
         onPlay={() => { setPlaying(true); setSilentPlaying(false); }}
-        onPause={() => { setPlaying(false); mixAudio.current?.pause(); }}
+        onPause={() => { if (!engine) setPlaying(false); mixAudio.current?.pause(); }}
         onWaiting={() => { setLoading(true); mixAudio.current?.pause(); }}
         onCanPlay={() => setLoading(false)}
         onPlaying={() => setLoading(false)}
@@ -2125,7 +2276,7 @@ export function Player({
           } else { setPlaying(false); lastPosition.current = 0; }
         }}
         onError={() => {
-          if (!canPlayAudio) return;
+          if (engine || !canPlayAudio) return;
           if (!corsDisabled) {
             setCorsDisabled(true);
             return;
@@ -2222,6 +2373,7 @@ export function Player({
               follow={follow}
               changeFollow={setFollow}
               currentTime={scoreTime}
+              readClock={readClock}
               duration={duration}
             />
           </Suspense>
@@ -2230,7 +2382,7 @@ export function Player({
         ) : useEngravedScore && scoreFailed && !canPlayAudio ? (
           <div className="vu-empty-score" role="alert">
             <p>Couldn't open this score.</p>
-            <button type="button" onClick={retryScore}>Try again</button>
+            <button type="button" onClick={retry}>Try again</button>
             <a href={fileUrl(scoreSource.key)} download={scoreSource.name}>Open original</a>
           </div>
         ) : canPlayAudio ? (
@@ -2262,14 +2414,15 @@ export function Player({
           countIn={countIn}
           toScore={toScore}
           toTrack={toTrack}
-          piano={usesPiano}
           voice={usesPiano && musicOn ? isolatedPart : undefined}
           start={startTraining}
           close={() => setTrainer(undefined)}
         />
       )}
 
-      <div className="vu-transport" data-settings-open={settingsOpen || undefined} data-listening="" aria-label="Playback controls">
+      {countdown !== undefined && <div className="vu-count" aria-hidden="true"><span key={countdown}>{countdown}</span></div>}
+
+      <div className="vu-transport" data-settings-open={settingsOpen || undefined} data-listening="" data-source={usesPiano ? 'piano' : canPlayAudio ? 'recording' : undefined} data-playing={playing || undefined} aria-label="Playback controls">
         {loop.a !== null && (
           <div className="vu-active-loop-bar">
             <span>
@@ -2278,8 +2431,8 @@ export function Player({
                   ? `From m. ${pendingLoopMeasure} · Tap end measure`
                   : `Loop start set (${formatLoopTime(toTrack(loop.a))})`
                 : loopMeasures
-                  ? `${loop.enabled ? 'Loop' : 'Paused'} · m. ${loopMeasures[0]}${loopMeasures[1] === loopMeasures[0] ? '' : '–' + loopMeasures[1]}`
-                  : `${loop.enabled ? 'Loop' : 'Paused'} · ${formatLoopTime(toTrack(loop.a))}–${formatLoopTime(toTrack(loop.b))}`}
+                  ? `${loop.enabled ? 'Loop' : 'Loop off'} · m. ${loopMeasures[0]}${loopMeasures[1] === loopMeasures[0] ? '' : '–' + loopMeasures[1]}`
+                  : `${loop.enabled ? 'Loop' : 'Loop off'} · ${formatLoopTime(toTrack(loop.a))}–${formatLoopTime(toTrack(loop.b))}`}
             </span>
             {run && <strong className="vu-pass-count" role="status">
               Pass {run.pass}{run.plan.passes > 0 && '/' + run.plan.passes}
@@ -2302,8 +2455,9 @@ export function Player({
             {loop.b !== null && (
               <button
                 type="button"
+                className="vu-loop-toggle" data-on={loop.enabled || undefined}
                 aria-label={loop.enabled ? 'Pause loop' : 'Resume loop'}
-                title={loop.enabled ? 'Pause loop' : 'Resume loop'}
+                title={loop.enabled ? 'Play past the loop' : 'Loop again'}
                 onClick={() => {
                   if (!loop.enabled && loop.a !== null && loop.b !== null && (scoreTime < loop.a || scoreTime >= loop.b)) {
                     seek(toTrack(loop.a));
@@ -2314,7 +2468,7 @@ export function Player({
                   setLoop({ ...loop, enabled: !loop.enabled });
                 }}
               >
-                {loop.enabled ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
+                <Repeat2 size={18} aria-hidden="true" />
               </button>
             )}
             <button
@@ -2338,7 +2492,7 @@ export function Player({
         {scoreFailed && useEngravedScore && dismissedLayout !== pageMode && !notice && !error && !completed && (displayScore || canPlayAudio || useSvgPartSheet) && (
           <div className="listen-notice" role="status">
             {displayScore ? 'That page layout is unavailable.' : 'Full score unavailable.'}{' '}
-            <button type="button" onClick={retryScore}>Try again</button>{' '}
+            <button type="button" onClick={retry}>Try again</button>{' '}
             <a href={fileUrl(scoreSource.key)} download={scoreSource.name}>Open original</a>{' '}
             <button type="button" onClick={() => setDismissedLayout(pageMode)}>Dismiss</button>
           </div>
@@ -2349,15 +2503,15 @@ export function Player({
         {error && <div className="listen-notice" role="alert">{error} <button type="button" onClick={() => {
           resume.current = lastPosition.current;
           setError('');
-          audio.current?.load();
+          element.current?.load();
         }}>Reload</button> <button type="button" onClick={() => setError('')}>Dismiss</button></div>}
 
         <button type="button" className="vu-play" aria-keyshortcuts="K Space"
-          aria-label={countdown !== undefined ? 'Cancel count-in' : isMoving ? 'Pause' : 'Play'}
-          disabled={!canPlayAudio && !duration}
-          title={!canPlayAudio ? (duration ? 'Scroll silently' : 'No playable track or timing') : undefined}
+          aria-label={countdown !== undefined ? 'Cancel count-in' : wantsPlay ? 'Loading the piano. Cancel' : isMoving ? 'Pause' : 'Play'}
+          disabled={!canPlayAudio && !duration && !pianoPending}
+          title={!canPlayAudio && !pianoPending ? (duration ? 'Scroll silently' : 'No playable track or timing') : undefined}
           onClick={togglePlay}>
-          {countdown !== undefined ? <strong>{countdown}</strong> : loading && playing ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+          {countdown !== undefined ? <strong>{countdown}</strong> : wantsPlay || (loading && playing) ? <span className="vu-spinner" aria-label="Buffering" /> : isMoving ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </button>
 
         <div className="listen-progress">
@@ -2386,19 +2540,21 @@ export function Player({
 
         <div className="listen-tools">
           <div className="vu-play-group">
+            {piano && <button type="button" className="listen-pitch" onClick={givePitch} aria-keyshortcuts="P"
+              aria-label={isolatedPart ? 'Hear the next ' + isolatedPart + ' note' : 'Hear the next chord'}
+              title={(isolatedPart ? 'Hear the next ' + isolatedPart + ' note' : 'Hear the next chord') + ' (P)'}>
+              <Music2 size={18} aria-hidden="true" /><span>Pitch</span>
+              {pitchLabel && <output className="listen-pitch-name">{pitchLabel}</output>}
+            </button>}
             <button type="button" className="listen-loop" aria-label="Loop trainer" aria-keyshortcuts="L" aria-haspopup="dialog"
               title={followingLeader ? 'Leave leader sync to practice a loop' : 'Loop trainer (L)'}
               disabled={!trainerAvailable} aria-expanded={trainerOpen} data-looping={loop.enabled} onClick={openTrainer}>
-              <Repeat2 size={18} /><span>Loop</span>
+              <Repeat2 size={18} aria-hidden="true" /><span>Loop</span>
             </button>
-            <button type="button" className="listen-music"
-              disabled={!canPlayAudio} aria-keyshortcuts="M"
-              aria-label={!canPlayAudio ? 'No audio available' : musicOn ? 'Turn music off (auto-scroll only)' : 'Turn music on'}
-              title={!canPlayAudio ? 'No recording available' : musicOn ? 'Mute audio (M)' : 'Turn on audio (M)'}
-              aria-pressed={musicOn}
-              onClick={toggleMusicOn}>
-              {musicOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </button>
+            {canPlayAudio && !musicOn && <button type="button" className="listen-music"
+              aria-label="Turn sound on" title="Turn sound on (M)" onClick={toggleMusicOn}>
+              <VolumeX size={18} aria-hidden="true" />
+            </button>}
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
@@ -2429,52 +2585,36 @@ export function Player({
                     <div className="listen-line">
                       <span>Speed</span>
                       <span>
-                        {selectedSpeed !== 1 && <button type="button" className="listen-link" onClick={() => changeSpeed(1)}>Reset</button>}
-                        {chart && <span className="listen-muted">{Math.round(currentBpm * selectedSpeed * trackTempo)} BPM · </span>}
-                        {selectedSpeed !== 1 && <button type="button" className="listen-link" onClick={() => changeSpeed(1)}>Reset</button>}
-                        <strong>{Math.round(selectedSpeed * 100)}%</strong>
+                        {chart && <span className="listen-muted">{Math.round(currentBpm * rate * trackTempo)} BPM · </span>}
+                        {rate !== 1 && <button type="button" className="listen-link" onClick={() => changeSpeed(1)}>Reset</button>}
+                        <strong>{Math.round(rate * 100)}%</strong>
                       </span>
                     </div>
                     <div className="listen-step">
-                      <button type="button" aria-label="Decrease playback speed" disabled={selectedSpeed <= .25}
-                        onClick={() => changeSpeed(selectedSpeed - .05)}><Minus size={18} /></button>
+                      <button type="button" aria-label="Decrease playback speed" disabled={rate <= .25}
+                        onClick={() => changeSpeed(rate - .05)}><Minus size={18} /></button>
                       <input type="range" aria-label="Playback speed" min={25} max={200} step={5}
-                        value={Math.round(selectedSpeed * 100)} aria-valuetext={Math.round(selectedSpeed * 100) + '%'}
-                        onPointerDown={() => setSpeedDraft(selectedSpeed)}
-                        onPointerCancel={() => setSpeedDraft(undefined)}
-                        onPointerUp={event => changeSpeed(Number(event.currentTarget.value) / 100)}
-                        onBlur={() => setSpeedDraft(undefined)}
-                        onChange={event => {
-                          const value = Number(event.target.value) / 100;
-                          // Rendering a new piano mix for every pixel of a drag
-                          // stalls the player. Keyboard changes still apply now.
-                          if (speedDraft !== undefined) setSpeedDraft(value);
-                          else changeSpeed(value);
-                        }} />
-                      <button type="button" aria-label="Increase playback speed" disabled={selectedSpeed >= 2}
-                        onClick={() => changeSpeed(selectedSpeed + .05)}><Plus size={18} /></button>
+                        value={Math.round(rate * 100)} aria-valuetext={Math.round(rate * 100) + '%'}
+                        onChange={event => changeSpeed(Number(event.target.value) / 100)} />
+                      <button type="button" aria-label="Increase playback speed" disabled={rate >= 2}
+                        onClick={() => changeSpeed(rate + .05)}><Plus size={18} /></button>
                     </div>
                   </div>
-                  {usesPiano && rate !== requestedRate && (
-                    <p role="status">
-                      {speedFailed ? 'Piano unavailable at that speed' : 'Switching to ' + Math.round(requestedRate * 100) + '%…'}
-                    </p>
-                  )}
-
                   <div className="listen-switches">
                     <button type="button" aria-pressed={run?.plan.countIn ?? countIn} onClick={() => {
                       const next = !(run?.plan.countIn ?? countIn);
                       if (run) updateRun({ ...run, plan: { ...run.plan, countIn: next } });
                       setCountIn(next);
                       saveSettingAccount('count-in', next);
-                    }}>Four-beat count-in</button>
+                    }}>Count-in</button>
                     <button type="button" aria-pressed={metronomeOn} onClick={() => {
                       const next = !metronomeOn;
                       if (next) getSound();
-                      lastBeatKey.current = '';
-                      setMetronomeOn(next);
+                                        setMetronomeOn(next);
                       saveSettingAccount('metronome', next);
                     }}>Metronome</button>
+                    {canPlayAudio && <button type="button" aria-pressed={!musicOn} aria-keyshortcuts="M"
+                      onClick={toggleMusicOn}>Mute and scroll silently</button>}
                   </div>
 
                   <div className="listen-line listen-skip">
@@ -2495,7 +2635,8 @@ export function Player({
                       <span><kbd>K</kbd> Play or pause</span>
                       <span><kbd>F</kbd> Fullscreen</span>
                       <span><kbd>B</kbd> Bookmark</span>
-                      <span><kbd>M</kbd> Audio</span>
+                      <span><kbd>M</kbd> Mute</span>
+                      <span><kbd>P</kbd> Hear next note</span>
                       <span><kbd>L</kbd> Loop trainer</span>
                       <span><kbd>←</kbd><kbd>→</kbd> Skip 5s</span>
                     </div>
@@ -2541,13 +2682,12 @@ export function Player({
                             saveSettingAccount('score-part:mixer:' + song.id, {});
                           }}>Reset mix</button>
                         </>}
-                        {!usesPiano && <p role="status">Pause to switch to piano</p>}
                       </>
-                    ) : <p role="status">{pianoFailed || speedFailed ? 'Piano unavailable for this score' : 'Preparing piano…'}</p>)}
+                    ) : <p role="status">{pianoFailed ? 'Piano unavailable for this score' : 'Loading the piano…'}</p>)}
                   </div> : voiceControls}
                   <div className="listen-section-block">
                     <div className="listen-line">
-                      <span>Output volume</span>
+                      <span>Volume</span>
                       <span>
                         {volumeBoost !== 100 && <button type="button" className="listen-link" onClick={() => {
                           setVolumeBoost(100);
@@ -2557,9 +2697,11 @@ export function Player({
                       </span>
                     </div>
                     <input type="range" aria-label="Volume boost percentage" aria-valuetext={volumeBoost + '%'}
-                      min={0} max={1000} step={10} value={volumeBoost}
+                      min={0} max={100} step={5} value={volumeBoost <= 100 ? volumeBoost / 2 : 50 + (volumeBoost - 100) / 18}
                       onChange={event => {
-                        const val = Number(event.target.value);
+                        // Normal volume sits in the middle. The right half is boost, up to 10×.
+                        const at = Number(event.target.value);
+                        const val = at <= 50 ? at * 2 : 100 + (at - 50) * 18;
                         setVolumeBoost(val);
                         saveSettingAccount('volume-boost', val);
                       }} />

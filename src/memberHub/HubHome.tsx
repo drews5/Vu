@@ -26,6 +26,12 @@ const asDate = (day: string) => new Date(day + 'T00:00:00Z');
 const schedule = (day?: string) => '/s?view=rehearsals' + (day ? '&day=' + day : '');
 const room = '/rehearsal';
 
+// Say how close a rehearsal is, which matters more than its date.
+function daysAway(day: string, today: string) {
+  const days = Math.round((asDate(day).getTime() - asDate(today).getTime()) / 86400000);
+  return days === 1 ? 'tomorrow' : days > 1 && days < 15 ? 'in ' + days + ' days' : '';
+}
+
 function RehearsalPlan({ item, today, targets, status }: {
   item?: Rehearsal; today: string; targets: ReturnType<typeof parseRehearsalTargets>; status: string;
 }) {
@@ -36,9 +42,7 @@ function RehearsalPlan({ item, today, targets, status }: {
   return <section className="vh-plan" aria-labelledby="vh-plan-title">
     <div className="vh-panel-title">
       <h2 id="vh-plan-title">{headline}</h2>
-      {item && targets.length > 0 && <Link className="vh-plan-start" to={room + '?plan=' + encodeURIComponent(item.id)}>
-        <Play size={18} strokeWidth={1.5} aria-hidden="true" />Start practice plan
-      </Link>}
+      {item && daysAway(item.day, today) && <span className="vh-when">{daysAway(item.day, today)}</span>}
     </div>
     {item ? <Link className="vh-day" to={schedule(item.day)}>
       <time dateTime={item.day}>{nextLabel.format(asDate(item.day))}</time>
@@ -61,6 +65,9 @@ function RehearsalPlan({ item, today, targets, status }: {
       {notes && (!targets.length && notes.length <= 180 ? <p className="vh-notes">{notes}</p> :
         <details key={item.id}><summary>Rehearsal notes</summary><p className="vh-notes">{notes}</p></details>)}
     </div>}
+    {item && targets.length > 0 && <Link className="vh-plan-start" to={room + '?plan=' + encodeURIComponent(item.id)}>
+      <Play size={18} fill="currentColor" aria-hidden="true" />Start practice plan
+    </Link>}
   </section>;
 }
 
@@ -80,7 +87,7 @@ function Practice({ songs, activePart, recommended, officer, busy, onSetRecommen
     {resume ? <Link to={songPracticeUrl(resume, songs) + jump} className="vh-resume">
       <strong>{resume.title}</strong>
       <span>{activePart}{music.position ? ' · ' + formatTime(music.position) : ''}</span>
-      <span className="vh-resume-action">{music.last ? 'Resume' : 'Practice'}</span>
+      <span className="vh-resume-action"><Play size={16} fill="currentColor" aria-hidden="true" />{music.last ? 'Resume' : 'Practice'}</span>
     </Link> : <p className="vu-hub-note" role="status">{failed.includes('songs') ? 'Library unavailable'
       : loadingSongs ? 'Checking your library…' : 'No songs posted yet'}</p>}
     <Link className="vh-subaction" to={room + '?queue=1'}>

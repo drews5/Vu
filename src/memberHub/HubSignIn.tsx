@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { readRoster, type RosterEntry } from './api';
 import { getLocalHubEvents } from './upcomingEvents';
 import { isListedEventUpcoming } from '../utils/eventDate';
+import groupPhoto from '../assets/group-photo.webp';
 import './hub-entry.css';
 
 function MemberForm({ submit, busy }: {
@@ -75,7 +76,8 @@ export default function HubSignIn({ busy, submit, remembered, retrySession, sign
   remembered: boolean; retrySession: () => Promise<void>; signOut: () => void; forRehearsal: boolean; error: string;
 }) {
   const next = getLocalHubEvents().find(event => isListedEventUpcoming(event.slug, new Date(event.timestamp)));
-  return <section className="vh-credentials">
+  return <><img className="vh-entry-photo" src={groupPhoto} width={1400} height={880} alt="Members of Vocal U" />
+  <section className="vh-credentials">
     <Link className="vh-site" to="/" aria-label="Vocal U website">Vocal U A Cappella</Link>
     <h1>{forRehearsal ? 'Practice room' : 'Member Hub'}</h1>
     {error && <div className="vu-hub-banner" role="alert">{error}</div>}
@@ -88,5 +90,5 @@ export default function HubSignIn({ busy, submit, remembered, retrySession, sign
       <Link to={next?.path ?? '/events'}>
         {next ? next.title + ' · ' + next.dateLabel : 'Public events'}</Link>
     </div>
-  </section>;
+  </section></>;
 }

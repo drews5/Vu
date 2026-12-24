@@ -5,9 +5,9 @@
   flex-direction: column;
   min-height: 0;
   width: 100%;
-  background: white;
+  background: #dfe7f0;
   font: 400 14px/20px var(--font-body);
-  color: #545e69;
+  color: #51606f;
 }
 .vu-opening[data-stage=false] { height: 100dvh; }
 .vu-content-shell > .vu-opening { width: auto; margin-inline: -12px; }
@@ -16,13 +16,13 @@
   display: flex;
   align-items: center;
   padding-inline: 16px;
-  color: #1d2229;
-  font-weight: 500;
-  border-bottom: 1px solid #e6e8eb;
+  color: white;
+  background: #223b57;
+  font: 400 22px/1.2 'Yearbook Solid', Georgia, serif;
 }
 .vu-opening-paper { display: grid; flex: 1; place-items: center; }
 .vu-opening-paper span { animation: vu-opening-show 160ms 900ms both; }
-.vu-opening-bottom { min-height: 56px; border-top: 1px solid #e6e8eb; }
+.vu-opening-bottom { min-height: 60px; background: #223b57; }
 @keyframes vu-opening-show { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 768px) { .vu-content-shell > .vu-opening { margin-inline: -50px; } }
 @media (prefers-reduced-motion: reduce) { .vu-opening-paper span { animation-duration: 0s; } }

@@ -3,7 +3,8 @@
   --vh-paper: var(--hub-desk);
   --vh-ink: var(--hub-ink);
   --vh-secondary: var(--hub-muted);
-  --vh-muted: #65707b;
+  --vh-muted: #5d6c7c;
+  --vh-cover: var(--hub-cover);
   --vh-line: var(--hub-line);
   --vh-accent: var(--hub-navy);
   --vh-control: 36px;
@@ -26,14 +27,21 @@
   display: flex;
   align-items: center;
 }
-.vh-bar { gap: 16px; min-height: 64px; border-bottom: 1px solid var(--vh-line); }
+/* The cover runs edge to edge while its contents keep the page margins. */
+.vh-bar {
+  gap: 16px;
+  min-height: 64px;
+  color: white;
+  border-image: linear-gradient(var(--vh-cover), var(--vh-cover)) fill 0 / 0 / 80px 100vmax 0;
+}
+.vh-bar :is(a,button):focus-visible { outline-color: white; }
 .vh-identity { gap: 12px; white-space: nowrap; }
-.vh-identity a { color: var(--vh-ink); font-size: 16px; font-weight: 600; line-height: 44px; }
+.vh-identity a { color: white; font: 400 24px/44px 'Yearbook Solid', Georgia, serif; }
 .vh-identity h1 {
   font: 400 16px/20px var(--font-body);
-  color: var(--vh-secondary);
+  color: #c6d4e4;
   padding-left: 12px;
-  border-left: 1px solid var(--vh-line);
+  border-left: 1px solid #ffffff3d;
 }
 .vh-navigation { align-self: stretch; gap: 24px; margin-inline: 24px auto; }
 .vh-navigation a, .vh-tools a {
@@ -45,8 +53,9 @@
   color: var(--vh-secondary);
   font-weight: 500;
 }
-.vh-navigation a { height: 100%; }
-.vh-navigation a[aria-current], .vh-tools a[aria-current] { color: var(--vh-accent); font-weight: 600; }
+.vh-navigation a { height: 100%; color: #c6d4e4; }
+.vh-tools a[aria-current] { color: var(--vh-accent); font-weight: 600; }
+.vh-navigation a[aria-current] { color: white; font-weight: 600; }
 .vh-navigation a[aria-current]::after, .vh-tools a[aria-current]::after {
   content: "";
   position: absolute;
@@ -54,26 +63,29 @@
   height: 2px;
   background: currentColor;
 }
-.vh-identity a:hover, .vh-navigation a:hover, .vh-tools a:hover { color: var(--vh-accent); }
+.vh-navigation a[aria-current]::after { height: 3px; bottom: 0; background: var(--hub-blue); }
+.vh-navigation a:hover { color: white; }
+.vh-tools a:hover { color: var(--vh-accent); }
 .vh-find, .vh-bar .vu-account-pill {
   gap: 8px;
   border: 0;
   border-radius: 8px;
   padding: 0 8px;
   background: transparent;
-  color: var(--vh-ink);
+  color: white;
   font: inherit;
   min-height: var(--vh-control);
 }
-.vh-find { color: var(--vh-secondary); justify-content: center; }
+.vh-find { justify-content: center; }
 .vh-find kbd {
   text-align: center;
   width: 20px;
   font: 400 12px/18px var(--font-body);
-  border: 1px solid var(--vh-line);
+  border: 1px solid #ffffff52;
   border-radius: 4px;
 }
-.vh-find:hover, .vh-bar .vu-account-pill:is(:hover,[aria-expanded=true]) { background: var(--vh-paper); }
+.vh-find:hover, .vh-bar .vu-account-pill:is(:hover,[aria-expanded=true]) { background: #ffffff1f; color: white; }
+.vh-bar .vu-account-part { color: #c6d4e4; }
 .vh-bar .vu-account-wrap { min-width: 0; }
 .vh-bar .vu-account-pill { max-width: min(20vw, 240px); vertical-align: middle; margin-right: -8px; }
 .vh-bar .vu-account-pill > svg:first-child { display: none; }
@@ -100,6 +112,7 @@
   .vh-content { gap: 20px; padding-top: 16px; }
   .vh-bar { min-height: 56px; gap: 4px; }
   .vh-identity { gap: 8px; margin-right: auto; }
+  .vh-identity a { font-size: 21px; }
   .vh-identity h1 { padding-left: 8px; font-size: 14px; }
   .vh-bar .vu-account-pill { max-width: 28vw; padding-inline: 4px; gap: 4px; margin-right: -4px; }
   .vh-navigation {
@@ -113,8 +126,10 @@
     justify-content: center;
     padding: 0 max(8px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px,env(safe-area-inset-left));
   }
-  .vh-navigation a { min-height: 52px; flex: 1 1 auto; max-width: 128px; }
-  .vh-navigation a[aria-current]::after { inset: -1px 8px auto; }
+  .vh-navigation a { min-height: 52px; flex: 1 1 auto; max-width: 128px; color: var(--vh-secondary); }
+  .vh-navigation a:is(:hover,[aria-current]) { color: var(--vh-accent); }
+  .vh-navigation a:focus-visible { outline-color: var(--vh-accent); outline-offset: -2px; }
+  .vh-navigation a[aria-current]::after { inset: -1px 8px auto; background: var(--vh-accent); }
   .vh-shell :is(button, a, summary, input, select, textarea) { scroll-margin-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .vh-tools nav, .vh-officer-links { column-gap: 16px; }
 }

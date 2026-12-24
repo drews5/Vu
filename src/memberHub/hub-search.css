@@ -8,11 +8,11 @@ body:has(.vh-search[open]) { overflow: hidden; }
   padding: 0;
   border: 1px solid var(--vh-line);
   border-radius: 12px;
-  box-shadow: 0 8px 24px #1d222914;
+  box-shadow: 0 8px 24px #1b2a3b14;
   background: white;
   color: var(--vh-ink);
 }
-.vh-search::backdrop { background: #1d22294a; }
+.vh-search::backdrop { background: #1b2a3b4a; }
 .vh-query {
   display: flex;
   align-items: center;

@@ -35,9 +35,11 @@ npm run check
 npm run test:database
 npm run test:engraving
 ROOM_EXTENDED=1 npm run test:browser
+npm run test:playback
 ```
 
 - The browser suite uses synthetic accounts, audio, forms and score pages. Set `CHROMIUM_PATH` for an existing Chromium binary, `SHOTS` to capture screenshots or `IDLE_SECONDS=61` to count requests after one minute. Use `EDITION_ONLY=1 node tests/member-smoke.cjs phone` for the cold-open and layout cache tests.
+- The playback suite records the piano's real output while the page is made to stall, then fails if any note is missing or more than 6 ms off, including across loops and speed changes.
 - The database suite creates disposable PostgreSQL instances and checks member, officer, preview and expired sessions. The engraving suite runs the pinned local engine against a seven-voice fixture. To validate more scores, supply their paths after `npm run test:engraving --`. Keep member media outside the repository.
 - The room requests a signed-in snapshot, then uses the selected upload's immutable key and layout to retrieve matching score pages, measure coordinates and piano tracks. The database stores rendered editions privately. An officer publishing a new source starts preparation of both layouts in the background. Keep the tab open while it finishes. Missing caches fall back to the original and the in-browser engine.
 - First-page images for the existing catalog are private, optional, and bounded per cold session. Images are matched to the upload key and layout. Data Saver skips them. A replacement upload cannot reuse the old image. Personal annotations have separate storage for each layout, including the original two-system version.
@@ -120,6 +122,12 @@ Officers set the submission limit and voting time. Members submit a YouTube link
 **Member view** is stored on the officer account. It displays the same rehearsal voting screen used by members. The overview links directly to the next rehearsal and the member’s last song. Open song submissions, active merch interest, and officer-added forms appear above the page heading.
 
 Sessions stay signed in on the same browser until sign-out or an officer password reset. From the rehearsal room, starred songs, bookmarks, loops, score settings, and practice preferences are saved to the member account. Existing local settings are imported once when a member first opens the rehearsal room on that browser. Playback position is saved on the device.
+
+### Practice piano
+
+- `src/rehearsal/pianoEngine.ts` plays the score's notes on one `AudioContext` clock, scheduled 1.5 seconds ahead. Notes, loop turns, count-in and metronome share that timeline. Don't move any of them to timers or animation frames, and don't sync the piano to an `<audio>` element.
+- The recordings in `public/practice/piano-ms1` are MuseScore's own grand piano (MS Basic). Recreate them with `scripts/render-musescore-piano.py`. They are cached for a year, so a changed set needs a new folder name.
+- `partBalance` in `practiceAudio.ts` holds the group's mix for part tracks: own part +10 dB, soloist -5, everyone else -10. The full mix is flat with the solo at +5. The room's default mix and the tracks made at upload both use it.
 
 ### Rehearsal tools
 

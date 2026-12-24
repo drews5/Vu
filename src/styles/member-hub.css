@@ -1,13 +1,14 @@
 /* Shared type, controls, and form layout for member screens. */
 .vu-frame:has(.vu-hub) { max-width: none; }
 .vu-hub {
-  --hub-ink: #1d2229;
-  --hub-muted: #545e69;
-  --hub-line: #e6e8eb;
-  --hub-navy: #235486;
-  --hub-blue: #bfc7d1;
-  --hub-desk: #f7f8f9;
-  --hub-powder: #edf2f7;
+  --hub-ink: #1b2a3b;
+  --hub-muted: #51606f;
+  --hub-line: #dce4ed;
+  --hub-navy: #2e4c6d;
+  --hub-cover: #223b57;
+  --hub-blue: #91a8c6;
+  --hub-desk: #f1f5f9;
+  --hub-powder: #e3ebf4;
   background: #fff;
   color: var(--hub-ink);
   min-height: 100dvh;
@@ -42,7 +43,7 @@
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
-.vu-hub-button, .vu-hub-secondary, .vu-hub-icon-btn {
+.vu-hub-button, .vu-hub-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -57,11 +58,10 @@
   cursor: pointer;
   transition: background-color 140ms ease-out;
 }
-.vu-hub-button { background: var(--hub-ink); color: white; }
-.vu-hub-button:hover:not(:disabled) { background: #353c45; }
+.vu-hub-button { background: var(--hub-navy); color: white; }
+.vu-hub-button:hover:not(:disabled) { background: var(--hub-cover); }
 .vu-hub-secondary { border: 1px solid var(--hub-line); background: #fff; }
-.vu-hub-icon-btn { padding: 0; width: 36px; color: var(--hub-muted); }
-:is(.vu-hub-secondary,.vu-hub-icon-btn):hover:not(:disabled) { background: var(--hub-desk); }
+.vu-hub-secondary:hover:not(:disabled) { background: var(--hub-desk); }
 .vu-hub-secondary[aria-pressed=true] { background: var(--hub-powder); color: var(--hub-navy); }
 .vu-hub-full { width: 100%; }
 .vu-hub-form { display: grid; gap: 16px; }
@@ -107,7 +107,6 @@
 }
 @media(max-width: 768px), (pointer:coarse) {
   .vu-hub :where(input,select,textarea) { font-size: 16px; }
-  .vu-hub-button, .vu-hub-secondary, .vu-hub-icon-btn { min-height: 44px; }
-  .vu-hub-icon-btn { width: 44px; }
+  .vu-hub-button, .vu-hub-secondary { min-height: 44px; }
 }
 @media(prefers-reduced-motion: reduce) { .vu-hub * { transition: none !important; } }

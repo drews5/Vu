@@ -4,7 +4,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { openScoreDocument } from './scoreDocument';
 import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
 import { fileUrl, type MusicFile } from './catalog';
-import { sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
+import { measureAt, sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
 import {
   normalizeNoteSpots,
   type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark, type NoteSpot,
@@ -431,6 +431,7 @@ type ScoreProps = {
   follow: boolean;
   changeFollow: (next: boolean) => void;
   onScrollChange?: (scrolled: boolean) => void;
+  readClock?: () => number;
   currentTime: number;
   duration: number;
 };
@@ -444,7 +445,7 @@ export function Score({
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
   onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange,
-  follow, changeFollow, onScrollChange, currentTime, duration,
+  follow, changeFollow, onScrollChange, currentTime, duration, readClock,
 }: ScoreProps) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
   const scoreRootRef = useRef<HTMLElement>(null);
@@ -769,6 +770,42 @@ export function Score({
     if (!follow || !duration || !viewport || !count) return;
     scrollToActive(false);
   }, [follow, duration, viewport, count, scrollToActive, zoom]);
+
+  // The playhead moves with the audio clock, outside React, so it stays level
+  // with the sound even while the page around it is busy.
+  useEffect(() => {
+    if (!isMoving || !readClock || !chart?.systems.length || !count ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const line = document.createElement('div');
+    line.className = 'vu-playhead';
+    line.setAttribute('aria-hidden', 'true');
+    let frame = 0;
+    let placed: ScoreSystem | undefined;
+    const step = () => {
+      frame = requestAnimationFrame(step);
+      const now = readClock();
+      const bar = measureAt(chart.times, now + 0.002);
+      const row = chart.systems.findLast(item => item.first <= bar);
+      const host = row && nodes.current.get(row.page);
+      const index = bar - (row?.first ?? 0);
+      if (!row || !host || row.x[index + 1] === undefined) { line.remove(); placed = undefined; return; }
+      if (placed !== row || line.parentNode !== host) {
+        const band = staffAt(row, part) ?? row.y;
+        line.style.top = band[0] * 100 + '%';
+        line.style.height = (band[1] - band[0]) * 100 + '%';
+        host.append(line);
+        placed = row;
+      }
+      const width = row.x[index + 1] - row.x[index];
+      // A new line opens with its clef and key before the first beat.
+      const inset = index ? 0 : Math.min(0.05, width * 0.25);
+      const start = chart.times[bar - 1];
+      const progress = clamp((now - start) / Math.max(0.05, chart.times[bar] - start), 0, 1);
+      line.style.left = (row.x[index] + inset + (width - inset) * progress) * 100 + '%';
+    };
+    frame = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(frame); line.remove(); };
+  }, [isMoving, readClock, chart, count, part]);
 
   function onScroll() {
     if (!viewport) return;
