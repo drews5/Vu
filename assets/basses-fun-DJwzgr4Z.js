@@ -1,1 +1,0 @@
-const s="/assets/sopranos-BPHux7g-.webp",a="/assets/mezzos-DCaScyQj.webp",e="/assets/altos-CbJ1NXfI.webp",o="/assets/tenors-C0eFWHEg.webp",t="/assets/basses-fun-C-XRUj9P.webp";export{e as a,t as b,a as m,s,o as t};
