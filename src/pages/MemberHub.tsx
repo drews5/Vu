@@ -1,18 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { CalendarDays, ClipboardList, House, Music2, Search, SlidersHorizontal } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { resetCatalog } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
 import {
   HubError, endSession, passwordSignIn, readHubMdSong, resetPassword,
-  setMemberView, writeHub, type HubState, type RosterEntry, type RunAction,
+  setMemberView, writeHub, type FormBanner, type HubState, type RosterEntry, type RunAction,
 } from '../memberHub/api';
 import { readMemberSession, saveMemberSession, watchSession } from '../memberHub/session';
 import type { HubBootstrap } from '../memberHub/bootstrap';
 import { openHub, useHubData } from '../memberHub/useHubData';
 import { FormsView, OpenForms } from '../memberHub/FormBanners';
 import { AccountMenu } from '../memberHub/AccountMenu';
+import { openChecklist, useDoneForms } from '../memberHub/formState';
 import { HubHome } from '../memberHub/HubHome';
 import '../styles/member-hub.css';
 import '../memberHub/hub-shell.css';
@@ -28,17 +29,23 @@ const formsPath = '/s?view=forms';
 const titles = { overview: 'Member Hub', rehearsals: 'Schedule', forms: 'Forms', officers: 'Officer tools', demos: 'Demos' };
 const hubDescription = 'Practice tracks, rehearsal schedule, forms, and member links for Vocal U.';
 
-function HubNav({ view, officer }: { view: keyof typeof titles; officer: boolean }) {
+function HubNav({ view, officer, forms }: { view: keyof typeof titles; officer: boolean; forms: FormBanner[] }) {
+  const { doneIds } = useDoneForms();
+  const due = openChecklist(forms).filter(form => !doneIds.has(form.id)).length;
   const links = [
-    { view: 'overview', label: 'Home', path: '/s' },
-    { view: 'rehearsals', label: 'Schedule', path: '/s?view=rehearsals' },
-    { view: 'practice', label: 'Practice', path: '/rehearsal' },
-    { view: 'forms', label: 'Forms', path: formsPath },
-    ...(officer ? [{ view: 'officers', label: 'Officers', path: '/s?view=officers' }] : []),
+    { view: 'overview', label: 'Home', path: '/s', Icon: House },
+    { view: 'rehearsals', label: 'Schedule', path: '/s?view=rehearsals', Icon: CalendarDays },
+    { view: 'practice', label: 'Practice', path: '/rehearsal', Icon: Music2 },
+    { view: 'forms', label: 'Forms', path: formsPath, Icon: ClipboardList },
+    ...(officer ? [{ view: 'officers', label: 'Officers', path: '/s?view=officers', Icon: SlidersHorizontal }] : []),
   ];
   return <nav className="vh-navigation" aria-label="Member navigation">
-    {links.map(({ view: key, label, path }) => <Link key={key} to={path}
-      aria-current={(view === 'demos' ? 'officers' : view) === key ? 'page' : undefined}>{label}</Link>)}
+    {links.map(({ view: key, label, path, Icon }) => <Link key={key} to={path}
+      aria-description={key === 'forms' && due ? due + ' to complete' : undefined}
+      aria-current={(view === 'demos' ? 'officers' : view) === key ? 'page' : undefined}>
+      <Icon size={22} strokeWidth={1.75} aria-hidden="true" />{label}
+      {key === 'forms' && due > 0 && <b className="vh-badge" aria-hidden="true">{due}</b>}
+    </Link>)}
   </nav>;
 }
 
@@ -257,9 +264,9 @@ export function MemberHub() {
         <header className="vh-bar">
           <div className="vh-identity">
             <Link to="/" aria-label="Vocal U website">Vocal U</Link>
-            <h1>{titles[view]}</h1>
+            {view === 'overview' && <h1>{titles[view]}</h1>}
           </div>
-          <HubNav view={view} officer={officer} />
+          <HubNav view={view} officer={officer} forms={forms ?? []} />
           <button type="button" className="vh-find" onClick={() => setSearching(true)}
             aria-label="Search the hub" aria-keyshortcuts="Control+K Meta+K /" aria-haspopup="dialog">
             <Search size={18} strokeWidth={1.5} aria-hidden="true" /><span>Search</span><kbd>/</kbd>
@@ -268,6 +275,7 @@ export function MemberHub() {
             memberView={memberView} busy={busy} onToggleMemberView={() => void toggleMemberView()} onSignOut={signOut} />
         </header>
 
+        {view !== 'overview' && <h1 className="vh-title">{titles[view]}</h1>}
         <div id="vh-content" className="vh-content" tabIndex={-1}>
           {memberView && <div className="vh-preview"><span>Member preview on</span>
             <button type="button" disabled={busy} onClick={() => void toggleMemberView()}>Exit preview</button>
@@ -281,7 +289,7 @@ export function MemberHub() {
             </div>
           )}
           <Suspense fallback={<SectionLoading />}>
-            {view === 'overview' && <HubHome
+            {view === 'overview' && <HubHome token={code}
               songs={songs} rehearsals={rehearsals} practice={practice} events={events}
               activePart={activePart || 'Full'} recommended={mdRecommended} resources={hub.resources}
               loadingSongs={loadingSongs} failed={failed} officer={officer} busy={busy}

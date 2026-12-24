@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Rehearsal } from './api';
+import { DateTile } from './DateTile';
 import type { HubEvent } from './upcomingEvents';
 import { rehearsalCategory, rehearsalType, type CalendarCategory } from './rehearsalTypes';
 
@@ -55,11 +56,11 @@ function tagLabel(category: CalendarCategory, rows: Entry[]) {
 function eventDetails(event: HubEvent) {
   return (
     <div className="vu-cal-detail-body">
+      <DateTile day={event.day} kind="event" />
       <div className="vu-cal-when">
-        <div className="vu-calendar-detail-title"><time dateTime={event.day}>{scheduleDate.format(fromIso(event.day))}</time></div>
-        <p className="vu-cal-meta">{[event.displayTime, event.location].filter(Boolean).join(' · ')}</p>
+        <Link className="vu-cal-event" to={event.path}>{event.title}</Link>
+        <p className="vu-cal-meta">{[scheduleDate.format(fromIso(event.day)), event.displayTime, event.location].filter(Boolean).join(' · ')}</p>
       </div>
-      <Link className="vu-cal-start" to={event.path}>{event.title}</Link>
     </div>
   );
 }
@@ -104,8 +105,8 @@ function Agenda({ entries, today, details }: { entries: Entry[]; today: string; 
         {matches.length ? `${matches.length} items` : search ? 'No matches in this date range' : past ? 'No past dates' : 'No upcoming dates posted'}
       </p>
       <ul className="vu-hub-dates">
-        {matches.slice(0, limit).map(entry => (
-          <li key={entryKey(entry)}>{'targets' in entry ? details(entry) : eventDetails(entry)}</li>
+        {matches.slice(0, limit).map((entry, i) => (
+          <li key={entryKey(entry)} data-next={!past && !search && i === 0 || undefined}>{'targets' in entry ? details(entry) : eventDetails(entry)}</li>
         ))}
       </ul>
       {matches.length > limit && (

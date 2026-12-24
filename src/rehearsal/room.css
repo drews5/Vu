@@ -148,7 +148,7 @@
 .vu-library .vu-library-target .vu-target-open {
   min-width: 0; flex: 1; justify-content: space-between; text-align: left;
 }
-.vu-library-target .vu-target-open span {
+.vu-library-target .vu-target-open > span:last-child {
   color: var(--subtle); font-size: 13px; white-space: nowrap; flex-shrink: 0;
 }
 .vu-library :is(.vu-library-target, .vu-song-entry, .vu-queue-row) strong {
@@ -180,6 +180,11 @@
   justify-content: flex-start; padding-inline: 16px; color: var(--navy); font-weight: 500;
 }
 
+.vu-library :is(.vu-song-entry, .vu-library-target, .vu-queue-row) { --art: 32px; }
+.vu-library :is(.vu-song-entry > button, .vu-target-open) > strong { flex: 1; }
+.vu-library .song-art { border-radius: 8px; }
+.vu-library .vu-library-target { min-height: 40px; }
+
 /* Queue ordering and reversible edits */
 .vu-queue .vu-library-caption {
   position: sticky; top: 0; z-index: 1; font-size: 13px; color: var(--subtle);
@@ -187,10 +192,10 @@
 }
 .vu-queue ol { list-style: none; padding: 0; margin: 0; }
 .vu-rehearsal .vu-library .vu-queue-row > button:first-child {
-  flex: 1; min-width: 0; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center;
-  text-align: left; gap: 0 8px; padding: 8px 4px 8px 0; scroll-margin-top: var(--room-control);
+  flex: 1; min-width: 0; display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center;
+  text-align: left; gap: 0 10px; padding: 6px 4px 6px 8px; scroll-margin-top: var(--room-control);
 }
-.vu-queue-row > button:first-child span { grid-row: span 2; text-align: right; color: var(--blue); font-size: 12px; }
+.vu-queue-row > button:first-child .song-art { grid-row: span 2; }
 .vu-queue-row > button:first-child > :is(strong, small) { grid-column: 2; }
 .vu-queue-actions, .vu-queue-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-block: 12px; }
 .vu-queue-actions { margin-top: 12px; border-top: 1px solid var(--edge); }

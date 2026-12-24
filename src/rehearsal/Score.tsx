@@ -210,7 +210,7 @@ const ScorePage = memo(function ScorePage({
     <figure
       className="vu-score-page"
       ref={bind}
-      style={{ aspectRatio: aspect }}
+      style={{ aspectRatio: aspect, '--page-aspect': aspect } as React.CSSProperties}
       data-pin-mode={pinNoteMode || undefined}
       data-draw-mode={effectiveDrawMode}
       {...ink.events}
@@ -477,6 +477,7 @@ export function Score({
   const { strokes: drawStrokes, persist: persistStrokes, add: handleAddStroke, erase: handleEraseAt, finishErase } = useInkStore(songId);
 
   const nodes = useRef(new Map<number, HTMLElement>());
+  const place = useRef<[page: number, offset: number]>([1, 0]);
   const followTarget = useRef<number>();
   const scrollFrame = useRef<number>();
   const pageMenuRef = useRef<HTMLDivElement>(null);
@@ -595,6 +596,8 @@ export function Score({
     viewportHeight: number,
     progress = 0,
   ) => {
+    // A page that fits stays still until its last line is done.
+    if (pageHeight <= viewportHeight + 4) return pageTop;
     const band = staffAt(sys, part);
     if (!band) {
       const travel = Math.max(0, (sys.y[1] - sys.y[0]) * pageHeight - viewportHeight * 0.75);
@@ -715,7 +718,11 @@ export function Score({
       lastWidth = nextWidth;
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(() => {
-        if (follow) scrollToActiveRef.current(true);
+        if (follow) { scrollToActiveRef.current(true); return; }
+        // Rotating or opening the music stand keeps the reader's place.
+        const element = nodes.current.get(place.current[0]);
+        if (element) viewport.scrollTop += element.getBoundingClientRect().top - viewport.getBoundingClientRect().top +
+          place.current[1] * element.offsetHeight;
       });
     });
     observer.observe(viewport);
@@ -822,6 +829,8 @@ export function Score({
       else closest = mid;
     }
     setPage(closest);
+    const box = nodes.current.get(closest)?.getBoundingClientRect();
+    if (box?.height) place.current = [closest, (viewport.getBoundingClientRect().top - box.top) / box.height];
   }
 
   const onCompleteLoopMeasureRef = useRef(onCompleteLoopMeasure);

@@ -1,27 +1,14 @@
-.vu-notices { min-width: 0; padding: 0 16px; border-radius: 12px; background: #e3ebf4; }
-.vu-notice,.vu-notice > a,.vu-notice > button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
+.vu-notices { min-width: 0; padding: 4px 20px; border-radius: 16px; background: #f9d98d; color: #3a2604; }
+.vu-notice, .vu-notice > a, .vu-notice > button { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vu-notice { font-size: 15px; line-height: 20px; }
+.vu-notice + .vu-notice { border-top: 1px solid #3a260433; }
+.vu-notice > a, .vu-notice > button {
+  min-height: 44px; padding: 4px 0; border: none; background: none; color: inherit;
+  font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
 }
-.vu-notice { color: #51606f; font-size: 14px; line-height: 20px; }
-.vu-notice + .vu-notice { border-top: 1px solid #c5d3e2; }
-.vu-notice > a,.vu-notice > button {
-  min-height: 36px;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  text-decoration: none;
-  padding: 4px 0;
-}
-.vu-notice > a { color: #2e4c6d; }
-.vu-notice > button { color: #51606f; margin-left: auto; gap: 4px; }
+.vu-notice > a { flex: 1; }
+.vu-notice > button { margin-left: auto; gap: 4px; font-weight: 500; }
 .vu-notice span { overflow-wrap: anywhere; }
-.vu-notice svg { flex-shrink: 0; stroke-width: 1.5; }
-.vu-notice :is(a,button):hover { text-decoration: underline; text-underline-offset: 4px; }
-@media (max-width: 720px), (pointer: coarse) {
-  .vu-notice > :is(a,button) { min-height: 44px; }
-}
+.vu-notice svg { flex-shrink: 0; stroke-width: 1.75; }
+.vu-notice :is(a, button):hover { text-decoration: underline; text-underline-offset: 4px; }
+.vu-notice :is(a, button):focus-visible { outline-color: #3a2604; }

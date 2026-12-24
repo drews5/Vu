@@ -33,7 +33,7 @@ const token = 'a'.repeat(32);
 const memberId = '00000000-0000-4000-8000-000000000090';
 const compression = new Map();
 
-function syntheticScore(layout = 2) {
+function syntheticScore(layout = 2, pages = layout === 1 ? 2 : 1) {
   const drawing = ['0 G 0 g 0.7 w'];
   for (let i = 0; i < 4 * layout; ++i) {
     const y = 708 - (layout === 2 ? 88 : 176) * i;
@@ -47,11 +47,11 @@ function syntheticScore(layout = 2) {
   const stream = drawing.join('\n') + '\n';
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    layout === 2 ? '<< /Type /Pages /Count 1 /Kids [3 0 R] >>' : '<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>',
+    '<< /Type /Pages /Count ' + pages + ' /Kids [3 0 R' + Array.from({ length: pages - 1 }, (_, i) => ' ' + (i + 5) + ' 0 R').join('') + '] >>',
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>',
     '<< /Length ' + stream.length + ' >>\nstream\n' + stream + 'endstream',
   ];
-  if (layout === 1) objects.push(objects[2]);
+  for (let extra = 1; extra < pages; extra++) objects.push(objects[2]);
   let pdf = '%PDF-1.4\n';
   const index = ['0000000000 65535 f '];
   objects.forEach((body, i) => {
@@ -64,16 +64,18 @@ function syntheticScore(layout = 2) {
 
 // Generate a matching PDF and coordinate map for both published editions.
 // This exercises the real decoder, PDF.js, and IndexedDB with no member files.
-function preparedScore(layout, withPiano, performance) {
+function preparedScore(layout, withPiano, performance, pages = 1) {
+  // Extra pages repeat the first, for turning pages in a longer score.
+  const rows = layout === 2 ? pages * 2 : 2;
   const chart = {
     file: 'Fixture.pdf', parts: ['Tenor', 'Solo'], quality: 'score',
-    times: Array.from({ length: 9 }, (_, i) => i * 2),
+    times: Array.from({ length: rows * 4 + 1 }, (_, i) => i * 2),
     // Include solo notation so the earlier part-only menu would have appeared.
     tempos: [[1, 120]], sections: [[1, 'A'], [5, 'B']], tracks: {}, lyrics: {}, notes: { Solo: [[1, 0, 1, 60]] },
-    systems: [0, 1].map(index => {
-      const top = layout === 2 ? (56 + index * 352) / 792 : 56 / 792;
+    systems: Array.from({ length: rows }, (_, index) => {
+      const top = layout === 2 ? (56 + index % 2 * 352) / 792 : 56 / 792;
       return {
-        page: layout === 2 ? 1 : index + 1, first: 1 + 4 * index,
+        page: layout === 2 ? Math.floor(index / 2) + 1 : index + 1, first: 1 + 4 * index,
         x: [42, 174, 306, 438, 570].map(value => value / 612),
         y: [top, top + (layout === 2 ? 292 : 556) / 792],
         staffs: { Tenor: [top, top + 28 / 792] },
@@ -81,13 +83,13 @@ function preparedScore(layout, withPiano, performance) {
     }),
   };
   const tracks = performance ?? (withPiano ? {
-    Tenor: Array.from({ length: 8 }, (_, i) => ({ pitch: 60, start: i * 2, end: i * 2 + 0.4 })),
+    Tenor: Array.from({ length: rows * 4 }, (_, i) => ({ pitch: 60, start: i * 2, end: i * 2 + 0.4 })),
   } : undefined);
   const compressed = gzipSync(JSON.stringify({ chart, tracks }));
   const header = Buffer.alloc(8);
   header.write('VUE1', 0);
   header.writeUInt32BE(compressed.length, 4);
-  return Buffer.concat([header, compressed, syntheticScore(layout)]).toString('base64');
+  return Buffer.concat([header, compressed, syntheticScore(layout, layout === 2 ? pages : 2)]).toString('base64');
 }
 
 function syntheticWav(seconds = 90) {
@@ -380,7 +382,7 @@ async function run(browser, screen) {
   }
 
   async function hubShortcuts() {
-    const plan = link('Start practice plan');
+    const plan = page.getByRole('link', { name: /^Practice for / });
     assert.match(await plan.getAttribute('href'), /plan=r1/);
     const query = page.getByRole('searchbox', { name: 'Search the song library' });
     await query.fill('Cure tenor');
@@ -735,7 +737,7 @@ async function run(browser, screen) {
       await visible(settings.getByRole('slider', { name: 'Tenor volume', exact: true }));
       await button('Just me').click();
       await check('prepared-piano');
-      await button('My mix').click();
+      await button('My part loud').click();
       await button('Close settings').click();
       await button('Play').click();
       await visible(page.locator('.vu-transport[data-playing]'));
@@ -908,23 +910,12 @@ async function run(browser, screen) {
     await button('Close settings').click();
     await settings.waitFor({ state: 'hidden' });
     await button('Fullscreen').click();
-    await visible(button('Exit fullscreen'));
-    if (await button('Hide song controls').isVisible()) await button('Hide song controls').click();
     await visible(button('Show song controls'));
-    const row = await page.locator('.vu-transport').evaluate(el => {
-      const buttons = [...el.querySelectorAll('button')].filter(b => b.offsetWidth && b.offsetHeight &&
-        (b.closest('.vu-play-group, .vu-play-tools') || b.classList.contains('vu-play')));
-      const centers = buttons.map(b => {
-        const rect = b.getBoundingClientRect();
-        return (rect.top + rect.bottom) / 2;
-      });
-      return { count: centers.length, spread: Math.max(...centers) - Math.min(...centers) };
-    });
-    assert.ok(row.count >= 4 && row.spread <= 5, 'Fullscreen controls must fit one row');
+    assert.equal(await page.locator('.vu-transport').isVisible(), false, 'Fullscreen shows only the score');
     await check('fullscreen');
     await button('Show song controls').click();
     await visible(voice);
-    await button('Hide song controls').click();
+    await check('fullscreen-controls');
     await button('Exit fullscreen').click();
     await visible(button('Fullscreen'));
     const zoomStep = async (action, key) => {
@@ -1054,7 +1045,7 @@ async function run(browser, screen) {
     if (officer) controls.holdPdf = new Promise(resolve => { releasePdf = resolve; });
     try {
       if (roomOnly) await page.goto(origin + '/rehearsal?plan=next');
-      else await link('Start practice plan').click();
+      else await page.getByRole('link', { name: /^Practice for / }).click();
       await visible(heading('Body'));
       if (officer && stats.pdfRequests === downloads) await page.waitForRequest('**/files/mock/score.pdf');
       await openPracticeMenu();
@@ -1297,4 +1288,4 @@ async function main() {
   }
 }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
-module.exports = { intercept, fixture, preparedSong, songs, origin, token, sessionKey, memberKey, memberId };
+module.exports = { intercept, fixture, preparedScore, preparedSong, songs, origin, token, sessionKey, memberKey, memberId };

@@ -11,6 +11,8 @@ export function openChecklist(forms: FormBanner[]) {
   return items;
 }
 
+const changed = 'vu:forms-done';
+
 function readDoneForms(key: string): Set<string> | undefined {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
@@ -35,8 +37,14 @@ export function useDoneForms(guest = false) {
         if (saved) { setDoneIds(saved); setTemporary(false); }
       }
     };
+    // Browsers don't send storage events to the tab that wrote the change.
+    const local = () => { const saved = readDoneForms(key); if (saved) setDoneIds(saved); };
     window.addEventListener('storage', sync);
-    return () => window.removeEventListener('storage', sync);
+    window.addEventListener(changed, local);
+    return () => {
+      window.removeEventListener('storage', sync);
+      window.removeEventListener(changed, local);
+    };
   }, [key]);
 
   function setFormDoneState(formId: string, done: boolean) {
@@ -48,6 +56,7 @@ export function useDoneForms(guest = false) {
     try {
       localStorage.setItem(key, JSON.stringify([...next]));
       setTemporary(false);
+      window.dispatchEvent(new Event(changed));
     } catch { setTemporary(true); }
   }
   return { doneIds, setFormDoneState, temporary };

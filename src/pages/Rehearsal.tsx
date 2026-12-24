@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { songArt } from '../rehearsal/songColors';
 import {
   ArrowLeft, PanelLeftClose, PanelLeftOpen, X,
 } from 'lucide-react';
@@ -432,8 +433,17 @@ function Workspace({
     return () => window.removeEventListener('keydown', navigate);
   }, [current, rows, upload, fullscreen, mobileList]);
 
+  // The room takes the open song's color.
+  const bar = useRef<HTMLElement>(null);
+  const songTitle = song?.title;
+  useLayoutEffect(() => {
+    const room = bar.current?.closest<HTMLElement>('.vu-rehearsal');
+    if (songTitle) room?.style.setProperty('--cover', songArt(songTitle).colors.deep);
+    else room?.style.removeProperty('--cover');
+  }, [songTitle]);
+
   return <>
-    <header className="vu-rehearsal-bar" hidden={fullscreen}>
+    <header ref={bar} className="vu-rehearsal-bar" hidden={fullscreen}>
       <div className="vu-bar-left">
         {alumni ? <Link to="/media" className="vu-show-list" aria-label="Back to Vocal U Media">
           <ArrowLeft size={18} aria-hidden="true" /><span>Media</span>
@@ -712,8 +722,7 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
       } else if (wasNativeFullscreen.current) {
         wasNativeFullscreen.current = false;
         setFullscreen(false);
-        try { screen.orientation?.unlock?.(); } catch { /* Ignore unsupported browsers. */ }
-      }
+        }
     }
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -761,12 +770,6 @@ export function Rehearsal({ alumni = false }: { alumni?: boolean }) {
         if (host.requestFullscreen) await host.requestFullscreen({ navigationUI: 'hide' });
         else host.webkitRequestFullscreen?.();
       } catch { /* Keep the score expanded when native fullscreen is unavailable. */ }
-      if (fullscreenElement() === host && (window.innerWidth < 900 || navigator.maxTouchPoints > 0)) {
-        try {
-          const orientation = screen.orientation as ScreenOrientation & { lock?: (mode: string) => Promise<void> };
-          await orientation?.lock?.('landscape');
-        } catch { /* Some browsers only allow manual rotation. */ }
-      }
     } else {
       setFullscreen(false);
       try { screen.orientation?.unlock?.(); } catch { /* Ignore unsupported browsers. */ }

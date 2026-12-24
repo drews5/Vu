@@ -1,4 +1,5 @@
 import { loadMemberDatabase } from '../utils/loadMemberDatabase';
+import { assignSongArt } from './songColors';
 import { readMemberSession } from '../memberHub/session';
 
 export type MusicFile = {
@@ -151,8 +152,12 @@ export async function fetchSongs(signal?: AbortSignal, removedIds?: string[] | P
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     const pending = request<{ songs: Song[] }>('/songs', { signal: controller.signal })
-      .then(result => result.songs.filter(song => song.collection !== '__deleted__')
-        .sort((a, b) => a.title.localeCompare(b.title)))
+      .then(result => {
+        const songs = result.songs.filter(song => song.collection !== '__deleted__')
+          .sort((a, b) => a.title.localeCompare(b.title));
+        assignSongArt(songs);
+        return songs;
+      })
       .catch(error => {
         if (catalog?.request === pending) resetCatalog();
         throw error;

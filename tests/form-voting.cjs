@@ -61,6 +61,7 @@ render(query.get('mode'));
 `;
 (async () => {
   const { outputFiles } = await esbuild.build({
+    loader: { '.webp': 'dataurl' },
     bundle: true, write: false, minify: true, jsx: 'automatic', outfile: 'form-smoke.js',
     stdin: { contents: main, loader: 'tsx', resolveDir: process.cwd() },
     define: { 'process.env.NODE_ENV': '"production"' },

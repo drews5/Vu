@@ -1,0 +1,71 @@
+/* Fullscreen: nothing but the page. Controls lie over it, so opening them never
+   moves the music. */
+.vu-song[data-stand] { position: relative; background: white; }
+.vu-song[data-stand] :is(.vu-score-viewport, .vu-notation) {
+  background: white; scrollbar-width: none; scrollbar-gutter: auto; overscroll-behavior: contain;
+}
+.vu-song[data-stand] :is(.vu-score-viewport, .vu-notation)::-webkit-scrollbar { display: none; }
+.vu-song[data-stand] .vu-score-paper { width: calc(100% * var(--score-zoom)); padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px); }
+.vu-song[data-stand] .vu-score-page { box-shadow: none; }
+.vu-song[data-stand] .vu-score-page + .vu-score-page { margin-top: 0; }
+@container score (min-height: 600px) and (min-aspect-ratio: 4/5) {
+  .vu-song[data-stand] .vu-score-paper { width: 100%; padding-block: 0; align-items: center; }
+  .vu-song[data-stand] .vu-score-page { width: calc(min(100cqw, 100cqh * var(--page-aspect)) * var(--score-zoom)); }
+}
+/* A laptop or a tablet on its side shows an open spread. */
+@container score (min-height: 600px) and (min-aspect-ratio: 13/10) {
+  .vu-song[data-stand] .vu-score-paper { flex-flow: row wrap; justify-content: center; align-items: flex-start; }
+  .vu-song[data-stand] .vu-score-page { width: calc(min(50cqw, 100cqh * var(--page-aspect)) * var(--score-zoom)); }
+}
+/* Room for the header and tools above, and the player below. */
+.vu-song[data-stand=controls] :is(.vu-score-viewport, .vu-notation)::before { content: ''; display: block; height: 92px; }
+.vu-song[data-stand=controls] :is(.vu-score-viewport, .vu-notation)::after { content: ''; display: block; height: 64px; }
+.vu-song[data-stand=page] :is(.vu-score-viewport, .vu-notation) { cursor: pointer; }
+.vu-song[data-stand=page] :is(.vu-score-tools, .vu-resume-follow, .vu-measure-pill-wrap, .vu-lyrics-bar) { visibility: hidden; }
+.vu-song[data-stand] > .vu-song-head {
+  position: absolute; inset: 0 0 auto; z-index: 22;
+  padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+}
+.vu-song[data-stand] .vu-score-tools { position: absolute; inset: calc(48px + env(safe-area-inset-top, 0px)) 0 auto; height: 44px; z-index: 14; }
+.vu-song[data-stand] > .vu-transport[data-listening] { position: absolute; inset: auto 0 0; }
+.vu-song[data-stand] > .vu-transport[data-listening][hidden] { display: none; }
+.vu-stand-actions { display: flex; flex: none; }
+.vu-stand-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; color: white; }
+.vu-stand-actions button:is(:hover, [aria-pressed=true]) { background: #ffffff29; }
+.vu-stand-actions button:focus-visible { outline-color: white !important; }
+.vu-stand-actions [aria-expanded] svg { rotate: 180deg; }
+.vu-stand-open {
+  position: absolute; z-index: 21; display: grid; place-items: center; width: 44px; height: 44px;
+  top: calc(6px + env(safe-area-inset-top, 0px)); right: calc(6px + env(safe-area-inset-right, 0px));
+  border-radius: 22px; background: var(--cover); color: white; opacity: .4;
+}
+.vu-stand-open:is(:hover, :focus-visible) { opacity: 1; }
+.vu-stand-hint {
+  position: absolute; z-index: 21; inset: auto 16px calc(28px + env(safe-area-inset-bottom, 0px)); width: fit-content; max-width: 520px;
+  margin: 0 auto; padding: 12px 20px; border-radius: 22px; background: var(--cover); color: white;
+  font: 500 15px/20px var(--font-body); text-align: center; pointer-events: none;
+}
+.vu-stand-progress { position: absolute; z-index: 21; inset: auto 0 0; height: 4px; background: var(--cover); transform-origin: left; }
+/* On a phone the corner still works, but nothing covers the notes. */
+@media (pointer: coarse) { .vu-stand-open:not(:focus-visible) { opacity: 0; } }
+/* Dark page for a dim room. Turning the hue back keeps highlights their own color. */
+.vu-song[data-dark], .vu-song[data-dark] :is(.vu-score-viewport, .vu-notation) { background: black; }
+.vu-song[data-dark] :is(.vu-score-page, .vu-notation-sheet, .vu-first-sheet) { filter: invert(1) hue-rotate(180deg); }
+.vu-song[data-dark] :is(.vu-stand-progress, .vu-stand-open) { background: #91a8c6; color: #14263a; }
+
+@media (pointer: coarse) { .vu-part-popover .vu-popover-parts { display: grid; grid-template-columns: 1fr 1fr; } }
+
+/* Hearing your part and saying how well you know it */
+.vu-hear, .vu-ready-choices { display: flex; gap: 4px; }
+.vu-hear { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--edge); }
+.vu-song-head .vu-popover :is(.vu-hear, .vu-ready-choices) button {
+  flex: 1; min-height: 44px; padding: 0 6px; border-radius: 22px; background: var(--desk);
+  color: var(--ink); font: 500 14px/18px var(--font-body);
+}
+.vu-song-head .vu-popover :is(.vu-hear, .vu-ready-choices) button[aria-pressed=true] { background: var(--cover); color: white; }
+.vu-song-ready { display: grid; gap: 8px; padding: 4px 0 12px; }
+.vu-song-ready > span { padding-inline: 8px; color: var(--subtle); }
+.vu-song [data-listening] .vu-ask-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vu-song [data-listening] .vu-ask-ready .vu-ready-choices { margin-left: auto; }
+.vu-song [data-listening] .vu-ask-ready button { min-width: 44px; min-height: 40px; padding: 0 12px; border-radius: 20px; background: #ffffff24; color: white; }
+.vu-song [data-listening] .vu-ask-ready > button { display: grid; place-items: center; padding: 0; background: none; }

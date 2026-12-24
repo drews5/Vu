@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, CalendarPlus, Plus, Repeat2 } from 'lucide-react';
+import { ArrowUpRight, CalendarPlus, Play, Plus, Repeat2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
-import { parseRehearsalTargets, targetPracticeUrl, type RehearsalTargetItem } from '../rehearsal/targets';
+import { parseRehearsalTargets, targetPracticeUrl } from '../rehearsal/targets';
 import { RehearsalCalendar, rehearsalType, scheduleDate as dateLabel } from './RehearsalCalendar';
 import { readRehearsals, type Rehearsal } from './api';
 import { centralDate, fetchHubEvents, getLocalHubEvents, type HubEvent } from './upcomingEvents';
 import { rehearsalFile, rehearsalRange } from './rehearsalCalendarFile';
+import { planNotes } from './planNotes';
+import { DateTile } from './DateTile';
+import { SongArt } from '../rehearsal/SongArt';
 import { TargetEditor } from './TargetEditor';
 import './schedule.css';
 
 export { centralDate };
+
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
 
 type Layout = 'month' | 'semester' | 'list';
 
@@ -44,20 +49,6 @@ function CalendarDownload({ item, dress }: { item: Rehearsal; dress: boolean }) 
       <CalendarPlus size={18} aria-hidden="true" />
     </button>
   );
-}
-
-// Only omit notes already shown verbatim by the linked passages. Keep custom
-// instructions, alternate titles and the director's recap intact.
-function planNotes(text: string, targets: RehearsalTargetItem[]) {
-  if (!targets.length) return text;
-  const normalize = (line: string) => line.toLowerCase().replace(/[–—]/g, '-')
-    .replace(/[·+,;\s]+/g, ' ').trim();
-  const lines = targets.map(t => normalize(t.songLabel + (t.label === 'Rehearse' ? '' : ' ' + t.label)));
-  const recap = text.search(/(?:^|\n)\s*MD Recap:/i);
-  const prefix = recap < 0 ? text : text.slice(0, recap);
-  const rest = normalize(prefix) === lines.join(' ') ? ''
-    : prefix.split('\n').filter(line => !lines.includes(normalize(line))).join('\n');
-  return [rest, recap < 0 ? '' : text.slice(recap)].join('\n').trim();
 }
 
 function DateActions({ busy, edit, remove }: { busy: boolean; edit: () => void; remove: () => void }) {
@@ -195,23 +186,25 @@ export function Rehearsals({
     const room = kind === 'Due date' && /^due$/i.test(item.room.trim()) ? '' : item.room;
     const reminder = item.day === today ? 'Today' : '';
     const time = item.time && !/\b(?:[CEPM][SD]?T|UTC)\b/i.test(item.time) && /\d/.test(item.time) ? item.time + ' CT' : item.time;
-    const category = kind === 'Rehearsal' || (kind === 'Due date' && /^due\b/i.test(notes)) ? '' : kind;
+    const category = kind === 'Rehearsal' ? '' : kind;
+    // A one-line deadline is its own title.
+    const due = kind === 'Due date' && notes.length <= 90 && !notes.includes('\n') ? notes.replace(/^due[: ]+/i, '') : '';
+    const dueTitle = due.charAt(0).toUpperCase() + due.slice(1);
     const single = targets.length === 1 && !targets[0].startMeasure;
     // Keep short, custom song instructions with the title they describe.
     const linkedNote = single && notes.length <= 96 && !notes.includes('\n') &&
       notes.toLowerCase().startsWith(targets[0].songLabel.toLowerCase());
     return (
       <div className="vu-cal-detail-body">
+        <DateTile day={item.day} kind={kind === 'Due date' ? 'due' : 'rehearsal'} />
         <div className="vu-cal-when">
           <div className="vu-calendar-detail-title">
-            <time dateTime={item.day}>{dateLabel.format(new Date(item.day + 'T00:00:00Z'))}</time>
-            {reminder && <span>{reminder}</span>}
+            <strong>{kind === 'Due date' ? dueTitle || 'Deadline' : reminder || weekday.format(new Date(item.day + 'T00:00:00Z'))}</strong>
             {!edit && !source && item.day >= today && (kind === 'Rehearsal' || kind === 'Dress') &&
               <CalendarDownload item={item} dress={kind === 'Dress'} />}
           </div>
-          {(item.time || room || category) && (
-            <p className="vu-cal-meta">{[category, time, room].filter(Boolean).join(' · ')}</p>
-          )}
+          <p className="vu-cal-meta">{[kind === 'Due date' ? 'Due ' + weekday.format(new Date(item.day + 'T00:00:00Z')) : category,
+            time, room].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="vu-cal-plan">
           {targets.length > 0 && (
@@ -219,8 +212,9 @@ export function Rehearsals({
               {targets.map(target => (
                 <div className="vu-cal-passage" key={target.id}>
                   <Link to={targetPracticeUrl(target, false)}>
-                    <span>{linkedNote ? notes : target.songLabel}</span>
-                    {target.label !== 'Rehearse' && !linkedNote && <span>{target.label}</span>}
+                    <SongArt title={target.songLabel} />
+                    <span><strong>{linkedNote ? notes : target.songLabel}</strong>
+                      {target.label !== 'Rehearse' && !linkedNote && <small>{target.label}</small>}</span>
                   </Link>
                   {target.startMeasure && <Link
                     to={targetPracticeUrl(target, true)}
@@ -233,10 +227,10 @@ export function Rehearsals({
               ))}
             </div>
           )}
-          {notes && !linkedNote && <p className="vu-cal-notes">{notes}</p>}
+          {notes && !linkedNote && !dueTitle && <p className="vu-cal-notes">{notes}</p>}
         </div>
         {targets.length > 0 && !single &&
-          <Link className="vu-cal-start" to={'/rehearsal?plan=' + encodeURIComponent(item.id)}>Start plan</Link>}
+          <Link className="vu-cal-start" to={'/rehearsal?plan=' + encodeURIComponent(item.id)}><Play size={16} fill="currentColor" aria-hidden="true" />Start plan</Link>}
         {edit && !editing && (
           <DateActions busy={busy} edit={() => { setEditing(item); setError(''); }}
             remove={() => void change('remove', { id: item.id })} />

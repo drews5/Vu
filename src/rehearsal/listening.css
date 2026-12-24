@@ -174,7 +174,7 @@
 .vu-song [data-listening] .listen-notice :is(button,a) { color: var(--action); font-weight: 500; }
 @container stage (max-width: 660px) {
   .vu-song .vu-transport[data-listening] { padding-inline: 8px; column-gap: 8px; }
-  .listen-tools :is(.listen-loop,.listen-pitch) > span, .vu-song [data-listening] .listen-tools .vu-play-tools .listen-speed, .listen-tools .vu-play-tools::before { display: none; }
+  .listen-tools :is(.listen-loop,.listen-pitch) > span, .listen-tools .vu-play-tools::before { display: none; }
   .listen-tools, .listen-tools :is(.vu-play-tools,.vu-play-group) { gap: 0; }
   .listen-progress { gap: 8px; }
 }
@@ -182,7 +182,11 @@
   .listen-progress { grid-template-columns: auto minmax(0,1fr); font-size: 12px; }
   .listen-progress > span:last-child { display: none; }
 }
+@container stage (max-width: 460px) {
+  .listen-tools:has(.listen-pitch) .listen-speed { display: none !important; }
+}
 @container stage (max-width: 364px) {
+  .listen-tools .listen-speed { display: none !important; }
   .listen-progress { grid-template-columns: 1fr; }
   .listen-progress > span { display: none; }
 }

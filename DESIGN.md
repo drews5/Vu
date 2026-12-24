@@ -23,12 +23,14 @@ Use title or sentence case. Yearbook Solid should stay at its regular weight.
 
 ## Member hub and practice room
 
-Think of a choir folder: a navy cover around white pages.
+It should feel like the rest of the site: big Yearbook headings, group photos, and color. Every page and the room use the same pieces.
 
-- Header and player bar are the cover (`#223B57`). Scores sit on pale blue.
-- Use one bold panel or Yearbook heading per screen for the thing a singer came for: the next rehearsal, the song title, the count-in. Everything else stays plain DM Sans on white.
-- Avoid stacked cards, pills, eyebrow labels and icons beside words that don't need them.
-- Amber marks loops and bookmarks only.
+- `SongArt` is the one way to show a song. Color and pattern come from its title and stay the same on Home, Schedule, search, the library and the queue. The room's header and player bar take the song's dark color.
+- `DateTile` is the one way to show a date. Blue is a rehearsal, blush is a deadline, marigold is an event.
+- Home opens on the member's own section photo, the next rehearsal and what to learn for it. Other pages open with a Yearbook title on navy.
+- Members rate each song Learning, Got it or Off book. Show that with the three-dot meter and its word.
+- Director tools, including the pitch button, show only while Director tools is on.
+- Fullscreen is a music stand. Nothing but the page shows until a tap in the middle. Taps at the sides, arrow keys and page-turn pedals turn it. Controls lie over the page and never move the music.
 
 ## Accessibility
 

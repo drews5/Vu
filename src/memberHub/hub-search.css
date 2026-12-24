@@ -7,7 +7,7 @@ body:has(.vh-search[open]) { overflow: hidden; }
   margin: min(10dvh, 80px) auto auto;
   padding: 0;
   border: 1px solid var(--vh-line);
-  border-radius: 12px;
+  border-radius: 20px;
   box-shadow: 0 8px 24px #1b2a3b14;
   background: white;
   color: var(--vh-ink);
@@ -46,14 +46,14 @@ body:has(.vh-search[open]) { overflow: hidden; }
 .vh-results p { margin: 16px 8px; overflow-wrap: anywhere; }
 .vh-results .vh-search-hint { margin-bottom: 0; color: var(--vh-secondary); }
 .vh-search .vh-results h2 { padding: 16px 8px 4px; font: 500 13px/20px var(--font-body); color: var(--vh-secondary); }
-.vh-results a { display: flex; align-items: center; gap: 8px; min-height: var(--vh-control); border-radius: 8px; padding: 8px; }
+.vh-results a { --art: 40px; display: flex; align-items: center; gap: 12px; min-height: var(--vh-control); border-radius: 8px; padding: 8px; }
 .vh-results a:hover, .vh-search :is(button,a):focus-visible, .vh-query button:hover { background: var(--vh-paper); outline-offset: -2px; }
-.vh-results a span { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; }
+.vh-results a > span:not(.song-art) { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; }
 .vh-results strong { font-weight: 500; overflow-wrap: anywhere; }
 .vh-results small { max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--vh-secondary); }
 @media (max-width: 640px) {
   .vh-search[open] { margin-top: max(12px,env(safe-area-inset-top)); max-height: calc(92dvh - env(safe-area-inset-top)); }
   .vh-query { gap: 8px; }
-  .vh-results a span { display: grid; gap: 0; }
+  .vh-results a > span:not(.song-art) { display: grid; gap: 0; }
   .vh-results small { max-width: 100%; }
 }

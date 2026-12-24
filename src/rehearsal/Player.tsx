@@ -1,13 +1,17 @@
 import { createPortal } from 'react-dom';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type SyntheticEvent } from 'react';
 import {
   Bookmark, ChevronDown, Download, Expand, FileText, Minus, Plus,
   MessageSquareQuote, Music2, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
   RotateCw, Shrink, SlidersHorizontal, VolumeX, X,
+  Moon, Sun,
 } from 'lucide-react';
 import {
   readHubMdSong, readProblemAreas, type ProblemMeasureStat, type ProblemSpotCoord,
 } from '../memberHub/api';
+import './music-stand.css';
+import { scroller, standSurface, turnScore, useDarkPage, useStandHint } from './musicStand';
+import { readyKey, readyLevel, readyLevels } from './readiness';
 import { loadSupabase } from '../utils/loadSupabase';
 import { createAudioBoostPipeline, type AudioBoostPipeline } from './audioBoost';
 import {
@@ -286,8 +290,8 @@ export function Player({
   const [rawChart, setRawChart] = useState<Chart>();
   const [chartStatus, setChartStatus] = useState<'loading' | 'ready' | 'none'>('loading');
   const [view, setView] = useState<'sheet' | 'lyrics'>('sheet');
+  const [darkPage, toggleDarkPage] = useDarkPage();
   const [controlsOpen, setControlsOpen] = useState(false);
-  const controlsDragStart = useRef<number>();
   const [follow, setFollow] = useState(true);
   const [countIn, setCountIn] = useState(() => readSettingAccount('count-in', false));
   const [metronomeOn, setMetronomeOn] = useState(() => readSettingAccount('metronome', false));
@@ -316,7 +320,6 @@ export function Player({
   const engine = usesPiano ? piano?.engine : undefined;
   useLayoutEffect(() => { audio.current = engine ?? element.current; });
   const counting = useRef(false);
-  const swipeOpened = useRef(false);
   const mixAudio = useRef<HTMLAudioElement>(null);
   const resume = useRef(time);
   const lastPosition = useRef(time);
@@ -1130,7 +1133,7 @@ export function Player({
       }
       completePass();
     },
-    ended: () => { lastPosition.current = 0; },
+    ended: () => { lastPosition.current = 0; askReady(); },
   };
   useEffect(() => {
     if (!engine) return;
@@ -1161,6 +1164,25 @@ export function Player({
     }
   }, [wantsPlay, engine, pianoFailed]);
 
+  const [ready, showReady] = useState(() => readyLevel(readSettingAccount<unknown>(readyKey(song.id), 0)));
+  const [askingReady, setAskingReady] = useState(false);
+  const askedReady = useRef(false);
+  function askReady() {
+    if (!memberInfo || askedReady.current || ready > 1) return;
+    askedReady.current = true;
+    setAskingReady(true);
+  }
+  function setReady(level: number) {
+    const next = readyLevel(ready === level && !askingReady ? 0 : level);
+    showReady(next);
+    saveSettingAccount(readyKey(song.id), next);
+    setAskingReady(false);
+  }
+  const readyChoices = <div className="vu-ready-choices" role="group" aria-label="How well do you know it?">
+    {readyLevels.map(item => <button key={item.value} type="button" aria-pressed={ready === item.value}
+      onClick={() => setReady(item.value)}>{item.label}</button>)}
+  </div>;
+
   function givePitch() {
     const player = piano?.engine;
     const context = getSound();
@@ -1178,9 +1200,10 @@ export function Player({
     return () => window.clearTimeout(timeout);
   }, [pitchLabel]);
 
-  // Phones dim within seconds of the last touch, which is mid-phrase.
+  // Phones dim within seconds of the last touch, which is mid-phrase. Hold the
+  // screen on for the whole time the score is on the stand.
   useEffect(() => {
-    if (!isMoving || !('wakeLock' in navigator)) return;
+    if ((!isMoving && !fullscreen) || !('wakeLock' in navigator)) return;
     let lock: WakeLockSentinel | undefined;
     let active = true;
     const hold = () => {
@@ -1197,7 +1220,7 @@ export function Player({
       document.removeEventListener('visibilitychange', hold);
       void lock?.release().catch(() => {});
     };
-  }, [isMoving]);
+  }, [isMoving, fullscreen]);
 
   // Headset buttons and the lock screen.
   useEffect(() => {
@@ -1841,6 +1864,13 @@ export function Player({
       target?.closest('input, textarea, select, [contenteditable], [role=slider], dialog, [role=dialog]')) return;
     if (event.code === 'Space' && target?.closest('button, a, summary, [role=button]')) return;
     const key = event.key.toLowerCase();
+    // Bluetooth page-turn pedals send arrow or Page keys.
+    if (fullscreen && /^(arrow(left|right|up|down)|page(up|down))$/.test(key)) {
+      event.preventDefault();
+      turnPage(/right|down/.test(key) ? 1 : -1);
+      return;
+    }
+    if (fullscreen && key === 'escape') { toggleFullscreen(); return; }
     if (key === 'arrowleft' || key === 'arrowright') {
       if (!duration || target?.closest('button, a, summary, [role=button]')) return;
       event.preventDefault();
@@ -1853,7 +1883,7 @@ export function Player({
     else if (key === 'f') toggleFullscreen();
     else if (key === 'm') toggleMusicOn();
     else if (key === 'b') addCurrentBookmark();
-    else if (key === 'p') givePitch();
+    else if (key === 'p' && activeDirectorMode) givePitch();
     else return;
     event.preventDefault();
   };
@@ -1862,6 +1892,44 @@ export function Player({
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, []);
+  // Fullscreen is a music stand: only the page, until a tap asks for the controls.
+  const standing = fullscreen && !controlsOpen && !partOpen && !songPanel && !settingsOpen && !trainerOpen && !error && !notice;
+  const standHint = useStandHint(fullscreen && !controlsOpen);
+  useEffect(() => {
+    if (!fullscreen || !controlsOpen || !isMoving) return;
+    const timer = window.setTimeout(() => setControlsOpen(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [fullscreen, controlsOpen, isMoving]);
+  // The open controls add room above the page so its first line can still be
+  // reached. Move the scroll position by the same amount and nothing jumps.
+  const standRoom = useRef(0);
+  useLayoutEffect(() => {
+    const room = fullscreen && !standing ? 92 : 0;
+    const view = stageRef.current && scroller(stageRef.current);
+    if (view && fullscreen) view.scrollTop += room - standRoom.current;
+    standRoom.current = room;
+  }, [fullscreen, standing]);
+  function turnPage(step: 1 | -1) {
+    if (!stageRef.current) return;
+    setFollow(false);
+    turnScore(stageRef.current, step, view === 'sheet' && !useSvgPartSheet && displayScore ? chart?.systems : undefined);
+  }
+  // While standing, the page is one big control. Measures stay put until the
+  // controls are open, so a page turn can't move the playback position.
+  function standPointer(event: SyntheticEvent) {
+    if (standing && standSurface(event.target)) event.stopPropagation();
+  }
+  function standTap(event: ReactMouseEvent) {
+    const page = standing && standSurface(event.target);
+    if (!page) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = page.getBoundingClientRect();
+    const across = (event.clientX - box.left) / box.width;
+    if (across < 0.3) turnPage(-1);
+    else if (across > 0.7) turnPage(1);
+    else setControlsOpen(true);
+  }
   useEffect(() => {
     if (fullscreen) {
       setControlsOpen(false);
@@ -1884,7 +1952,6 @@ export function Player({
     : effectiveAudioMode === 'full' ? `${partLabelDisplay} · Full mix`
     : partLabelDisplay;
   const hasMdNotes = Boolean(mdData.songNote || mdData.recaps.length > 0 || mdData.marks.length > 0);
-  const hideTopBar = fullscreen && !controlsOpen && !partOpen && !songPanel;
   const scorePlaceholder = opening && !useSvgPartSheet
     ? <div className="vu-score vu-first-frame" aria-busy="true">
         <div className="vu-score-viewport">
@@ -1895,6 +1962,8 @@ export function Player({
   const hasScore = Boolean(scoreSource || displayScore || hasParts || hasLyrics);
   const hasMixer = Boolean(scoreSource || hasRecording);
   const hasVoices = usesPiano || regular.length > 0;
+  const hearChoices = ([['mix', 'My part loud'], ['solo', 'Just me'], ['minus', 'Without me']] as const).map(([value, label]) =>
+    <button key={value} type="button" aria-pressed={!alternating && drill === value} onClick={() => selectDrill(value)}>{label}</button>);
   const voiceControls = (settingsOpen && settingsPane === 'Mixer') || partOpen ? (
     <div className="vu-voice-controls">
       {hasVoices && !partOpen && <p className="vu-popover-label">Voice part</p>}
@@ -1981,7 +2050,7 @@ export function Player({
     }}>{view === 'sheet' ? 'Lyrics' : 'Score'}</button>
   ) : null;
   const header = (
-    <div id="vu-song-controls" className="vu-song-head" hidden={hideTopBar}>
+    <div id="vu-song-controls" className="vu-song-head" hidden={standing}>
       <div className="vu-song-main-row">
         <div className="vu-title-menu" ref={songMenu}>
           <h1>
@@ -1997,6 +2066,7 @@ export function Player({
                 <strong>{song.title}</strong>
                 <button type="button" aria-label="Close song options" onClick={closeSongMenu}><X size={18} /></button>
               </div>
+              {memberInfo && <div className="vu-song-ready"><span>How well do you know it?</span>{readyChoices}</div>}
               {switchView}
               {useEngravedScore && !useSvgPartSheet && (
                 <label>Systems per page
@@ -2150,6 +2220,9 @@ export function Player({
                 <strong>Voice part</strong>
                 <button type="button" aria-label="Close voice parts" onClick={() => setPartOpen(false)}><X size={18} /></button>
               </div>
+              {usesPiano && isolatedPart && <div className="vu-hear" role="group" aria-label={'Hear ' + isolatedPart}>
+                {hearChoices}
+              </div>}
               {voiceControls}
               {hasMixer && <button type="button" className="vu-open-mix" onClick={() => showPane('Mixer')}>
                 <SlidersHorizontal size={16} aria-hidden="true" /> Voice mixer
@@ -2175,37 +2248,26 @@ export function Player({
             </div>
           )}
         </div>
+        {fullscreen && <div className="vu-stand-actions">
+          <button type="button" aria-label="Dark page" title="Dark page" aria-pressed={darkPage} onClick={toggleDarkPage}>
+            {darkPage ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
+          </button>
+          <button type="button" aria-label="Hide song controls" title="Hide controls" aria-expanded onClick={() => setControlsOpen(false)}>
+            <ChevronDown size={20} aria-hidden="true" />
+          </button>
+        </div>}
       </div>
     </div>
   );
 
   return (
-    <div className="vu-song" ref={stageRef} data-pending-layout={layoutPending || undefined}>
-      {fullscreen && (
-        <button className="vu-score-controls-handle" type="button"
-          aria-controls="vu-song-controls" aria-expanded={controlsOpen}
-          aria-label={controlsOpen ? 'Hide song controls' : 'Show song controls'}
-          onPointerDown={event => {
-            controlsDragStart.current = event.clientY;
-            swipeOpened.current = false;
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerUp={event => {
-            const start = controlsDragStart.current;
-            controlsDragStart.current = undefined;
-            if (start !== undefined && event.clientY - start > 18) {
-              swipeOpened.current = true;
-              setControlsOpen(true);
-            }
-          }}
-          onClick={() => { if (!swipeOpened.current) setControlsOpen(!controlsOpen); swipeOpened.current = false; }}>
-          <span>{song.title}</span>
-          <span>{musicOn ? partButtonLabel : 'Silent'} · {chart
-            ? (activeSectionEntry ? activeSectionEntry[1] + ' · ' : '') + 'm. ' + measure
-            : formatTime(time) + ' / ' + formatTime(duration)}</span>
-          <ChevronDown size={17} aria-hidden="true" />
-        </button>
-      )}
+    <div className="vu-song" ref={stageRef} data-pending-layout={layoutPending || undefined}
+      data-stand={fullscreen ? (standing ? 'page' : 'controls') : undefined} data-dark={fullscreen && darkPage || undefined}>
+      {standing && <button type="button" className="vu-stand-open" aria-label="Show song controls" aria-expanded={false}
+        aria-controls="vu-song-controls" onClick={() => setControlsOpen(true)}><SlidersHorizontal size={20} aria-hidden="true" /></button>}
+      {standHint && standing && <p className="vu-stand-hint" role="status">{standHint}</p>}
+      {standing && isMoving && duration > 0 && <div className="vu-stand-progress" aria-hidden="true"
+        style={{ transform: 'scaleX(' + timeline / 100 + ')' }} />}
       {!fullscreen && slot ? createPortal(header, slot) : header}
 
       <dialog
@@ -2273,7 +2335,7 @@ export function Player({
           if (enabled && a !== null && b !== null) {
             seek(toTrack(a));
             if (completePass()) play();
-          } else { setPlaying(false); lastPosition.current = 0; }
+          } else { setPlaying(false); lastPosition.current = 0; askReady(); }
         }}
         onError={() => {
           if (engine || !canPlayAudio) return;
@@ -2302,7 +2364,8 @@ export function Player({
       )}
 
       {/* Keep menu dismissal from seeking or drawing on the score underneath. */}
-      <div className="vu-reader-surface" {...(songPanel || partOpen || settingsOpen ? { inert: '' } : {})}>
+      <div className="vu-reader-surface" onPointerDownCapture={standPointer} onDoubleClickCapture={standPointer}
+        onClickCapture={standTap} {...(songPanel || partOpen || settingsOpen ? { inert: '' } : {})}>
         {chart && view === 'lyrics' ? (
           <PracticeGuide chart={chart} sections={lyricSections} measure={measure} seek={seekScore} setLoop={practiceRange}
             train={trainerAvailable ? (start, end) => setTrainer({ selection: [start, end] }) : undefined}
@@ -2422,7 +2485,7 @@ export function Player({
 
       {countdown !== undefined && <div className="vu-count" aria-hidden="true"><span key={countdown}>{countdown}</span></div>}
 
-      <div className="vu-transport" data-settings-open={settingsOpen || undefined} data-listening="" data-source={usesPiano ? 'piano' : canPlayAudio ? 'recording' : undefined} data-playing={playing || undefined} aria-label="Playback controls">
+      <div className="vu-transport" hidden={standing} data-settings-open={settingsOpen || undefined} data-listening="" data-source={usesPiano ? 'piano' : canPlayAudio ? 'recording' : undefined} data-playing={playing || undefined} aria-label="Playback controls">
         {loop.a !== null && (
           <div className="vu-active-loop-bar">
             <span>
@@ -2497,6 +2560,10 @@ export function Player({
             <button type="button" onClick={() => setDismissedLayout(pageMode)}>Dismiss</button>
           </div>
         )}
+        {askingReady && !notice && !error && !completed && <div className="listen-notice vu-ask-ready" role="status">
+          <span>How’s your part?</span>{readyChoices}
+          <button type="button" aria-label="Not now" onClick={() => setAskingReady(false)}><X size={18} aria-hidden="true" /></button>
+        </div>}
         {notice && !error && <div className="listen-notice" role="status">
           {notice} <button type="button" onClick={() => setNotice('')}>Dismiss</button>
         </div>}
@@ -2540,7 +2607,7 @@ export function Player({
 
         <div className="listen-tools">
           <div className="vu-play-group">
-            {piano && <button type="button" className="listen-pitch" onClick={givePitch} aria-keyshortcuts="P"
+            {piano && activeDirectorMode && <button type="button" className="listen-pitch" onClick={givePitch} aria-keyshortcuts="P"
               aria-label={isolatedPart ? 'Hear the next ' + isolatedPart + ' note' : 'Hear the next chord'}
               title={(isolatedPart ? 'Hear the next ' + isolatedPart + ' note' : 'Hear the next chord') + ' (P)'}>
               <Music2 size={18} aria-hidden="true" /><span>Pitch</span>
@@ -2636,7 +2703,7 @@ export function Player({
                       <span><kbd>F</kbd> Fullscreen</span>
                       <span><kbd>B</kbd> Bookmark</span>
                       <span><kbd>M</kbd> Mute</span>
-                      <span><kbd>P</kbd> Hear next note</span>
+                      {activeDirectorMode && <span><kbd>P</kbd> Give the pitch</span>}
                       <span><kbd>L</kbd> Loop trainer</span>
                       <span><kbd>←</kbd><kbd>→</kbd> Skip 5s</span>
                     </div>
@@ -2658,9 +2725,7 @@ export function Player({
                             <div className="listen-section-block">
                               <span>{alternating ? 'Alternating ' : 'Practice '}{isolatedPart}</span>
                               <div className="listen-choices" role="group" aria-label={'Practice ' + isolatedPart}>
-                                <button type="button" aria-pressed={!alternating && drill === 'mix'} onClick={() => selectDrill('mix')}>My mix</button>
-                                <button type="button" aria-pressed={!alternating && drill === 'solo'} onClick={() => selectDrill('solo')}>Just me</button>
-                                <button type="button" aria-pressed={!alternating && drill === 'minus'} onClick={() => selectDrill('minus')}>Without me</button>
+                                {hearChoices}
                               </div>
                             </div>
                           )}

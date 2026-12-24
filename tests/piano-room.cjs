@@ -16,6 +16,7 @@ async function main() {
     ctx.on('weberror', event => stats.errors.push(String(event.error()?.stack || event.error())));
     const data = fixture(true);
     data.tracks = tracks;
+    data.practice.settings['director-mode'] = true;
     data.songs = { songs: [preparedSong('Arrangement'), ...songs.slice(1)] };
     await intercept(ctx, data, stats, new Set(), {});
     const page = await ctx.newPage();

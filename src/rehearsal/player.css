@@ -113,15 +113,6 @@
 .vu-song-head .vu-open-mix { margin-top: 4px; color: var(--navy); font-weight: 500; }
 .vu-song-head .vu-mdnotes-read-popover { display: grid; gap: 12px; padding-inline: 12px; padding-bottom: 16px; }
 
-.vu-score-controls-handle {
-  display: flex; gap: 12px; align-items: center; justify-content: space-between;
-  min-height: 36px; padding: 0 12px;
-  background: var(--cover); font-size: 13px; font-weight: 500; color: white; touch-action: none;
-}
-.vu-score-controls-handle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vu-score-controls-handle > :first-child { flex: 1 1 45%; text-align: left; }
-.vu-score-controls-handle > :nth-child(2) { color: #c6d4e4; }
-.vu-score-controls-handle[aria-expanded=true] svg { rotate: 180deg; }
 .vu-section-jump {
   position: relative; display: flex; gap: 4px; align-items: center;
   font-size: 14px; height: 100%; padding-inline: 8px;

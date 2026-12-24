@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, Check, Copy, ExternalLink, Plus, Share2, Trash2, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Check, ClipboardList, Copy, ExternalLink, Plus, Share2, Shirt, Trash2, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { copyText } from '../utils/clipboard';
 import { httpsLink, readFormBanners, type FormBanner } from './api';
 import { merch, openChecklist, useDoneForms } from './formState';
 import { LiveVoting } from './LiveVoting';
 import { pollVisible } from './liveApi';
+import everyone from '../assets/birthday-group.webp';
 import './forms-page.css';
 
 type SaveForm = (fields: Partial<FormBanner>, action?: 'save' | 'remove') => Promise<boolean>;
@@ -197,7 +198,10 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
         const internal = form.id === merch.id;
         const url = internal ? merch.url : httpsLink(form.url);
         const content = <>
-          <span>{form.label}</span>
+          <span className="vu-form-icon" data-done={done || undefined} aria-hidden="true">
+            {done ? <Check size={24} /> : internal ? <Shirt size={24} /> : <ClipboardList size={24} />}
+          </span>
+          <span className="vu-form-label">{form.label}</span>
           {!internal && <ArrowUpRight size={18} aria-hidden="true" />}
         </>;
         return <li key={form.id} className="vu-hub-form-item">
@@ -238,7 +242,11 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
       </div>}
       {loading && <p className="vu-hub-note" role="status">Loading forms…</p>}
       {notice && <p role="status" className="vu-form-feedback">{notice}</p>}
-      {open.length > 0 ? rows(open) : !completed.length && !loading && !loadError && <p className="vu-hub-note">No open forms</p>}
+      {open.length > 0 ? rows(open) : !loading && !loadError && <div className="vu-forms-clear">
+        <img src={everyone} alt="Vocal U together on a bridge" />
+        <div><strong>{completed.length ? 'All done' : 'No open forms'}</strong>
+          <p>New forms show up here and as a number on the Forms tab.</p></div>
+      </div>}
     </section>
     {!!completed.length && <section className="vu-form-section">
       <div className="vu-hub-section-heading"><h2>Completed</h2></div>

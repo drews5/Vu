@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { SongArt } from './SongArt';
 import {
   Check, ChevronDown, ChevronUp, ListPlus, Menu, Pencil, Repeat2, Search, Star, X,
 } from 'lucide-react';
@@ -374,7 +375,7 @@ export function PracticeLibrary({
               const value = queueItem(target);
               return value && <div key={target.id} className="vu-library-target">
                 <button type="button" className="vu-target-open" onClick={() => select(value)}>
-                  <strong>{target.songLabel}</strong><span>{target.label === 'Rehearse' ? 'Full song' : target.label}</span>
+                  <SongArt title={target.songLabel} /><strong>{target.songLabel}</strong><span>{target.label === 'Rehearse' ? 'Full song' : target.label}</span>
                 </button>
                 <button type="button" className="vu-target-loop" aria-label={'Loop ' + target.songLabel + ' ' + target.label}
                   title="Loop this section" onClick={() => select(value, true)}><Repeat2 size={18} /></button>
@@ -408,7 +409,7 @@ export function PracticeLibrary({
                   <button type="button" aria-current={active ? 'true' : undefined} title={song.title + ' · ' + files}
                     aria-description={files} onClick={() => openResult(song)}
                     onPointerDown={event => { if (event.pointerType === 'mouse' && !event.button) preloadScore(song); }}>
-                    <strong>{song.title}</strong>
+                    <SongArt title={song.title} /><strong>{song.title}</strong>
                     {(group || detail) && <small>{group ? rangeName(item) : detail}</small>}
                   </button>
                   {canAddSong && onEditSong && !active && <button type="button" className="vu-star-song" aria-label={'Edit ' + song.title}
@@ -449,7 +450,7 @@ export function PracticeLibrary({
           <ol>
             {rows.map((row, index) => <li className="vu-queue-row" key={queueKey(row)} data-selected={current === index}>
               <button type="button" aria-current={current === index ? 'step' : undefined} onClick={() => select(row)}>
-                <span>{index + 1}</span>
+                <SongArt title={row.song.title} />
                 <strong>{row.song.title}</strong>
                 <small>{rangeName(row)}</small>
               </button>

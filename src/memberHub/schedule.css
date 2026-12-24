@@ -39,44 +39,67 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: 8px 12px;
   flex-wrap: wrap;
-  padding-block: 8px;
+  padding-block: 4px;
 }
 .vu-calendar-view,.vu-cal-arrows,.vu-calendar-nav { display: flex; align-items: center; gap: 4px; }
-.vu-hub-schedule .vu-calendar-view button[aria-pressed=true] { color: #1b2a3b; background: #f1f5f9; font-weight: 600; }
-.vu-hub-schedule .vu-agenda-filters input[type=search] { flex: 1 1 116px; max-width: 280px; min-height: var(--cal-row); }
+.vu-hub-schedule .vu-calendar-view button { padding-inline: 14px; border-radius: 22px; }
+.vu-hub-schedule .vu-calendar-view button[aria-pressed=true] { color: white; background: var(--hub-cover); }
+.vu-hub-schedule .vu-agenda-filters button[aria-pressed=true] { color: var(--hub-cover); background: var(--hub-powder); }
+.vu-hub-schedule .vu-agenda-filters input[type=search] { flex: 1 1 116px; max-width: 280px; min-height: 44px; border-radius: 22px; border-color: transparent; background: var(--hub-desk); padding-inline: 16px; }
 .vu-hub-schedule a.vu-calendar-doc { font-weight: 400; padding-inline: 0; }
 .vu-hub-schedule .vu-hub-dates { list-style: none; margin: 0; padding: 0; }
-.vu-hub-dates > li, .vu-calendar-detail + .vu-calendar-detail {
-  border-top: 1px solid #dce4ed;
-  padding-block: 12px;
-}
-.vu-cal-detail-body { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); align-items: start; }
+.vu-hub-schedule .vu-hub-dates { display: grid; gap: 4px; margin-top: 16px; }
+.vu-hub-dates > li { padding: 12px 0; }
+.vu-hub-dates > li[data-next] { padding: 20px 24px; margin-bottom: 12px; border-radius: 24px; background: var(--hub-powder); }
+.vu-hub-dates > li[data-next] .vh-date { background: var(--hub-cover); color: white; }
+.vu-hub-dates > li[data-next] .vh-date[data-kind=due] { background: #b4452a; }
+.vu-hub-dates > li[data-next] .vh-date[data-kind=event] { background: #efb23e; color: #3a2604; }
+.vu-hub-schedule .vu-hub-dates > li[data-next] :is(.vu-cal-passage a, .vu-calendar-save):hover { background: #ffffff80; }
+.vu-hub-schedule .vu-cal-event { font: 400 24px/28px 'Yearbook Solid', Georgia, serif; color: #1b2a3b; text-decoration: none; }
+.vu-hub-schedule .vu-cal-event:hover { text-decoration: underline; text-underline-offset: 4px; }
+.vu-cal-detail-body { min-width: 0; display: grid; grid-template-columns: 56px minmax(0,1fr); gap: 0 16px; align-items: start; }
+.vu-cal-detail-body > :not(.vh-date) { grid-column: 2; }
 .vu-calendar-detail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; min-height: var(--cal-row); }
-.vu-calendar-detail-title time { font-weight: 600; }
+.vu-calendar-detail-title strong { font-weight: 600; font-size: 18px; line-height: 24px; }
 .vu-calendar-detail-title > span { color: #2e4c6d; }
 .vu-cal-meta,.vu-cal-notes { margin: 0; color: #51606f; }
 .vu-cal-notes { padding-block: 8px; white-space: pre-wrap; }
 .vu-cal-plan:empty { display: none; }
-.vu-cal-passage { display: flex; gap: 8px; align-items: center; }
-.vu-hub-schedule .vu-cal-passage a:first-child,.vu-hub-schedule a.vu-cal-start {
+.vu-cal-passage { --art: 40px; display: flex; gap: 8px; align-items: center; }
+.vu-cal-passage a > span:last-child { display: grid; min-width: 0; }
+.vu-cal-passage strong { font-weight: 600; color: #1b2a3b; overflow-wrap: anywhere; }
+.vu-cal-passage small { color: #51606f; font-size: 13px; line-height: 18px; font-weight: 400; }
+.vu-hub-schedule a.vu-cal-start {
+  justify-self: start;
+  align-self: start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 18px;
+  min-height: 44px;
+  border-radius: 22px;
+  background: var(--hub-cover);
+  color: white;
+  font-weight: 600;
+}
+.vu-hub-schedule .vu-cal-start:hover { background: var(--hub-navy); color: white; }
+.vu-hub-schedule .vu-cal-passage a:first-child {
   justify-self: start;
   justify-content: flex-start;
   color: #2e4c6d;
-  padding-inline: 0;
+  padding: 4px 8px 4px 0;
   text-align: left;
-  gap: 8px;
+  gap: 12px;
 }
-.vu-hub-schedule .vu-cal-passage a:first-child:hover,.vu-hub-schedule .vu-cal-start:hover,
+.vu-hub-schedule .vu-cal-passage a:first-child:hover,
 .vu-semester-month-head:hover { text-decoration: underline; text-underline-offset: 4px; background: none; }
-.vu-cal-passage a span + span { flex-shrink: 0; color: #51606f; font-weight: 400; }
 @media (max-width: 719px) { .vu-cal-passage a + a { margin-left: auto; } }
 .vu-hub-schedule .vu-date-actions { gap: 4px; }
 .vu-hub-schedule .vu-date-actions button { background: none; border: 0; padding-inline: 8px; }
 .vu-hub-schedule .vu-date-actions button:hover { background: #f1f5f9; }
 
-.vu-calendar-layout { display: grid; border-top: 1px solid #dce4ed; gap: 16px 32px; }
+.vu-calendar-layout { display: grid; gap: 16px 32px; }
 .vu-calendar-month,.vu-calendar-details { min-width: 0; }
 .vu-calendar-heading { margin-block: 4px; }
 .vu-calendar-heading h3 { font: 400 26px/32px 'Yearbook Solid', Georgia, serif; color: var(--hub-navy); }
@@ -99,18 +122,20 @@
   color: #5d6c7c;
   font: inherit;
   background: transparent;
-  border-radius: 8px;
+  border-radius: 12px;
   border: 0;
 }
-.vu-calendar-day strong { font-weight: 400; }
+.vu-calendar-day strong { font-weight: 400; font-size: 15px; }
 .vu-cal-day-top { display: flex; align-items: baseline; gap: 4px; }
 .vu-cal-count,.vu-cal-tag { font-size: 12px; line-height: 16px; }
 .vu-cal-tag { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-button.vu-calendar-day,.vu-semester-day.is-marked { background: #f1f5f9; color: #2e4c6d; cursor: pointer; }
+button.vu-calendar-day,.vu-semester-day.is-marked { background: var(--hub-powder); color: var(--hub-cover); cursor: pointer; }
+:is(button.vu-calendar-day,.vu-semester-day.is-marked)[data-category=due] { background: #fbddd3; color: #74291a; }
+:is(button.vu-calendar-day,.vu-semester-day.is-marked):is([data-category=event],[data-category=showcase]) { background: #f9d98d; color: #3a2604; }
 button.vu-calendar-day strong,.vu-semester-day.is-marked { font-weight: 600; }
 :is(button.vu-calendar-day,.vu-semester-day.is-marked):hover { box-shadow: inset 0 0 0 1px #2e4c6d; }
 :is(.vu-calendar-day,.vu-semester-day)[aria-current=date] { text-decoration: underline; text-underline-offset: 4px; }
-:is(.vu-calendar-day,.vu-semester-day.is-marked)[aria-pressed=true] { color: white; background: #2e4c6d; }
+:is(button.vu-calendar-day,.vu-semester-day.is-marked)[aria-pressed=true][data-category] { color: white; background: var(--hub-cover); }
 .vu-semester-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(208px,100%),1fr)); gap: 16px 24px; }
 .vu-semester-mini-grid { gap: 4px 0; }
 .vu-semester-day { min-height: 28px; padding: 0; font-size: 13px; border-radius: 4px; }
@@ -141,9 +166,12 @@ button.vu-calendar-day strong,.vu-semester-day.is-marked { font-weight: 600; }
   .vu-hub-schedule .vu-semester-return { display: none; }
 }
 @media (min-width: 720px) {
-  .vu-hub-dates .vu-cal-detail-body { grid-template-columns: minmax(184px,26%) minmax(0,1fr) auto; gap: 24px; }
+  .vu-hub-dates .vu-cal-detail-body { grid-template-columns: 56px minmax(200px,28%) minmax(0,1fr) auto; gap: 24px; }
+  .vu-hub-dates .vu-cal-detail-body > * { grid-column: auto; }
+  .vu-hub-dates .vu-cal-detail-body:has(> .vu-cal-event, > .vu-cal-when > .vu-cal-event) > .vu-cal-when { grid-column: 2 / -1; }
+  .vu-hub-schedule .vu-hub-dates a.vu-cal-start { margin-top: 0; }
   .vu-hub-dates .vu-cal-plan { max-width: 480px; }
-  .vu-hub-dates .vu-date-actions { grid-column: 3; justify-content: flex-end; }
+  .vu-hub-dates .vu-cal-detail-body > .vu-date-actions { grid-column: 4; justify-content: flex-end; }
 }
 @media (max-width: 960px), (pointer: coarse) {
   .vu-hub-schedule { --cal-row: 44px; }
@@ -157,7 +185,7 @@ button.vu-calendar-day strong,.vu-semester-day.is-marked { font-weight: 600; }
   .vu-calendar-detail-title .vu-calendar-save { margin-left: auto; }
   .vu-hub-schedule .vu-agenda-filters input[type=search] { max-width: none; }
   .vu-cal-plan { margin-top: 4px; }
-  .vu-hub-dates > li { padding-block: 8px; }
+  .vu-hub-dates > li[data-next] { padding: 16px; margin-inline: -4px; }
   .vu-hub-schedule .vu-hub-dates { margin-top: 8px; }
 }
 @media (max-width: 520px) {
