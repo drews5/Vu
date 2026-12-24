@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchSongs, type Song } from '../rehearsal/catalog';
 import { withDeviceSettings } from '../rehearsal/practiceSync';
 import { readMemberSession } from './session';
-import { HubError, readHub, readHubMdSong, readPracticeData, readRehearsals,
-  type FormBanner, type HubState, type PracticeData, type RecommendedSongInfo, type Rehearsal } from './api';
+import { HubError, readHub, readPracticeData, readRehearsals,
+  type FormBanner, type HubState, type PracticeData, type Rehearsal } from './api';
 import { readHubBootstrap, type HubBootstrap } from './bootstrap';
 import { fetchHubEvents, getLocalHubEvents } from './upcomingEvents';
 
@@ -22,20 +22,19 @@ type Companion = {
   songs: Song[];
   rehearsals: Rehearsal[] | null;
   practice: PracticeData | null;
-  recommended: RecommendedSongInfo | null;
   forms?: FormBanner[];
   liveNotice?: HubBootstrap['liveNotice'];
 };
 function snapshot(seed?: HubBootstrap): Omit<Companion, 'songs'> {
   return {
     rehearsals: seed?.rehearsals ?? null, practice: seed ? withDeviceSettings(seed.practice) : null,
-    recommended: seed?.recommended ?? null, forms: seed?.forms, liveNotice: seed?.liveNotice,
+    forms: seed?.forms, liveNotice: seed?.liveNotice,
   };
 }
 
 type Section = Exclude<keyof Companion, 'forms' | 'liveNotice'> | 'account';
 const names: Record<Section, string> = {
-  songs: 'songs', rehearsals: 'schedule', practice: 'settings', recommended: 'director pick', account: 'account',
+  songs: 'songs', rehearsals: 'schedule', practice: 'settings', account: 'account',
 };
 
 export function useHubData(
@@ -47,20 +46,10 @@ export function useHubData(
   const [loadingSongs, setLoadingSongs] = useState(true);
   const [events, setEvents] = useState(getLocalHubEvents);
   const [retry, setRetry] = useState(0);
-  const revisions = useRef({ rehearsals: 0, recommended: 0, account: 0 });
+  const revisions = useRef({ rehearsals: 0, forms: 0, account: 0 });
   const [identity, setIdentity] = useState('');
   const initial = token !== identity;
-  const onForms = view === 'forms';
-  const formsView = useRef(onForms);
-  const changingFeed = formsView.current !== onForms;
-  const showing = initial ? { songs: [], ...snapshot(seed) } : changingFeed ? { ...data, forms: undefined } : data;
-  // A direct link can use the initial snapshot. Once the member switches
-  // between editing forms and viewing notices, use the current link list.
-  useEffect(() => {
-    if (!changingFeed) return;
-    formsView.current = onForms;
-    setData(prev => ({ ...prev, forms: undefined }));
-  }, [onForms, changingFeed]);
+  const showing = initial ? { songs: [], ...snapshot(seed) } : data;
 
   useEffect(() => {
     setIdentity(token);
@@ -83,7 +72,7 @@ export function useHubData(
     };
 
     async function load<T>(section: Section, request: Promise<T>, accept: (value: T) => void) {
-      const revision = section === 'account' || section === 'recommended' || section === 'rehearsals' ? section : null;
+      const revision = section === 'account' || section === 'rehearsals' ? section : null;
       const started = revision && revisions.current[revision];
       try {
         const value = await request;
@@ -113,13 +102,10 @@ export function useHubData(
         jobs.push(load('account', request, next => {
           onHub(next.hub);
           const update = snapshot(next);
-          const editingForms = formsView.current;
           setData(prev => ({ ...prev, ...update,
-            // The editor has its own poll and save lifecycle, which must
-            // not be rolled back by a slower general dashboard refresh.
-            forms: editingForms ? prev.forms : update.forms,
+            // A slow dashboard refresh must not roll back a newer save or poll.
+            forms: revision.forms === revisions.current.forms ? update.forms : prev.forms,
             rehearsals: revision.rehearsals === revisions.current.rehearsals ? update.rehearsals : prev.rehearsals,
-            recommended: revision.recommended === revisions.current.recommended ? update.recommended : prev.recommended,
           }));
         }));
       } else if (!seed) {
@@ -128,8 +114,6 @@ export function useHubData(
         jobs.push(load('rehearsals', readRehearsals(token), rehearsals => setData(prev => ({ ...prev, rehearsals }))));
         jobs.push(load('practice', readPracticeData(token, undefined, true), profile =>
           setData(prev => ({ ...prev, practice: withDeviceSettings({ ...profile, requestedAt }) }))));
-        jobs.push(load('recommended', readHubMdSong(token), info =>
-          setData(prev => ({ ...prev, recommended: info.recommendedSong }))));
       }
       jobs.push(load('songs', fetchSongs(signal, ids), songs => setData(prev => ({ ...prev, songs }))));
       if (first || force) jobs.push(fetchHubEvents(signal).then(next => { if (current()) setEvents(next); }));
@@ -157,15 +141,15 @@ export function useHubData(
     revisions.current.rehearsals++;
     setData(prev => ({ ...prev, rehearsals }));
   }, []);
-  const setMdRecommended = useCallback((recommended: RecommendedSongInfo | null) => {
-    revisions.current.recommended++;
-    setData(prev => ({ ...prev, recommended }));
+  const setForms = useCallback((forms: FormBanner[]) => {
+    revisions.current.forms++;
+    setData(prev => ({ ...prev, forms }));
   }, []);
   const invalidateAccount = useCallback(() => { revisions.current.account++; }, []);
   const failed = failures.filter(key => key === 'account' || view === 'overview' ||
     ((key === 'songs' || key === 'rehearsals') && (view === 'rehearsals' || view === 'officers')));
   return {
     ...showing, events, loadingSongs: initial || loadingSongs, failed, failedLabels: failed.map(key => names[key]).join(', '),
-    retryData: () => setRetry(n => n + 1), invalidateAccount, setRehearsals, setMdRecommended,
+    retryData: () => setRetry(n => n + 1), invalidateAccount, setRehearsals, setForms,
   };
 }

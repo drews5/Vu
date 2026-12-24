@@ -5,6 +5,8 @@ import { openScoreDocument } from './scoreDocument';
 import type { ProblemMeasureStat, ProblemSpotCoord } from '../memberHub/api';
 import { fileUrl, type MusicFile } from './catalog';
 import { measureAt, sectionAt, soloStaffBands, staffAt, type Chart, type ScoreSystem } from './chart';
+import type { PlayedNote } from './museScore';
+import { anchorAt, lineAnchors, pageHeads, type Anchor } from './noteColumns';
 import {
   normalizeNoteSpots,
   type DrawStroke, type DrawTool, type DynamicKind, type MeasureDynamicMark, type NoteSpot,
@@ -240,18 +242,11 @@ const ScorePage = memo(function ScorePage({
             return (
               <g key={system.first}>
                 {band && (
-                  <>
-                    <rect className="vu-svg-staff"
-                      x={system.x[0] * 1000} y={band[0] * 1000}
-                      width={(system.x.at(-1)! - system.x[0]) * 1000}
-                      height={(band[1] - band[0]) * 1000}
-                      rx={3} />
-                    <rect className="vu-svg-staff-edge"
-                      x={Math.max(2, system.x[0] * 1000 - 5)} y={band[0] * 1000}
-                      width={3.5}
-                      height={(band[1] - band[0]) * 1000}
-                      rx={2} />
-                  </>
+                  <rect className="vu-svg-staff"
+                    x={system.x[0] * 1000} y={band[0] * 1000}
+                    width={(system.x.at(-1)! - system.x[0]) * 1000}
+                    height={(band[1] - band[0]) * 1000}
+                    rx={3} />
                 )}
                 {system.x.slice(0, -1).map((left, index) => {
                   const measure = system.first + index;
@@ -286,10 +281,6 @@ const ScorePage = memo(function ScorePage({
                         data-loop={(inLoop || isLoopStart) || undefined}
                         data-drag-loop={inDragLoop || undefined}
                         x={x} y={y} width={w} height={h} rx={2} />
-                      {active && (
-                        <rect className="vu-svg-active-edge"
-                          x={x} y={y} width={4} height={h} rx={1.5} />
-                      )}
                       {(inLoop || inDragLoop || isLoopStart) && (
                         <path
                           className="vu-svg-loop-frame"
@@ -432,6 +423,7 @@ type ScoreProps = {
   changeFollow: (next: boolean) => void;
   onScrollChange?: (scrolled: boolean) => void;
   readClock?: () => number;
+  playedNotes?: Record<string, PlayedNote[]>;
   currentTime: number;
   duration: number;
 };
@@ -445,7 +437,7 @@ export function Score({
   heatmapOn, problemMeasures, heatmapSpots,
   isMoving, directorMode, seekPlayhead, toggleMeasureBookmark, removeMeasureBookmark,
   onSetMdMark, onRemoveMdMark, onNudgeMeasureTime, onSpotsChange, loopMeasure, onCompleteLoopMeasure, onCancelPendingLoop, onLoopRange,
-  follow, changeFollow, onScrollChange, currentTime, duration, readClock,
+  follow, changeFollow, onScrollChange, currentTime, duration, readClock, playedNotes,
 }: ScoreProps) {
   const { read: readSettingAccount, save: saveSettingAccount } = usePracticeSettings();
   const scoreRootRef = useRef<HTMLElement>(null);
@@ -788,6 +780,20 @@ export function Score({
     line.setAttribute('aria-hidden', 'true');
     let frame = 0;
     let placed: ScoreSystem | undefined;
+    const lines = new Map<ScoreSystem, Anchor[]>();
+    let alive = true;
+    // Read the note positions of this page and the next before they are needed.
+    const asked = new Set<number>();
+    const prepare = (page: number) => {
+      if (!pdf || asked.has(page) || page > count) return;
+      asked.add(page);
+      const systems = chart.systems.filter(item => item.page === page);
+      const element = nodes.current.get(page);
+      const aspect = element ? element.clientWidth / element.clientHeight : 612 / 792;
+      pageHeads(pdf, page, systems).then(marks => {
+        if (alive) for (const system of systems) lines.set(system, lineAnchors(system, marks, chart, aspect, playedNotes));
+      }).catch(() => { /* Even spacing still follows the measure. */ });
+    };
     const step = () => {
       frame = requestAnimationFrame(step);
       const now = readClock();
@@ -802,6 +808,13 @@ export function Score({
         line.style.height = (band[1] - band[0]) * 100 + '%';
         host.append(line);
         placed = row;
+        prepare(row.page);
+        prepare(row.page + 1);
+      }
+      const anchors = lines.get(row);
+      if (anchors && anchors.length > 1) {
+        line.style.left = anchorAt(anchors, now) * 100 + '%';
+        return;
       }
       const width = row.x[index + 1] - row.x[index];
       // A new line opens with its clef and key before the first beat.
@@ -811,8 +824,8 @@ export function Score({
       line.style.left = (row.x[index] + inset + (width - inset) * progress) * 100 + '%';
     };
     frame = requestAnimationFrame(step);
-    return () => { cancelAnimationFrame(frame); line.remove(); };
-  }, [isMoving, readClock, chart, count, part]);
+    return () => { alive = false; cancelAnimationFrame(frame); line.remove(); };
+  }, [isMoving, readClock, chart, count, part, pdf, playedNotes]);
 
   function onScroll() {
     if (!viewport) return;

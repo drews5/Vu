@@ -3,11 +3,10 @@
  * node tests/member-smoke.cjs [all|phone|small|landscape|desktop].
  * SHOTS=/tmp/vu captures each view. IDLE_SECONDS=61 measures idle requests.
  * ROOM_ONLY=1 opens a cold practice deep link and measures its first load.
- * ROOM_EXTENDED=1 adds keyboard, audio-only, recovery and queue stress tests.
+ * ROOM_EXTENDED=1 adds keyboard, audio-only, recovery and long-name stress tests.
  * EDITION_ONLY=1 isolates synthetic prepared scores for load measurements.
  * SCORE_LAYOUT=1 measures usable score height and visible controls, also with a long title.
  * BUILD_DIR and CHROMIUM_PATH can override the build and Chromium locations.
- * BASELINE=1 skips queue, loop trainer and bootstrap tests on older builds.
  * All member and media responses here are synthetic. No requests leave Chromium.
  */
 const assert = require('node:assert/strict');
@@ -25,12 +24,12 @@ const idle = Number(process.env.IDLE_SECONDS || 0);
 const roomOnly = process.env.ROOM_ONLY === '1';
 const editionOnly = process.env.EDITION_ONLY === '1';
 const layoutOnly = process.env.SCORE_LAYOUT === '1';
-const baseline = process.env.BASELINE === '1';
 const timeout = 8000;
 const sessionKey = 'vocal-u-member-session';
 const memberKey = 'vocal-u-session-member';
 const token = 'a'.repeat(32);
 const memberId = '00000000-0000-4000-8000-000000000090';
+const feel = song => 'star:feel:' + song.id;
 const compression = new Map();
 
 function syntheticScore(layout = 2, pages = layout === 1 ? 2 : 1) {
@@ -144,7 +143,8 @@ function fixture(officer) {
   return {
     bootstrap: { hub, rehearsals, practice, recommended, removedSongIds, forms },
     state: hub, events: [], forms, rehearsals, practice, removed_practice_songs: removedSongIds, songs: { songs },
-    roster: [{ id: memberId, name: member.name, claimed: true, requiresSetup: false }],
+    roster: [{ id: memberId, name: member.name, claimed: true, requiresSetup: false },
+      { id: 'fixture-new-singer', name: 'Riley Newcomer', claimed: false, requiresSetup: false }],
     live_state: { session: null, item: null },
     live_notice: { liveNotice: null },
     md_song: { recommendedSong: recommended, mdData: null },
@@ -190,6 +190,8 @@ async function intercept(ctx, data, stats, scripts, controls) {
         if (controls.holdPdf) await controls.holdPdf;
         return await route.fulfill({ body: score, contentType: 'application/pdf', headers: cors });
       }
+      // An unreadable source file must only cost the swells, never the score.
+      if (pathname.endsWith('.mscz')) return await route.fulfill({ body: 'unreadable', headers: cors });
       if (pathname.startsWith('/files/mock/') && pathname.endsWith('.wav')) {
         const range = req.headers().range?.match(/^bytes=(\d+)-(\d*)$/);
         const start = Number(range?.[1] || 0);
@@ -205,6 +207,12 @@ async function intercept(ctx, data, stats, scripts, controls) {
       const key = change ? 'settings-write' : op === 'bootstrap' ? 'bootstrap-' + args.p_view : op;
       stats.calls[key] = (stats.calls[key] || 0) + 1;
       if (op === 'action' || op === 'reset_password') return await json(require('./hub-admin.cjs').respond(data, args, op));
+      if (op === 'sign_in') {
+        const person = data.roster.find(entry => entry.id === args.p_member);
+        assert.equal(args.p_create, !person.claimed);
+        assert.equal(args.p_setup, null, 'Nobody is asked for a code');
+        if (!person.claimed) { person.claimed = true; stats.created = (stats.created || 0) + 1; return await json({ token }); }
+      }
       if (op === 'sign_in') return await json(args.p_password === 'fixture-password' ? { token } : { error: 'Incorrect password. Try again.' });
       if (controls.expired && (args.p_token || args.p_code)) return await json({ code: 'PT401', message: 'Session expired.' }, 401);
       if (controls.noBootstrap && op === 'bootstrap') return await json({ code: 'PGRST202', message: 'Unknown procedure' }, 404);
@@ -228,7 +236,7 @@ async function intercept(ctx, data, stats, scripts, controls) {
         if (controls.mismatchedMember) {
           return await json({ ...data.bootstrap, practice: { ...practice, memberId: 'another-member' } });
         }
-        const fields = ['part', 'last-song', 'recent-songs', 'score-part:recent-songs', 'score-part:queue', 'score-part:queue-active'];
+        const fields = ['part', 'last-song', 'recent-songs', 'score-part:recent-songs'];
         const summary = Object.entries(practice.settings).flatMap(([key, value]) => {
           if (fields.includes(key) || key.startsWith('star:')) return [[key, value]];
           if (key.startsWith('bookmarks:')) {
@@ -237,11 +245,6 @@ async function intercept(ctx, data, stats, scripts, controls) {
           }
           return [];
         });
-        if (!reader && controls.resumeSave) {
-          controls.resumeSave.release();
-          controls.resumeSave = undefined;
-          await new Promise(resolve => setTimeout(resolve, 250));
-        }
         return await json({
           ...data.bootstrap, hub: reader ? { ...hub, resources: [] } : hub,
           forms: reader ? [] : forms, ...(!reader && { liveNotice: null }),
@@ -262,7 +265,6 @@ async function intercept(ctx, data, stats, scripts, controls) {
       if (change) {
         if (controls.syncPaused) return await json({ code: 'PT400', message: 'Mock write failure' }, 400);
         const changes = Object.fromEntries(Object.entries(args.p_changes).filter(([k]) => !k.startsWith('__')));
-        if (controls.resumeSave && changes['last-song'] === songs[1].id) await controls.resumeSave.wait;
         Object.assign(data.practice.settings, changes);
         return await json({ memberId, settings: changes });
       }
@@ -309,21 +311,22 @@ async function run(browser, screen) {
   const button = name => page.getByRole('button', { name, exact: true }).first();
   const link = name => page.getByRole('link', { name, exact: true }).first();
   const visible = locator => locator.first().waitFor({ state: 'visible' });
-  const heading = name => !baseline && songs.some(song => song.title === name)
-    ? page.getByRole('heading').filter({ has: page.getByRole('button', { name: 'Song options: ' + name, exact: true }) })
+  const heading = name => songs.some(song => song.title === name) || /Arrangement|Bridge/.test(name)
+    ? page.getByRole('heading').filter({ has: button('Choose a song. Now open: ' + name) })
     : page.getByRole('heading', { name, exact: true });
   const account = () => page.locator('button[aria-haspopup=menu]:visible').filter({ hasText: 'Jordan' }).first().click();
   const schedule = () => page.locator('a[href="/s?view=rehearsals"]:visible').first().click();
-  const practiceMenu = button('Practice menu');
+  const practiceMenu = page.getByRole('button', { name: 'Menu', exact: true });
   const roomItem = name => page.getByRole('menuitem', { name, exact: true });
   const openPracticeMenu = async () => {
     if (await practiceMenu.getAttribute('aria-expanded') !== 'true') await practiceMenu.click();
     await visible(roomItem('Member Hub'));
   };
-  const openQueue = async () => {
-    if (await page.locator('.vu-queue-row:visible').count()) return;
-    await openPracticeMenu();
-    await roomItem('Practice queue').click();
+  const signIn = async password => {
+    await page.getByRole('group', { name: 'Account' }).getByRole('button', { name: 'Sign in' }).click();
+    await page.getByLabel(/your name/i).first().selectOption(memberId);
+    await page.locator('input[name=password]').fill(password);
+    await page.locator('.vh-credentials form > .vu-hub-button').click();
   };
   const signedOut = async () => {
     await visible(page.getByLabel(/your name/i));
@@ -340,7 +343,7 @@ async function run(browser, screen) {
     stats.checks.push(name);
     if (shots) await page.screenshot({ path: path.join(shots, screen + '-' + name + '.jpg'), quality: 78, animations: 'disabled' });
   };
-  const resume = page.locator('a:visible').filter({ hasText: /continue practicing|resume|pick up where|continue practice/i }).first();
+  const next = page.getByRole('region', { name: 'Next rehearsal' });
   const metrics = () => ({
     scripts: scripts.size,
     ...(process.env.TRACE_SIZES ? { modules: Object.fromEntries([...scripts].map(file => [path.basename(file), compression.get(file)])) } : {}),
@@ -353,28 +356,32 @@ async function run(browser, screen) {
   async function visitHub() {
     await page.goto(origin + '/s');
     if (officer) {
-      await page.getByLabel(/your name/i).first().selectOption(memberId);
-      const password = page.locator('input[name=password]');
-      await password.fill('incorrect');
-      await button('Sign in').click();
+      // Only names nobody has claimed are offered to someone new.
+      const names = page.getByLabel(/your name/i);
+      await visible(page.getByLabel('Choose a password'));
+      assert.deepEqual(await names.locator('option').allTextContents(), ['Choose your name', 'Riley Newcomer']);
+      await check('first-time');
+      await signIn('incorrect');
       await visible(page.getByText(/Incorrect password/));
+      assert.deepEqual(await names.locator('option').allTextContents(), ['Choose your name', 'Jordan Example']);
       await check('login-retry');
-      await password.fill('fixture-password');
-      await button('Sign in').click();
+      await page.locator('input[name=password]').fill('fixture-password');
+      await page.locator('.vh-credentials form > .vu-hub-button').click();
       await visible(link('Officers'));
     }
-    await visible(page.getByText(/Room 105/));
-    await visible(resume);
-    assert.match(await resume.innerText(), /Body/i, 'Director pick must not override last song');
+    await visible(next.getByText(/Room 105/));
+    await visible(next.getByRole('link', { name: /Body/ }));
     await check('overview');
     stats.overview = metrics();
-    if (!baseline) {
-      assert.equal(stats.calls['bootstrap-hub'], 1, 'Expected one signed-in snapshot');
-      assert.equal(stats.calls.removed_practice_songs || 0, 0, 'The snapshot already includes hidden songs');
-      assert.equal(stats.calls.live_state || 0, 0, 'Opening Home does not require full voting state');
-      if (!officer) assert(stats.overview.apiReads <= 3, 'Opening Home should need at most three reads');
-      assert.equal(await page.getByText(/^(?:hello|hi|hey|welcome back)[,!]?\s+Jordan/i).count(), 0);
-    }
+    assert.equal(stats.calls['bootstrap-hub'], 1, 'Expected one signed-in snapshot');
+    assert.equal(stats.calls.removed_practice_songs || 0, 0, 'The snapshot already includes hidden songs');
+    assert.equal(stats.calls.live_state || 0, 0, 'Opening Home does not require full voting state');
+    if (!officer) assert(stats.overview.apiReads <= 3, 'Opening Home should need at most three reads');
+    assert.equal(await page.getByText(/^(?:hello|hi|hey|welcome back)[,!]?\s+Jordan/i).count(), 0);
+    // Home is built from the calendar and the plan. No photos, no covers.
+    assert.equal(await page.locator('.vh-shell img').count(), 0);
+    const today = page.locator('.vh-calendar .vh-day[aria-current=date]');
+    assert.equal(await today.count(), 1);
     if (idle > 0) {
       await page.waitForTimeout(idle * 1000);
       stats.afterIdle = { seconds: idle, ...metrics() };
@@ -382,21 +389,27 @@ async function run(browser, screen) {
   }
 
   async function hubShortcuts() {
-    const plan = page.getByRole('link', { name: /^Practice for / });
-    assert.match(await plan.getAttribute('href'), /plan=r1/);
-    const query = page.getByRole('searchbox', { name: 'Search the song library' });
+    assert.match(await page.getByRole('link', { name: 'Start practicing' }).getAttribute('href'), /song=[^&]+&m=3&end=5&loop=1/);
+    // A rating shows at once in both places and is saved to the account.
+    await next.getByRole('group', { name: 'How you feel about Body' }).getByRole('button', { name: '2 out of 5' }).click();
+    const library = page.getByRole('region', { name: 'Songs', exact: true });
+    await visible(library.getByRole('group', { name: 'How you feel about Body' }).getByRole('button', { name: '2 out of 5', pressed: true }));
+    await library.getByRole('button', { name: 'Favorite Disease' }).click();
+    const wait = async test => { for (let i = 0; i < 40 && !test(); i++) await page.waitForTimeout(50); assert(test()); };
+    await wait(() => data.practice.settings[feel(songs[0])] === 2 && data.practice.settings['star:' + songs[2].id] === true);
+    await button('Favorites').click();
+    assert.deepEqual(await library.locator('li > a').allTextContents(), ['Disease']);
+    await button('Needs work').click();
+    assert.deepEqual(await library.locator('li > a').allTextContents(), ['Body']);
+    await check('needs-work');
+    await button('All songs').click();
+    const query = page.getByRole('searchbox', { name: 'Search songs' });
     await query.fill('Cure tenor');
-    const results = page.getByRole('list', { name: 'Songs', exact: true });
-    assert.equal(await results.getByRole('link').count(), 1);
-    await visible(results.getByText('Cure for Me'));
+    assert.deepEqual(await library.locator('li > a').allTextContents(), ['Cure for Me']);
     await query.fill('Retired song');
-    await visible(page.getByText('No matches in this view.', { exact: false }));
-    await button('Show all songs').click();
-    await button('Bookmarks').click();
-    const bookmark = page.getByRole('list', { name: 'Recent bookmarks' }).getByRole('link').first();
-    await visible(bookmark);
-    assert.match(await bookmark.getAttribute('href'), /song=body&m=8/);
-    await check('bookmarks');
+    await visible(page.getByText('No songs match.'));
+    await query.clear();
+    await check('songs');
     await button('Search the hub').click();
     const dialog = page.getByRole('dialog');
     await visible(dialog);
@@ -465,8 +478,7 @@ async function run(browser, screen) {
     await button('Agenda').click();
     const entry = page.locator('.vu-hub-dates li').filter({ hasText: 'Mock choir hall' });
     await visible(entry);
-    await visible(entry.locator('a[href*="m=13&end=19"]'));
-    await visible(entry.locator('a[href*="plan=' + item.id + '"]'));
+    await visible(entry.locator('a[href*="m=13&end=19&loop=1"]'));
     await check('saved-target');
     await link('Officers').click();
   }
@@ -483,7 +495,7 @@ async function run(browser, screen) {
     await account();
     await page.getByRole('menuitemcheckbox').click();
     await visible(link('Officers'));
-    if (!baseline) {
+    {
       await require('./hub-admin.cjs').exercise(page, data, check);
       await link('Officers').click();
       await rehearsalEditor();
@@ -508,53 +520,54 @@ async function run(browser, screen) {
     }
   }
 
-  async function formsAndSchedule() {
-    await link('Forms').click();
-    await visible(page.getByText(/Spring availability/));
-    await button('Mark done').click();
-    await visible(heading('Completed'));
-    await check('form-complete');
-    await button('Undo').click();
-    await visible(button('Mark done'));
-    await check('form-undo');
+  async function remindersAndSchedule() {
+    const strip = page.getByRole('region', { name: 'Reminders' });
+    const badge = page.locator('.vh-badge');
+    if (!await strip.count()) await link('Home').click();
+    await visible(strip.getByText(/Spring availability/));
+    assert.equal(await badge.innerText(), '1');
+    // Finishing a reminder takes it away at once, with nothing left behind.
+    await strip.getByRole('button', { name: 'Done: Spring availability' }).click();
+    await strip.waitFor({ state: 'detached', timeout: 500 });
+    assert.equal(await badge.count(), 0);
+    await check('reminder-done');
+    assert.equal(await page.getByText(/dismissed|undo/i).count(), 0);
+    for (let i = 0; i < 40 && !data.practice.settings['star:form:f1']; i++) await page.waitForTimeout(50);
+    assert.equal(data.practice.settings['star:form:f1'], true, 'The account remembers a finished reminder');
+    await page.locator('a[href="/s?view=reminders"]:visible').first().click();
+    await visible(page.getByText('You’re all caught up.'));
+    assert.equal(await page.getByRole('link', { name: 'Spring availability' }).isVisible(), false);
+    assert.equal(await page.getByText(/on this device/).count(), 0);
+    await check('reminders-clear');
+    await page.locator('summary').filter({ hasText: 'Done (1)' }).click();
+    await page.getByRole('checkbox', { name: 'Spring availability done' }).click();
+    await visible(badge);
+    await visible(page.getByRole('checkbox', { name: 'Spring availability done', checked: false }));
+    await check('reminders');
+    // From this page too, checking one off removes it right away.
+    await page.getByRole('checkbox', { name: 'Spring availability done' }).click();
+    await visible(page.getByText('You’re all caught up.'));
 
     await schedule();
+    assert.equal(await button('Month').getAttribute('aria-pressed'), 'true', 'Schedule opens on the month');
+    await visible(page.locator('.vu-calendar-details').getByText(/Room 105/));
+    assert.equal(await page.getByRole('button', { name: /calendar.*ics|add to calendar/i }).count(), 0);
+    await check('month');
     await button('Agenda').click();
-    if (!baseline) {
-      await button('Past').click();
-      await visible(page.getByText(/Previous rehearsal/));
-      await button('Upcoming').click();
-      const filter = page.getByRole('searchbox', { name: 'Search agenda' });
-      await filter.fill('Studio B');
-      await visible(page.getByText(/Disease run-through/));
-      assert.equal(await page.getByText(/Room 105/).count(), 0);
-      await check('agenda-search');
-      await filter.clear();
-    }
-    const range = page.locator('a[href*="m=3&end=5"]:visible');
+    await button('Past').click();
+    await visible(page.getByText(/Previous rehearsal/));
+    await button('Upcoming').click();
+    const filter = page.getByRole('searchbox', { name: 'Search agenda' });
+    await filter.fill('Studio B');
+    await visible(page.getByText(/Disease run-through/));
+    assert.equal(await page.getByText(/Room 105/).count(), 0);
+    await check('agenda-search');
+    await filter.clear();
+    const range = page.locator('a[href*="m=3&end=5&loop=1"]:visible');
     await visible(range);
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: /to calendar.*ics/i }).first().click(),
-    ]);
-    const ics = fs.readFileSync(await download.path(), 'utf8');
-    assert.match(ics, /LOCATION:Room 105/);
-    assert.match(ics, /CLASS:PRIVATE/);
-    assert.match(ics, /DTSTART:\d{8}T\d{6}Z/);
     await check('agenda');
-
-    await range.filter({ hasText: /Body/ }).first().click();
+    await range.first().click();
     await visible(heading('Body'));
-    await page.waitForFunction(() => document.querySelector('audio')?.currentTime > 0);
-    assert.equal(await button('Pause loop').count(), 0, 'Opening a measure should not start a loop');
-    await check('direct-jump');
-    if (baseline) await schedule();
-    else {
-      await openPracticeMenu();
-      await roomItem('Schedule').click();
-    }
-    await button('Agenda').click();
-    await page.locator('a[href*="m=3&end=5&loop=1"]:visible').first().click();
   }
 
   async function waitForSheet() {
@@ -589,7 +602,7 @@ async function run(browser, screen) {
     await visible(button('Play'));
     await check('play-pause');
 
-    if (!baseline) {
+    {
       await button('Loop trainer').click();
       const dialog = page.getByRole('dialog', { name: 'Loop trainer' });
       const from = dialog.getByLabel('First measure', { exact: true });
@@ -628,12 +641,12 @@ async function run(browser, screen) {
   }
 
   async function scoreEditions() {
-    if (baseline || (!editionOnly && screen !== 'phone' && screen !== 'desktop')) return;
+    if ((!editionOnly && screen !== 'phone' && screen !== 'desktop')) return;
     const edition = preparedSong('Arrangement');
     const [source] = edition.files;
     data.songs = { songs: [edition, ...songs.slice(1)] };
-    // A request the previous queue item started can still reach the mock
-    // after navigation. Count only the fallback belonging to this edition.
+    // A request the previous song started can still reach the mock after
+    // navigation. Count only the fallback belonging to this edition.
     let expectedPreviews = 0;
     const calls = () => stats.calls.score_edition || 0;
     const settings = page.getByRole('dialog', { name: 'Practice settings' });
@@ -783,11 +796,7 @@ async function run(browser, screen) {
     await verify(1);
     assert.equal(calls(), 2, 'Both layouts should persist');
     assert.equal(await ink.count(), 0);
-    await button('Song options: Arrangement').click();
-    const shortcut = page.getByRole('combobox', { name: 'Systems per page' });
-    await visible(shortcut);
-    await shortcut.selectOption('2');
-    await shortcut.waitFor({ state: 'hidden' });
+    await change(2);
     await verify(2);
     await check('cached-layout-switch');
     if (!editionOnly && screen === 'phone') {
@@ -828,19 +837,17 @@ async function run(browser, screen) {
     await visible(page.locator('#vu-song-slot').getByRole('button', { name: /Choose voice part or recording/ }));
     await practiceMenu.press('ArrowDown');
     await visible(roomItem('Member Hub'));
-    await page.waitForFunction(() => document.activeElement?.getAttribute('href') === '/s');
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await roomItem('Schedule').getAttribute('href'), '/s?view=rehearsals');
-    assert(await roomItem('Schedule').evaluate(el => el === document.activeElement));
+    await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem');
+    for (const target of ['Member Hub', 'Schedule']) {
+      for (let i = 0; i < 6 && !await roomItem(target).evaluate(el => el === document.activeElement); i++) await page.keyboard.press('ArrowDown');
+      assert(await roomItem(target).evaluate(el => el === document.activeElement));
+    }
     await check('practice-menu');
     await page.keyboard.press('Escape');
     await roomItem('Member Hub').waitFor({ state: 'hidden' });
     assert(await practiceMenu.evaluate(el => el === document.activeElement));
-    const options = button('Song options: Body');
-    await options.click();
-    const songPanel = page.getByRole('dialog', { name: 'Song options' });
-    await visible(songPanel);
-    await songPanel.getByRole('button', { name: 'Download files' }).click();
+    await practiceMenu.click();
+    await roomItem('Download files').click();
     const downloads = page.getByRole('dialog', { name: 'Download files' });
     await visible(downloads);
     for (const file of songs[0].files) {
@@ -850,15 +857,41 @@ async function run(browser, screen) {
     await check('song-downloads');
     await button('Close downloads').click();
     await downloads.waitFor({ state: 'hidden' });
+    // The menu holds the rating. It's the same number the hub shows.
+    await practiceMenu.click();
+    const feeling = page.getByRole('group', { name: 'How you feel about Body' });
+    await feeling.getByRole('button', { name: '4 out of 5' }).click();
+    await visible(feeling.getByRole('button', { name: '4 out of 5', pressed: true }));
+    await check('rating');
+    await page.keyboard.press('Escape');
+    // Volume starts at 100%, goes down to silence and mutes in one press.
+    const volume = page.getByRole('button', { name: /^Volume, / });
+    assert.equal(await volume.getAttribute('aria-label'), 'Volume, 100%');
+    await volume.click();
+    const level = page.getByRole('slider', { name: 'Volume', exact: true });
+    assert.equal(await level.getAttribute('aria-valuetext'), '100%');
+    await level.fill('0');
+    assert.equal(await volume.getAttribute('aria-label'), 'Volume, muted');
+    await level.fill('75');
+    assert.equal(await volume.getAttribute('aria-label'), 'Volume, 200%');
+    await check('volume');
+    await level.fill('50');
+    await page.getByRole('dialog', { name: 'Volume' }).getByRole('button').first().click();
+    assert.equal(await volume.getAttribute('aria-label'), 'Volume, muted');
+    await page.getByRole('dialog', { name: 'Volume' }).getByRole('button').first().click();
+    assert.equal(await volume.getAttribute('aria-label'), 'Volume, 100%');
+    await page.keyboard.press('Escape');
+    await level.waitFor({ state: 'hidden' });
     const reader = page.locator('.vu-reader-surface');
     const bar = page.locator('.vu-corner-measure').first();
     const currentMeasure = await bar.textContent();
-    await options.click();
-    await visible(songPanel);
+    await voice.click();
+    const covering = page.getByRole('dialog', { name: 'Choose voice part' });
+    await visible(covering);
     assert(await reader.evaluate(el => el.inert), 'Covered score controls should be unavailable');
     const paper = await page.locator('.vu-score-viewport').first().boundingBox();
-    await page.mouse.click(paper.x + paper.width / 2, paper.y + paper.height - 12);
-    await songPanel.waitFor({ state: 'hidden' });
+    await page.mouse.click(paper.x + 12, paper.y + paper.height - 12);
+    await covering.waitFor({ state: 'hidden' });
     assert.equal(await reader.evaluate(el => el.inert), false);
     assert.equal(await bar.textContent(), currentMeasure, 'Dismissing a menu should leave the measure alone');
     await check('tap-outside-menu');
@@ -888,7 +921,6 @@ async function run(browser, screen) {
     await check('playback-settings');
     const pane = name => settings.getByRole('button', { name, exact: true });
     await pane('Mixer').click();
-    await visible(settings.getByRole('slider', { name: 'Volume boost percentage' }));
     await check('mixer');
     await pane('Score').click();
     assert.equal(await settings.getByRole('button', { name: /^Show .+ only$/i }).count(), 0);
@@ -986,44 +1018,29 @@ async function run(browser, screen) {
   }
 
   async function chooseSong() {
-    const search = page.locator('.vu-song-search input:visible').first();
-    if (!(await search.isVisible())) await page.locator('.vu-show-list:visible').first().click();
-    await visible(search);
-    assert.equal(await button('Star Retired song').count(), 0, 'Unpublished songs must be filtered out');
-    await check('library');
-    const drawer = page.getByRole('dialog', { name: 'Song library' });
-    const compact = await drawer.isVisible();
-    const entries = page.locator('.vu-song-entry:visible');
-    if (!baseline) {
-      await button('Upcoming songs').click();
-      assert.equal(await entries.count(), 3);
-      assert.equal(await button('Star Yellow').count(), 0, 'Upcoming songs should exclude unscheduled material');
-      await check('upcoming-songs');
-      await button('Recent').click();
-      assert.equal(await entries.count(), 2);
-      await button('All').click();
-    }
+    // The title opens every other song.
+    await button('Choose a song. Now open: Body').click();
+    const list = page.getByRole('dialog', { name: 'Songs' });
+    await visible(list);
+    const search = list.getByRole('searchbox', { name: 'Search songs' });
+    assert.equal(await list.getByText('Retired song').count(), 0, 'Unpublished songs must be filtered out');
+    const plan = list.locator('section').first();
+    assert.equal(await plan.locator('.vu-songs-open').count(), 2, 'The next rehearsal comes first');
+    await check('song-list');
+    controls.syncPaused = screen === 'phone';
     await search.fill('cure');
-    controls.syncPaused = !baseline && screen === 'phone';
-    await button('Star Cure for Me').click();
-    await visible(page.locator('[aria-label="Star Cure for Me"][aria-pressed=true]'));
+    await list.getByRole('button', { name: 'Favorite Cure for Me' }).click();
+    await visible(list.getByRole('button', { name: 'Favorite Cure for Me', pressed: true }));
     await search.clear();
-    await button('Starred songs').click();
-    assert.equal(await entries.count(), 1, 'Only the starred song should be listed');
-    await visible(button('Star Cure for Me'));
-    await check('star');
-    await button('Starred songs').click();
+    await list.getByRole('button', { name: 'Favorites', exact: true }).click();
+    const titles = await list.locator('.vu-songs-open strong').allTextContents();
+    assert.deepEqual(titles.sort(), roomOnly ? ['Cure for Me'] : ['Cure for Me', 'Disease'], 'Only favorites should be listed');
+    await check('favorites');
+    await list.getByRole('button', { name: 'All songs', exact: true }).click();
     await search.fill('cure');
-    if (!baseline && !roomOnly && screen === 'small') {
-      // Simulate a successful save arriving between starting a hub snapshot
-      // and displaying it. The singer's just-opened song should still win.
-      let release;
-      const wait = new Promise(resolve => { release = resolve; });
-      controls.resumeSave = { wait, release };
-    }
     await search.press('Enter');
     await visible(heading('Cure for Me'));
-    if (!baseline && compact) await drawer.waitFor({ state: 'hidden' });
+    await list.waitFor({ state: 'hidden' });
     await check('change-song');
     if (controls.syncPaused) {
       const notice = page.getByRole('status').filter({ hasText: /sync paused/i });
@@ -1032,69 +1049,51 @@ async function run(browser, screen) {
       controls.syncPaused = false;
       await notice.getByRole('button', { name: 'Retry' }).click();
       await notice.waitFor({ state: 'hidden' });
-      assert.equal(data.practice.settings['star:' + songs[1].id], true, 'Retry must save the pending star');
+      assert.equal(data.practice.settings['star:' + songs[1].id], true, 'Retry must save the pending favorite');
       await check('save-recovered');
     }
   }
 
-  async function queue() {
+  async function reopening() {
+    // Move well into the song, leave, and come back. It starts at the top.
+    await page.goto(origin + '/rehearsal?song=body&t=12.5');
+    await visible(heading('Body'));
+    const at = seconds => page.waitForFunction(t => [...document.querySelectorAll('audio')].some(a =>
+      a.paused && Math.abs(a.currentTime - t) < 0.1), seconds);
+    await at(12.5);
+    await check('timestamp');
+    await button('Choose a song. Now open: Body').click();
+    await page.getByRole('dialog', { name: 'Songs' }).getByRole('button', { name: /^Disease/ }).first().click();
+    await visible(heading('Disease'));
+    await page.goto(origin + '/rehearsal?song=body');
+    await visible(heading('Body'));
+    await at(0);
+    assert.equal(Object.keys(data.practice.settings).some(key => key.startsWith('time:')), false, 'Positions are not stored');
+    // Links sent before the queue was removed still open the right song.
+    await page.goto(origin + '/rehearsal?plan=r1');
+    await visible(heading('Body'));
+    if (!officer) { await check('starts-at-top'); return; }
     // Keep the initial stream pending as we move away and back. Destroying
     // PDF.js while it opens that stream produces an uncaught worker error.
     let releasePdf;
+    controls.holdPdf = new Promise(resolve => { releasePdf = resolve; });
     const downloads = stats.pdfRequests;
-    if (officer) controls.holdPdf = new Promise(resolve => { releasePdf = resolve; });
     try {
-      if (roomOnly) await page.goto(origin + '/rehearsal?plan=next');
-      else await page.getByRole('link', { name: /^Practice for / }).click();
+      await page.goto(origin + '/rehearsal?song=body');
       await visible(heading('Body'));
-      if (officer && stats.pdfRequests === downloads) await page.waitForRequest('**/files/mock/score.pdf');
-      await openPracticeMenu();
-      assert(await roomItem('Previous in queue').isDisabled());
-      await roomItem('Next in queue').click();
-      await visible(heading('Cure for Me'));
-      await openPracticeMenu();
-      assert(await roomItem('Next in queue').isDisabled());
-      await roomItem('Previous in queue').click();
-      await visible(heading('Body'));
+      if (stats.pdfRequests === downloads) await page.waitForRequest('**/files/mock/score.pdf');
+      for (const [from, to] of [['Body', 'Cure for Me'], ['Cure for Me', 'Body']]) {
+        await button('Choose a song. Now open: ' + from).click();
+        await page.getByRole('dialog', { name: 'Songs' }).locator('.vu-songs-row:has(.vu-songs-icon) .vu-songs-open').filter({ hasText: to }).first().click();
+        await visible(heading(to));
+      }
     } finally {
       releasePdf?.();
       controls.holdPdf = undefined;
     }
-    if (officer) {
-      await waitForSheet();
-      assert.equal(stats.pdfRequests, downloads + 1, 'Returning to an in-flight PDF must reuse the request');
-      await check('slow-score-return');
-    }
-    await openQueue();
-    const rows = page.locator('.vu-queue-row:visible');
-    await visible(rows);
-    assert.equal(await rows.count(), 2);
-    assert.match(await rows.first().innerText(), /3[–-]5/);
-    await button('Browse songs').click();
-    await button('Add Yellow to queue').click();
-    await page.getByRole('group', { name: 'Library view' }).getByRole('button', { name: /Queue/ }).click();
-    assert.equal(await rows.count(), 3);
-    await button('Move Yellow up').click();
-    assert.match(await rows.nth(1).innerText(), /Yellow/);
-    await check('queue-order');
-    await button('Remove Yellow from queue').click();
-    assert.equal(await rows.count(), 2);
-    await button('Clear queue').click();
-    await button('Cancel').click();
-    assert.equal(await rows.count(), 2);
-    assert(stats.calls['bootstrap-practice'] > 0, 'Practice must request full settings');
-    if (screen === 'phone') {
-      await page.goto(origin + '/rehearsal?queue=1');
-      await visible(rows);
-      assert.equal(await rows.count(), 2, 'The queue must survive reopening practice');
-      await page.keyboard.press('Escape');
-      await rows.first().waitFor({ state: 'hidden' });
-      await page.goto(origin + '/rehearsal?song=body&t=12.5');
-      await visible(heading('Body'));
-      await page.waitForFunction(() => [...document.querySelectorAll('audio')].some(a =>
-        a.paused && Math.abs(a.currentTime - 12.5) < 0.1));
-      await check('timestamp');
-    }
+    await waitForSheet();
+    assert.equal(stats.pdfRequests, downloads + 1, 'Returning to an in-flight PDF must reuse the request');
+    await check('slow-score-return');
   }
 
   async function recovery() {
@@ -1106,23 +1105,23 @@ async function run(browser, screen) {
     await check('schedule-without-media');
     controls.catalogOffline = false;
     await button('Retry').click();
-    await visible(resume);
+    await visible(next.getByRole('link', { name: /Body/ }));
     await check('library-recovered');
 
-    if (!baseline) {
+    {
       controls.mismatchedMember = true;
       await page.reload();
       await visible(button('Retry'));
       assert.equal(await page.getByText(/Room 105/).count(), 0, 'Mixed-member snapshots must never appear');
       controls.mismatchedMember = false;
       await button('Retry').click();
-      await visible(resume);
+      await visible(next.getByRole('link', { name: /Body/ }));
       await check('account-recovered');
     }
   }
 
   async function legacyFallback() {
-    if (screen !== 'phone' || baseline) return;
+    if (screen !== 'phone') return;
     controls.noBootstrap = true;
     const legacyReads = stats.calls.state || 0;
     await page.goto(origin + '/rehearsal?song=body');
@@ -1131,7 +1130,7 @@ async function run(browser, screen) {
     await check('legacy-practice');
     if (!roomOnly) {
       await page.goto(origin + '/s');
-      await visible(resume);
+      await visible(next.getByRole('link', { name: /Body/ }));
       await check('legacy-hub');
     }
     controls.noBootstrap = false;
@@ -1170,23 +1169,37 @@ async function run(browser, screen) {
       await check('expired-session');
       await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true, configurable: true }));
       await page.goto(origin + '/');
-      await visible(heading(baseline ? 'Sign in to rehearse' : 'Practice room'));
+      await visible(heading('Sign in to practice'));
       await signedOut();
       await check('standalone');
-      if (!baseline) {
+      {
         await page.goto(origin + '/rehearsal?song=body&m=3&end=5&loop=1');
         await signedOut();
-        await page.getByLabel(/your name/i).first().selectOption(memberId);
+        // This device has signed in before, so the name may already be chosen.
         const pw = page.locator('input[name=password]');
+        await page.getByRole('group', { name: 'Account' }).getByRole('button', { name: 'Sign in' }).click();
+        await page.getByLabel(/your name/i).first().selectOption(memberId);
         await pw.fill('fixture-password');
         await button('Show password').click();
         assert.equal(await pw.getAttribute('type'), 'text');
         await button('Hide password').click();
         assert.equal(await pw.getAttribute('type'), 'password');
-        await button('Sign in').click();
+        await pw.press('Enter');
         await visible(button('Clear loop'));
         assert.match(await page.locator('.vu-active-loop-bar').innerText(), /m\.\s*3[–-]5/);
         await check('login-to-loop');
+        // Someone new: pick an unclaimed name, choose a password, and you're in.
+        await page.evaluate(() => localStorage.clear());
+        await page.goto(origin + '/s');
+        await page.getByLabel(/your name/i).first().selectOption('fixture-new-singer');
+        await page.getByLabel('Choose a password').fill('eight-or-more');
+        assert.equal(await page.locator('.vh-credentials input').count(), 1, 'A name and one password are enough');
+        await page.locator('.vh-credentials form > .vu-hub-button').click();
+        await visible(next.getByText(/Room 105/));
+        assert.equal(stats.created, 1);
+        await page.reload();
+        await visible(next.getByText(/Room 105/));
+        await check('new-account');
       }
     }
   }
@@ -1201,58 +1214,46 @@ async function run(browser, screen) {
       }, { token, sessionKey, memberKey, memberId });
     }
     if (layoutOnly) return await require('./room-layout.cjs')({
-      page, origin, stats, data, preparedSong, check, waitForSheet, baseline,
+      page, origin, stats, data, preparedSong, check, waitForSheet,
     });
     if (editionOnly) return await scoreEditions();
     if (roomOnly) {
       await page.goto(origin + '/rehearsal?song=body&m=3&end=5&loop=1');
     } else {
       await visitHub();
-      if (!baseline) await hubShortcuts();
+      await hubShortcuts();
       if (officer) await officerTools();
-      await formsAndSchedule();
+      await remindersAndSchedule();
     }
     await player();
-    if (!baseline) {
-      await practiceTools();
-      if (screen === 'phone') await drillCompletion();
-    }
+    await practiceTools();
+    if (screen === 'phone') await drillCompletion();
     await chooseSong();
     if (!roomOnly) {
-      if (baseline) await page.locator('a[href="/s"]:visible').first().click();
-      else {
-        await openPracticeMenu();
-        await roomItem('Member Hub').click();
-      }
-      await visible(resume);
-      assert.match(await resume.innerText(), /Cure for Me/i);
-      await check('resume-updated');
-      if (!baseline) {
-        await button('Bookmarks').click();
-        await visible(page.getByRole('list', { name: 'Recent bookmarks' }).getByText('Bridge entrance'));
-        assert.equal(await page.getByText('Breathe together').count(), 0, 'Practice notes stay in the reader');
-        await button('Starred').click();
-        await visible(page.getByRole('list', { name: 'Songs', exact: true }).getByText('Cure for Me'));
-        await check('practice-to-hub');
-      }
+      await openPracticeMenu();
+      await roomItem('Member Hub').click();
+      const library = page.getByRole('region', { name: 'Songs', exact: true });
+      await visible(library.getByRole('group', { name: 'How you feel about Body' }).getByRole('button', { name: '4 out of 5', pressed: true }));
+      await visible(library.getByRole('button', { name: 'Favorite Cure for Me', pressed: true }));
+      assert.equal(await page.getByText(/resume|jump back/i).count(), 0);
+      assert.equal(await page.getByText('Breathe together').count(), 0, 'Practice notes stay in the reader');
+      await check('practice-to-hub');
     }
-    if (!baseline) {
-      await queue();
-      if (process.env.ROOM_EXTENDED === '1') {
-        await require('./room-actions.cjs')({
-          screen, officer, page, origin, visible, heading, check, button, account, controls, stats, data, songs, openQueue,
-        });
-      }
-      await scoreEditions();
-      if (process.env.ROOM_EXTENDED === '1' && screen === 'phone') {
-        await require('./audio-practice.cjs')({ page, button, visible, check, songs, origin });
-      }
-      if (!roomOnly) {
-        await page.goto(origin + '/s');
-        await visible(resume);
-      }
+    await reopening();
+    if (process.env.ROOM_EXTENDED === '1') {
+      await require('./room-actions.cjs')({
+        screen, officer, page, origin, visible, heading, check, button, controls, stats, data, songs, openPracticeMenu,
+      });
     }
-    if (!roomOnly) await recovery();
+    await scoreEditions();
+    if (process.env.ROOM_EXTENDED === '1' && screen === 'phone') {
+      await require('./audio-practice.cjs')({ page, button, visible, check, songs, origin });
+    }
+    if (!roomOnly) {
+      await page.goto(origin + '/s');
+      await visible(next);
+      await recovery();
+    }
     await legacyFallback();
     if (!roomOnly) await logout();
   } catch (error) {
@@ -1267,7 +1268,6 @@ async function run(browser, screen) {
 }
 
 async function main() {
-  assert(!(editionOnly && baseline), 'Prepared scores require a current build.');
   assert(fs.existsSync(path.join(root, 'index.html')), 'Build the site first, or set BUILD_DIR.');
   assert(selected === 'all' || Object.hasOwn(screens, selected), 'Choose all, phone, small, desktop, or landscape');
   if (editionOnly) {

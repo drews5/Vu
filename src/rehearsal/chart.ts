@@ -1,4 +1,5 @@
 import { fileUrl, inferLabel, isFullLabel, type MusicFile, type Song } from './catalog';
+import type { Hairpin } from './swells';
 import { rehearsalScoreLayout, rehearsalScoreSuffix } from './rehearsalScoreLayout';
 
 export type StaffBand = [top: number, bottom: number];
@@ -20,6 +21,9 @@ export type Chart = {
   lyrics: Record<string, Record<number, string>>;
   notes: Record<string, ScoreNote[]>;
   tracks: Record<string, [ratio: number, offset: number]>;
+  /** Quarter notes in each measure, and written hairpins by part. */
+  beats?: number[];
+  hairpins?: Record<string, Hairpin[]>;
   quality: 'estimated' | 'score';
 };
 

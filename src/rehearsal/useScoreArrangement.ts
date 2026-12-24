@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import type { MusicFile } from './catalog';
+import { fileUrl, type MusicFile } from './catalog';
 import type { Chart } from './chart';
 import type { Edition } from './scoreEdition';
 import type { PianoEngine } from './pianoEngine';
+import { addSwells } from './swells';
 import type { SystemsPerPage } from './rehearsalArrangement';
 
 export function useScoreArrangement(
@@ -66,22 +67,34 @@ export function useScoreArrangement(
   const tracks = preview?.source === source?.key ? preview?.tracks : undefined;
   const lastBar = preview?.chart.times.at(-1) ?? 0;
   const known = preview?.source === source?.key;
+  const chart = preview?.chart;
   useEffect(() => {
-    if (!source || !preparePiano || !known) return;
+    if (!source || !preparePiano || !known || !chart) return;
     let current = true;
     let engine: PianoEngine | undefined;
     setPianoFailed(false);
-    async function prepare(key: string) {
+    async function prepare(key: string, chart: Chart) {
       if (!tracks || !Object.keys(tracks).length) throw new Error('No playable piano parts.');
       const [{ PianoEngine }, bank] = await Promise.all([
         import('./pianoEngine'), import('./pianoSamples').then(module => module.loadPianoBank(tracks)),
       ]);
       if (!current) return;
-      engine = new PianoEngine(tracks, lastBar, bank);
+      engine = new PianoEngine(addSwells(tracks, chart), lastBar, bank);
       setPiano({ source: key, engine });
-    }
-    void prepare(source.key).catch(error => {
+      if (chart.hairpins || !source || !/\.msc[xz]$/i.test(source.name)) return;
+      // Prepared before the app read hairpins. The score file still has them.
+      const [{ readHairpins }, file] = await Promise.all([
+        import('./museScore'), fetch(fileUrl(source.key)).then(response => {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.arrayBuffer();
+        })]);
+      const written = await readHairpins(source.name, file);
       if (!current) return;
+      engine.setNotes(addSwells(tracks, { ...chart, ...written }));
+      if (!legacy) void import('./scoreEdition').then(module => module.addToLocalEdition(source, layout, written)).catch(() => {});
+    }
+    void prepare(source.key, chart).catch(error => {
+      if (!current || engine) return;
       console.warn('Practice piano could not be prepared.', error);
       setPianoFailed(true);
     });
@@ -94,7 +107,7 @@ export function useScoreArrangement(
 
   return {
     preview: preview?.source === source?.key ? preview?.chart : undefined,
-    engraved: engraved?.source === source?.key ? engraved : undefined, scoreFailed,
+    tracks, engraved: engraved?.source === source?.key ? engraved : undefined, scoreFailed,
     piano: preparePiano && piano?.source === source?.key ? piano : undefined,
     pianoFailed: pianoFailed || (scoreFailed && !preview),
     retry: () => setAttempt(value => value + 1),

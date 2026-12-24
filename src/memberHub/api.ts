@@ -85,10 +85,10 @@ export async function readRoster(): Promise<RosterEntry[]> {
   return data;
 }
 
-export async function passwordSignIn(member: RosterEntry, password: string, setup: string) {
+export async function passwordSignIn(member: RosterEntry, password: string) {
   const client = await loadMemberDatabase();
   const { data, error } = await client.rpc('vu_hub_sign_in', {
-    p_member: member.id, p_password: password, p_create: !member.claimed, p_setup: setup.trim() || null,
+    p_member: member.id, p_password: password, p_create: !member.claimed, p_setup: null,
   });
   if (error) throw new HubError(error.code, error.message);
   if (!data.token) throw new HubError('PT400', data.error || 'Couldn’t sign in.');

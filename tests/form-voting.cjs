@@ -12,7 +12,11 @@ const base = 'http://localhost:4245';
 const main = String.raw`
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import { FormsView, OpenForms } from './src/memberHub/FormBanners';
+import { useState } from 'react';
+import RemindersPage from './src/memberHub/RemindersPage';
+import { ReminderStrip } from './src/memberHub/ReminderStrip';
+import { useReminders } from './src/memberHub/reminders';
+import { useHubSettings } from './src/memberHub/hubSettings';
 import { HubDemos } from './src/memberHub/Demos';
 import { ClipPlayback } from './src/memberHub/ClipPlayback';
 import { SongForm } from './src/memberHub/SongForm';
@@ -41,27 +45,47 @@ window.fixture = (name, args) => {
   } else if (name === 'vu_hub_live_notice') {
     data = { liveNotice: window.session };
     if (query.has('failNotice')) error = { code: query.get('failNotice') };
+  } else if (name === 'vu_hub_practice') {
+    // Stands in for the account, which every device shares.
+    if (window.saveFails) error = { code: 'PT400', message: 'Mock write failure' };
+    else {
+      const account = JSON.parse(localStorage.getItem('account') || '{}');
+      for (const [key, value] of Object.entries(args.p_changes)) if (!key.startsWith('__')) account[key] = value;
+      localStorage.setItem('account', JSON.stringify(account));
+      data = { memberId: 'A', settings: {} };
+    }
   } else if (name === 'vu_hub_live_state') data = { session: window.session };
   else throw new Error('Unexpected rpc ' + name);
   const promise = Promise.resolve({ data, error });
   promise.abortSignal = () => promise;
   return promise;
 };
+const practice = { memberId: 'A', settings: JSON.parse(localStorage.getItem('account') || '{}') };
+function Reminders({ mode, initialForms }) {
+  const [forms, setForms] = useState(initialForms);
+  const [seen, setSeen] = useState(initialForms);
+  if (seen !== initialForms) { setSeen(initialForms); setForms(initialForms); }
+  const settings = useHubSettings('123', practice, false);
+  const reminders = useReminders(settings);
+  return <>
+    {settings.failed && <p>That didn’t save</p>}
+    {mode === 'notice' ? <ReminderStrip token='123' forms={forms} onForms={setForms} reminders={reminders}
+      initialLiveNotice={query.has('legacy') ? undefined : window.session} />
+      : <RemindersPage token="123" forms={forms} onForms={setForms} reminders={reminders} officer={mode === 'officer'} />}
+  </>;
+}
 const root = createRoot(document.querySelector('#root'));
 window.render = (mode, initialForms = window.forms) => root.render(<BrowserRouter><div className="vu-hub"><div className="vu-hub-container">
   {mode === 'clip' ? <div className="vu-live-panel"><ClipPlayback song={media} started onStart={async () => true} onComplete={() => { }} /></div> :
     mode === 'demo' ? <HubDemos /> :
-      mode === 'notice' ? <OpenForms token='123' initialForms={initialForms}
-        initialLiveNotice={query.has('legacy') ? undefined : window.session} /> :
         mode === 'draft' ? <SongForm sessionId='example' close={saved => window.saved = saved} run={async (...args) => { window.args = args; return !!window.succeed; }} busy={false} /> :
-          <FormsView token="123" initialForms={initialForms} officer={mode === 'officer'} />}
+          <Reminders mode={mode} initialForms={initialForms} />}
 </div></div></BrowserRouter>);
 if (!query.has('restricted')) localStorage.setItem('vocal-u-session-member', query.get('member') || 'A');
 render(query.get('mode'));
 `;
 (async () => {
   const { outputFiles } = await esbuild.build({
-    loader: { '.webp': 'dataurl' },
     bundle: true, write: false, minify: true, jsx: 'automatic', outfile: 'form-smoke.js',
     stdin: { contents: main, loader: 'tsx', resolveDir: process.cwd() },
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -113,26 +137,42 @@ render(query.get('mode'));
       assert.ok(w <= 0, label + ' overflow ' + w);
       if (process.env.SHOTS) await p.screenshot({ path: path.join(process.env.SHOTS, 'forms-' + label + '.png'), fullPage: true });
     };
+    const first = 'Done: Spring availability';
+    const box = p.getByRole('checkbox', { name: 'Spring availability done' });
+    const rpc = page => page.evaluate(() => calls.filter(call => call[0] !== 'vu_hub_practice').length);
+    // Checkmarks from before accounts kept them move over once.
+    await go('draft');
+    await p.evaluate(() => localStorage.setItem('vu-forms-done:A', '["demo"]'));
+    await go('member');
+    await p.getByText('You’re all caught up.').waitFor();
+    assert.deepEqual(await p.evaluate(() => [localStorage.getItem('vu-forms-done:A'), JSON.parse(localStorage.getItem('account'))]),
+      [null, { 'star:form:demo': true }]);
+    await p.evaluate(() => localStorage.removeItem('account'));
     await go('notice');
-    await b('Done').waitFor();
-    assert.equal(await p.evaluate(() => calls.length), 0);
+    await b(first).waitFor();
+    assert.equal(await rpc(p), 0);
     await p.evaluate(() => render('notice', [...forms, { id: 'f2', url: 'https://example.test', label: 'Second', open: true }]));
-    await p.getByText('2 forms to complete').waitFor();
-    await p.evaluate(() => render('notice'));
-    await b('Done').click();
-    await b('Undo').click();
+    await b('Done: Second').click();
+    assert.equal(await p.getByText('Second').count(), 0, 'A finished reminder leaves at once');
+    await b(first).click();
+    assert.equal(await p.locator('.vh-strip').count(), 0, 'Nothing stays behind after the last one');
     const other = await ctx.newPage();
     await other.goto(base + '/?mode=member');
-    await b('Mark done', other).click();
-    await b('Done').waitFor({ state: 'hidden' });
-    await b('Undo', other).click();
-    await b('Done').waitFor();
+    await other.getByText('You’re all caught up.').waitFor();
+    await other.getByText('Done (1)').click();
+    await other.getByRole('checkbox', { name: 'Spring availability done' }).click();
+    await other.getByRole('checkbox', { name: 'Spring availability done', checked: false }).waitFor();
     await other.close();
-    console.log('PASS overview seeded load, prop updates, dismissal and cross-tab checklist');
+    await go('notice');
+    await p.evaluate(() => { window.saveFails = true; });
+    await b(first).click();
+    await p.getByText('That didn’t save').waitFor();
+    await b(first).waitFor();
+    console.log('PASS reminders leave at once, belong to the account and come back if a save fails');
     const idle = await ctx.newPage();
     await idle.clock.install();
     await idle.goto(base + '/?mode=notice');
-    await b('Done', idle).waitFor();
+    await b(first, idle).waitFor();
     await idle.evaluate(() => window.session = { id: 'new', phase: 'live' });
     await idle.clock.runFor(12001);
     await idle.getByText('Join live voting').waitFor();
@@ -159,7 +199,7 @@ render(query.get('mode'));
     assert.equal(await idle.evaluate(() => calls.filter(c => c[0] === 'vu_hub_live_state').length), 0);
     for (const [code, fallbacks] of [['PGRST202', 1], ['PT401', 0]]) {
       await idle.goto(base + '/?mode=notice&failNotice=' + code);
-      await b('Done', idle).waitFor();
+      await b(first, idle).waitFor();
       await idle.clock.runFor(12001);
       assert.equal(await idle.evaluate(() => calls.filter(c => c[0] === 'vu_hub_live_state').length), fallbacks);
     }
@@ -171,42 +211,40 @@ render(query.get('mode'));
     await go('notice&live=1');
     await p.getByText('Join live voting').waitFor();
     assert.equal(await p.evaluate(() => calls.length), 0);
-    await b('Done').click();
+    await b(first).click();
     await p.getByText('Join live voting').waitFor();
-    await b('Undo').click();
+    await b(first).waitFor({ state: 'detached' });
+    await p.evaluate(() => localStorage.removeItem('account'));
     await go('member&restricted=1');
-    await b('Mark done').click();
-    await p.getByText(/until you leave this page/).waitFor();
-    await b('Undo').click();
-    console.log('PASS live vote stays visible and blocked storage falls back to a temporary checklist');
+    await box.waitFor();
+    console.log('PASS live vote stays visible and blocked storage still opens the page');
     await go('officer');
-    await b('Mark done').click();
-    await p.getByRole('heading', { name: 'Completed' }).waitFor();
-    await p.getByText('Manage form').click();
+    await p.getByText('Manage', { exact: true }).click();
     await b('Copy link').click();
     assert.equal(await p.evaluate(() => window.clipped), 'https://example.test/forms/availability');
     await b('Edit').click();
-    await p.getByLabel('Form name').fill('A'.repeat(90));
-    await p.getByLabel('Form link').fill('http://example.com');
-    await b('Save form').click();
+    await p.getByLabel('What members need to do').fill('A'.repeat(90));
+    const address = p.getByLabel('Link', { exact: true });
+    await address.fill('http://example.com');
+    await b('Save').click();
     await p.getByText('Enter a valid HTTPS link.').waitFor();
-    await p.getByLabel('Form link').fill('https://example.com');
-    await b('Save form').click();
-    await p.getByText('Form saved and visible to members.').waitFor();
-    await fit('officer-done');
-    await b('Undo').click();
-    await p.getByText('Manage form').click();
-    await b('Close').click();
-    await p.getByRole('heading', { name: 'Closed forms' }).waitFor();
-    await p.getByText('Manage form').click();
+    await address.fill('https://example.com');
+    await b('Save').click();
+    await p.getByText('Saved. Members can see it now.').waitFor();
+    await fit('officer-long');
+    await b('Hide from members').click();
+    await p.getByRole('heading', { name: 'Hidden from members' }).waitFor();
+    await p.getByText('Manage', { exact: true }).click();
     await b('Delete').click();
     await b('Keep').click();
-    await b('Reopen').click();
-    await b('Mark done').click();
+    await b('Show to members').click();
+    await p.getByRole('checkbox').click();
+    await p.getByText('You’re all caught up.').waitFor();
+    await p.evaluate(() => localStorage.removeItem('account'));
     await p.goto(base + '/?mode=member&member=B');
-    await b('Mark done').waitFor();
-    assert.equal(await p.getByText('Manage form').count(), 0);
-    console.log('PASS officer manage after completion, HTTPS validation, edit/close/reopen, member isolation');
+    await box.waitFor();
+    assert.equal(await p.getByText('Manage', { exact: true }).count(), 0);
+    console.log('PASS officer editing, HTTPS validation, hiding, showing and keeping');
     await go('draft');
     const fillSong = async () => {
       for (const [key, val] of Object.entries({ title: 'Test', artist: 'Example', youtube: 'https://youtu.be/dQw4w9WgXcQ', first: '0:45', second: '1:30' })) await p.locator('[name=' + key + ']').fill(val);

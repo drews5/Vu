@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, Check, ClipboardList, Copy, ExternalLink, Plus, Share2, Shirt, Trash2, Undo2 } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, ExternalLink, Plus, Share2, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { copyText } from '../utils/clipboard';
 import { httpsLink, readFormBanners, type FormBanner } from './api';
-import { merch, openChecklist, useDoneForms } from './formState';
+import { merch, openReminders, type Reminders } from './reminders';
 import { LiveVoting } from './LiveVoting';
 import { pollVisible } from './liveApi';
-import everyone from '../assets/birthday-group.webp';
-import './forms-page.css';
+import './reminders-page.css';
 
 type SaveForm = (fields: Partial<FormBanner>, action?: 'save' | 'remove') => Promise<boolean>;
 
@@ -24,7 +23,7 @@ function FormEditor({ record, busy, conflict, onSave, onCancel }: {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const label = String(fields.get('label') ?? '').trim();
-    if (!label) { setError('Enter a form name.'); return; }
+    if (!label) { setError('Enter a name for the reminder.'); return; }
     if (!url) { setError('Enter a valid HTTPS link.'); return; }
     if (conflict) return;
     setError('');
@@ -32,14 +31,14 @@ function FormEditor({ record, busy, conflict, onSave, onCancel }: {
   }
 
   return <form className="vu-hub-form vu-form-editor" onSubmit={submit}>
-    <h3>{record ? 'Edit form' : 'Add a form link'}</h3>
+    <h3>{record ? 'Edit reminder' : 'New reminder'}</h3>
     <label>
-      Form name
-      <input ref={input} name="label" defaultValue={record?.label} maxLength={90} placeholder="Winter Showcase availability" required />
+      What members need to do
+      <input ref={input} name="label" defaultValue={record?.label} maxLength={90} placeholder="Fill out Winter Showcase availability" required />
     </label>
     <div className="vu-form-link-field">
       <label>
-        Form link
+        Link
         <input name="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           value={link} onChange={event => setLink(event.target.value)} maxLength={1000} placeholder="https://docs.google.com/forms/..." required />
       </label>
@@ -54,12 +53,12 @@ function FormEditor({ record, busy, conflict, onSave, onCancel }: {
     </div>
     <label className="vu-form-open">
       <input name="open" type="checkbox" defaultChecked={record?.open ?? true} />
-      Show this link to members
+      Show to members
     </label>
-    {conflict && <p className="vu-hub-error" role="alert">Another officer changed this form. Copy your edits, then cancel and reopen the form.</p>}
+    {conflict && <p className="vu-hub-error" role="alert">Another officer changed this reminder. Copy your edits, then cancel and open it again.</p>}
     {error && <p className="vu-hub-error" role="alert">{error}</p>}
     <div className="vu-hub-actions">
-      <button className="vu-hub-button" disabled={busy || conflict}>{busy ? 'Saving…' : record ? 'Save form' : 'Create form'}</button>
+      <button className="vu-hub-button" disabled={busy || conflict}>{busy ? 'Saving…' : record ? 'Save' : 'Add reminder'}</button>
       <button type="button" className="vu-hub-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
     </div>
   </form>;
@@ -77,27 +76,27 @@ function ManageForm({ form, busy, edit, save }: { form: FormBanner; busy: boolea
 
   async function copy(message: string, success: string) {
     const ok = await copyText(message).catch(() => false);
-    setFeedback(ok ? success : 'Clipboard unavailable. Open the form and copy its address.');
+    setFeedback(ok ? success : 'Couldn’t copy. Open the link and copy its address.');
   }
 
   async function share() {
     if (!url) return;
     try {
-      await navigator.share({ title: form.label, text: 'Please fill out ' + form.label, url });
+      await navigator.share({ title: form.label, text: form.label, url });
     } catch (error) {
       if (!(error instanceof Error && error.name === 'AbortError')) setFeedback('Sharing failed. Try Copy link.');
     }
   }
 
   return <details className="vu-form-tools" onToggle={event => { if (!event.currentTarget.open) setRemoving(false); }}>
-    <summary>Manage form</summary>
+    <summary>Manage</summary>
     <div className="vu-hub-actions">
       {url && <>
         <button type="button" className="vu-hub-secondary" onClick={() => void copy(url, 'Copied link')}>
           <Copy size={18} aria-hidden="true" /> Copy link
         </button>
         <button type="button" className="vu-hub-secondary"
-          onClick={() => void copy('Please fill out ' + form.label + ' ' + url, 'Copied message')}>
+          onClick={() => void copy(form.label + ' ' + url, 'Copied message')}>
           <Copy size={18} aria-hidden="true" /> Copy message
         </button>
         {typeof navigator.share === 'function' && <button type="button" className="vu-hub-secondary" onClick={() => void share()}>
@@ -106,7 +105,7 @@ function ManageForm({ form, busy, edit, save }: { form: FormBanner; busy: boolea
       </>}
       <button type="button" className="vu-hub-secondary" disabled={busy} onClick={edit}>Edit</button>
       <button type="button" className="vu-hub-secondary" disabled={busy || (!form.open && !url)}
-        onClick={() => void save({ ...form, open: !form.open })}>{form.open ? 'Close' : 'Reopen'}</button>
+        onClick={() => void save({ ...form, open: !form.open })}>{form.open ? 'Hide from members' : 'Show to members'}</button>
       {!form.open && (removing ? <>
         <button type="button" className="vu-hub-button" disabled={busy} onClick={() => void save({ id: form.id }, 'remove')}>Confirm delete</button>
         <button type="button" className="vu-hub-secondary" disabled={busy} onClick={() => setRemoving(false)}>Keep</button>
@@ -118,14 +117,17 @@ function ManageForm({ form, busy, edit, save }: { form: FormBanner; busy: boolea
   </details>;
 }
 
-export default function FormsPage({ token, officer, initialForms }: { token: string; officer: boolean; initialForms?: FormBanner[] }) {
-  const [forms, setForms] = useState(initialForms ?? []);
-  const [loading, setLoading] = useState(!initialForms);
+export default function RemindersPage({ token, officer, forms: known, onForms, reminders }: {
+  token: string; officer: boolean; forms?: FormBanner[]; onForms: (forms: FormBanner[]) => void; reminders: Reminders;
+}) {
+  const forms = known ?? [];
+  const seeded = known !== undefined;
+  const [retrying, setRetrying] = useState(false);
+  const loading = !seeded || retrying;
   const [editing, setEditing] = useState<FormBanner | 'new' | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const { doneIds, setFormDoneState, temporary } = useDoneForms();
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const writing = useRef(false);
@@ -137,28 +139,21 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    if (initialForms && !writing.current) {
-      setForms(initialForms);
-      setLoading(false);
-    }
-  }, [initialForms]);
-
   useEffect(() => pollVisible(30000, async signal => {
     if (writing.current) return;
     const snapshot = revision.current;
     try {
       const list = await readFormBanners(token);
       if (signal.aborted || snapshot !== revision.current) return;
-      setForms(list);
+      onForms(list);
       setLoadError('');
     } catch (problem) {
       if (signal.aborted || snapshot !== revision.current) return;
-      setLoadError(problem instanceof Error ? problem.message : 'Couldn’t load forms.');
+      setLoadError(problem instanceof Error ? problem.message : 'Couldn’t load reminders.');
     } finally {
-      if (!signal.aborted && snapshot === revision.current) setLoading(false);
+      if (!signal.aborted && snapshot === revision.current) setRetrying(false);
     }
-  }, !initialForms || retry > 0), [token, retry, initialForms]);
+  }, !seeded || retry > 0), [token, retry, seeded, onForms]);
 
   async function save(fields: Partial<FormBanner>, action: 'save' | 'remove' = 'save'): Promise<boolean> {
     if (writing.current) return false;
@@ -168,53 +163,44 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
     setNotice('');
     setBusy(true);
     try {
-      setForms(await readFormBanners(token, fields, action));
+      onForms(await readFormBanners(token, fields, action));
       setLoadError('');
       setEditing(null);
-      setNotice(action === 'remove' ? 'Form link deleted.' : fields.open ? 'Form saved and visible to members.' : 'Form saved in Closed forms.');
+      setNotice(action === 'remove' ? 'Reminder deleted.' : fields.open ? 'Saved. Members can see it now.' : 'Saved. Members can’t see it.');
       return true;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Couldn’t update the form.');
+      setError(problem instanceof Error ? problem.message : 'Couldn’t save the reminder.');
       return false;
     } finally {
       writing.current = false;
       setBusy(false);
-      setLoading(false);
     }
   }
 
-  const checklist = openChecklist(forms);
-  const open = checklist.filter(form => !doneIds.has(form.id));
-  const completed = checklist.filter(form => doneIds.has(form.id));
-  const closed = forms.filter(form => !form.open || !httpsLink(form.url));
+  const active = reminders.ready ? openReminders(forms) : [];
+  const open = active.filter(form => !reminders.isDone(form.id));
+  const done = active.filter(form => reminders.isDone(form.id));
+  const hidden = forms.filter(form => !form.open || !httpsLink(form.url));
   const record = editing && editing !== 'new' ? editing : undefined;
   const conflict = !!record && !forms.some(form => form.id === record.id && form.label === record.label &&
     form.url === record.url && form.open === record.open);
+  const waiting = loading || !reminders.ready;
 
   function rows(items: FormBanner[]) {
-    return <ul className="vu-hub-form-list">
+    return <ul className="vu-reminders">
       {items.map(form => {
-        const done = doneIds.has(form.id);
+        const checked = reminders.isDone(form.id);
         const internal = form.id === merch.id;
         const url = internal ? merch.url : httpsLink(form.url);
-        const content = <>
-          <span className="vu-form-icon" data-done={done || undefined} aria-hidden="true">
-            {done ? <Check size={24} /> : internal ? <Shirt size={24} /> : <ClipboardList size={24} />}
-          </span>
-          <span className="vu-form-label">{form.label}</span>
-          {!internal && <ArrowUpRight size={18} aria-hidden="true" />}
-        </>;
-        return <li key={form.id} className="vu-hub-form-item">
-          <div className="vu-form-row">
-            {internal ? <Link className="vu-hub-form-open-link" to={merch.url}>{content}</Link>
-              : url ? <a className="vu-hub-form-open-link" href={url} target="_blank" rel="noreferrer">{content}</a>
-                : <strong>{form.label} · Edit to fix this link</strong>}
-            {url && form.open && <button type="button" className="vu-check-action" aria-description={form.label} onClick={() => {
-              setFormDoneState(form.id, !done);
-              setNotice('');
-            }}>
-              {done ? <><Undo2 size={18} aria-hidden="true" /> Undo</> : <><Check size={18} aria-hidden="true" /> Mark done</>}
+        return <li key={form.id}>
+          <div className="vu-reminder-row">
+            {url && form.open && <button type="button" className="vu-reminder-check" role="checkbox" aria-checked={checked}
+              aria-label={form.label + ' done'} onClick={() => { reminders.setDone(form.id, !checked); setNotice(''); }}>
+              <Check size={18} aria-hidden="true" />
             </button>}
+            {internal ? <Link to={merch.url}>{form.label}</Link>
+              : url ? <a href={url} target="_blank" rel="noreferrer">{form.label}<ArrowUpRight size={18} aria-hidden="true" /></a>
+                : <strong>{form.label} · Edit to fix this link</strong>}
           </div>
           {officer && !internal && <ManageForm form={form} busy={busy || !!editing} save={save}
             edit={() => { setNotice(''); setError(''); setEditing(form); }} />}
@@ -223,41 +209,33 @@ export default function FormsPage({ token, officer, initialForms }: { token: str
     </ul>;
   }
 
-  return <div className="vu-forms-page">
+  return <div className="vu-reminders-page">
     <LiveVoting token={token} officer={officer} hideEmptyForMember />
-    <section className="vu-form-section">
-      <div className="vu-hub-section-heading">
-        {open.length > 0 && <h2>To do</h2>}
-        {officer && !editing && <button type="button" className="vu-hub-button" disabled={busy}
-          onClick={() => { setNotice(''); setError(''); setEditing('new'); }}>
-          <Plus size={18} aria-hidden="true" /> Create form
-        </button>}
-      </div>
+    <section>
+      {officer && !editing && <button type="button" className="vu-hub-button" disabled={busy}
+        onClick={() => { setNotice(''); setError(''); setEditing('new'); }}>
+        <Plus size={18} aria-hidden="true" /> New reminder
+      </button>}
       {officer && editing && <FormEditor record={record} busy={busy} conflict={conflict} onSave={save} onCancel={() => setEditing(null)} />}
       {error && <p className="vu-hub-error" role="alert">{error}</p>}
       {loadError && <div className="vu-hub-actions">
         <p className="vu-hub-error" role="alert">{loadError}</p>
-        <button type="button" className="vu-hub-secondary" disabled={busy || loading}
-          onClick={() => { setLoading(true); setRetry(value => value + 1); }}>Retry</button>
+        <button type="button" className="vu-hub-secondary" disabled={busy || retrying}
+          onClick={() => { setRetrying(true); setRetry(value => value + 1); }}>Retry</button>
       </div>}
-      {loading && <p className="vu-hub-note" role="status">Loading forms…</p>}
-      {notice && <p role="status" className="vu-form-feedback">{notice}</p>}
-      {open.length > 0 ? rows(open) : !loading && !loadError && <div className="vu-forms-clear">
-        <img src={everyone} alt="Vocal U together on a bridge" />
-        <div><strong>{completed.length ? 'All done' : 'No open forms'}</strong>
-          <p>New forms show up here and as a number on the Forms tab.</p></div>
-      </div>}
+      {notice && <p role="status" className="vu-hub-note">{notice}</p>}
+      {waiting ? !loadError && <p className="vu-hub-note" role="status">Loading reminders…</p>
+        : open.length > 0 ? rows(open)
+        : !loadError && <p className="vu-reminders-clear" role="status"><Check size={20} aria-hidden="true" />
+          {done.length ? 'You’re all caught up.' : 'No reminders right now.'}</p>}
     </section>
-    {!!completed.length && <section className="vu-form-section">
-      <div className="vu-hub-section-heading"><h2>Completed</h2></div>
-      {rows(completed)}
-    </section>}
-    {checklist.length > 0 && <p className="vu-form-local">
-      {temporary ? 'Checkmarks last until you leave this page' : 'Checkmarks are saved on this device'}
-    </p>}
-    {officer && !!closed.length && <section className="vu-form-section">
-      <div className="vu-hub-section-heading"><h2>Closed forms</h2></div>
-      {rows(closed)}
+    {done.length > 0 && <details className="vu-reminders-done">
+      <summary>Done ({done.length})</summary>
+      {rows(done)}
+    </details>}
+    {officer && hidden.length > 0 && <section>
+      <h2>Hidden from members</h2>
+      {rows(hidden)}
     </section>}
   </div>;
 }

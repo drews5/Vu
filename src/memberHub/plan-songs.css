@@ -1,0 +1,11 @@
+.vu-hub .vh-plan { margin: 0; padding: 0; list-style: none; border-radius: 12px; background: white; }
+.vh-plan li { padding: 6px 14px; }
+.vh-plan li:has(.vu-rating) { padding: 10px 14px 12px; }
+.vh-plan li + li { border-top: 1px solid #e4ebf3; }
+.vh-plan li > a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; color: var(--hub-ink); }
+.vh-plan strong { font: 600 16px/22px var(--font-body); overflow-wrap: anywhere; }
+.vh-plan small { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--hub-muted); font-size: 13px; line-height: 18px; }
+.vh-plan li > a:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.vh-plan .vu-rating { display: flex; margin-top: 4px; }
+.vh-plan .vu-rating.vu-rating button { flex: 1; width: auto; }
+@media (pointer: coarse) { .vh-plan li > a { min-height: 44px; } }

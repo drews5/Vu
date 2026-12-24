@@ -9,7 +9,7 @@ const vite = await createServer({
   appType: 'custom',
 });
 try {
-  const { nextPass, validRange, savedRanges, suggestedRange, restoreLoop, emptyLoop, formatLoopTime } = await vite.ssrLoadModule('/src/rehearsal/loopPlan.ts');
+  const { nextPass, validRange, savedRanges, suggestedRange, formatLoopTime } = await vite.ssrLoadModule('/src/rehearsal/loopPlan.ts');
   const { getLoopRange } = await vite.ssrLoadModule('/src/rehearsal/chart.ts');
   const bars = (start, end) => ({ unit: 'measures', start, end });
   const seconds = (start, end) => ({ unit: 'seconds', start, end });
@@ -56,15 +56,7 @@ try {
   assert.equal(continuous.speed, 1);
   assert.equal(continuous.plan.alternate, true);
 
-  // Local profile garbage must never turn into an unsafe seek. A short
-  // duration in score time can be longer than 0.4s on a slow recording.
-  const active = { a: 0, b: 1.25, enabled: true };
-  assert.deepEqual(restoreLoop(active), active);
-  assert.deepEqual(restoreLoop({ ...active, enabled: 'false' }), { ...active, enabled: false });
-  assert.deepEqual(restoreLoop({ ...active, b: null }), { a: 0, b: null, enabled: false });
-  for (const bad of [null, true, '', {}, { a: 'start' }, { a: -1, b: 5 }, { a: 6, b: 3 }, { a: 0, b: Infinity }]) {
-    assert.deepEqual(restoreLoop(bad), emptyLoop);
-  }
+  // Local profile garbage must never turn into an unsafe seek.
   assert.deepEqual(savedRanges({}), []);
   assert.deepEqual(savedRanges(null), []);
   assert.deepEqual(savedRanges([

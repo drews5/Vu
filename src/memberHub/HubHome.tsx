@@ -1,245 +1,140 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, ListMusic, Play, Repeat2, Search, Star } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import altos from '../assets/season-2026-27/altos.webp';
-import basses from '../assets/season-2026-27/basses-fun.webp';
-import mezzos from '../assets/season-2026-27/mezzos.webp';
-import sopranos from '../assets/season-2026-27/sopranos.webp';
-import tenors from '../assets/season-2026-27/tenors.webp';
-import everyone from '../assets/about-group.webp';
-import { SongArt } from '../rehearsal/SongArt';
-import { formatTime, matchesSong, songPracticeUrl, type Song } from '../rehearsal/catalog';
-import { cleanQueue } from '../rehearsal/practiceQueue';
-import { readyKey, readyLabel, readyLevel } from '../rehearsal/readiness';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Play, Search, Star } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { matchesSong, songPracticeUrl, type Song } from '../rehearsal/catalog';
+import { ratingKey, readRating } from '../rehearsal/rating';
+import { RatingPicker } from '../rehearsal/RatingPicker';
 import { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl, upcomingRehearsals } from '../rehearsal/targets';
 import { isListedEventUpcoming } from '../utils/eventDate';
-import { httpsLink, readPracticeData, type PracticeData, type RecommendedSongInfo, type Rehearsal, type Resource } from './api';
-import { DateTile } from './DateTile';
-import { personalMusic } from './hubMusic';
+import { httpsLink, type Rehearsal, type Resource } from './api';
+import type { HubSettings } from './hubSettings';
+import { buildSchedule, entryCategory, entryTitle, fromIso, MonthGrid, monthLabel, stepMonth, type Entry } from './MonthGrid';
 import { planNotes } from './planNotes';
+import { PlanSongs } from './PlanSongs';
 import { mergeQuickLinks } from './quickLinks';
 import { rehearsalType } from './rehearsalTypes';
 import { centralDate, type HubEvent } from './upcomingEvents';
 import './hub-home.css';
 
-type Props = {
-  token: string; songs: Song[]; rehearsals: Rehearsal[] | null; practice: PracticeData | null;
-  events: HubEvent[]; activePart: string; recommended: RecommendedSongInfo | null;
-  resources: Resource[]; loadingSongs: boolean; failed: string[]; officer: boolean; busy: boolean;
-  onSetRecommended: (id: string) => Promise<void>;
-};
-type Music = ReturnType<typeof personalMusic>;
-type Ready = { level: (id: string) => number; cycle: (song: Song) => void };
-
 const longDay = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'UTC' });
-const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const fullDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
-const asDate = (day: string) => new Date(day + 'T00:00:00Z');
+const monthDay = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+const shortDay = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const schedule = (day?: string) => '/s?view=rehearsals' + (day ? '&day=' + day : '');
-const room = '/rehearsal';
 
 // People think "Sunday", not "December 27", until it's more than a week out.
 function spokenDay(day: string, today: string) {
-  const days = Math.round((asDate(day).getTime() - asDate(today).getTime()) / 86400000);
-  return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? longDay.format(asDate(day)) : shortDate.format(asDate(day));
+  const days = Math.round((fromIso(day).getTime() - fromIso(today).getTime()) / 86400000);
+  return days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days < 7 ? longDay.format(fromIso(day)) : monthDay.format(fromIso(day));
 }
 
-// Open on the member's own section.
-function sectionPhoto(part: string) {
-  if (/sopr/i.test(part)) return { src: sopranos, alt: 'The sopranos' };
-  if (/mezz/i.test(part)) return { src: mezzos, alt: 'The mezzos' };
-  if (/alto/i.test(part)) return { src: altos, alt: 'The altos' };
-  if (/tenor/i.test(part)) return { src: tenors, alt: 'The tenors' };
-  if (/bass|bari/i.test(part)) return { src: basses, alt: 'The basses' };
-  return { src: everyone, alt: 'Vocal U together' };
-}
-
-export function ReadyMeter({ level }: { level: number }) {
-  return <span className="vh-meter" data-level={level} aria-hidden="true"><i /><i /><i /></span>;
-}
-
-function NextRehearsal({ item, today, targets, status, part, ready }: {
+function NextRehearsal({ item, today, targets, status, rating }: {
   item?: Rehearsal; today: string; targets: ReturnType<typeof parseRehearsalTargets>; status: string;
-  part: string; ready: Ready;
+  rating: (song: Song) => ReactNode;
 }) {
   const kind = item && rehearsalType(item);
   const headline = kind === 'Tentative' ? 'Tentative rehearsal' : kind === 'Dress' ? 'Dress rehearsal' : 'Next rehearsal';
   const notes = item && planNotes(item.targets.trim(), targets);
   const day = item && spokenDay(item.day, today);
-  const photo = sectionPhoto(part);
-  const planned = [...new Set(targets.flatMap(target => target.song?.id ?? []))];
-  const known = planned.filter(id => ready.level(id) >= 2).length;
   return <section className="vh-next" aria-labelledby="vh-next-title">
-    <img src={photo.src} alt={photo.alt} width={1100} height={733} />
-    <div className="vh-next-body">
-      <h2 id="vh-next-title">{headline}</h2>
-      {item ? <Link className="vh-next-day" to={schedule(item.day)}>
-        <time dateTime={item.day}>{day}</time>
-        <span>{[day === 'Today' || day === 'Tomorrow' ? fullDate.format(asDate(item.day))
-          : day === shortDate.format(asDate(item.day)) ? longDay.format(asDate(item.day)) : shortDate.format(asDate(item.day)),
-          item.time || 'Time TBD', item.room].filter(Boolean).join(' · ')}</span>
-      </Link> : <p role="status">{status}</p>}
-      {item && targets.length > 0 && <>
-        {planned.length > 0 && <p className="vh-next-progress">
-          {planned.every(id => !ready.level(id)) ? 'Tap the dots to track what you know'
-            : known === planned.length ? 'You know everything on the list.'
-            : known + ' of ' + planned.length + (planned.length === 1 ? ' song' : ' songs') + ' ready'}
-        </p>}
-        <ol aria-label="Practice order">
-          {targets.map(target => <li key={target.id}>
-            {/* A listed passage is there to be drilled, so open it looping. */}
-            <Link to={targetPracticeUrl(target, Boolean(target.startMeasure))}>
-              <SongArt title={target.songLabel} />
-              <span><strong>{target.songLabel}</strong>
-                <small>{target.startMeasure ? <><Repeat2 size={14} aria-hidden="true" /> {target.label}</> : 'Full song'}</small></span>
-            </Link>
-            {target.song && <button type="button" className="vh-ready" onClick={() => ready.cycle(target.song!)}
-              aria-label={target.songLabel + ': ' + readyLabel(ready.level(target.song.id)) + '. Change'}>
-              <ReadyMeter level={ready.level(target.song.id)} />{readyLabel(ready.level(target.song.id))}
-            </button>}
-          </li>)}
-        </ol>
-      </>}
-      {item && notes && (!targets.length && notes.length <= 180 ? <p className="vh-notes">{notes}</p> :
-        <details key={item.id}><summary>Rehearsal notes</summary><p className="vh-notes">{notes}</p></details>)}
-      {item && targets.length > 0 && <Link className="vh-go" to={room + '?plan=' + encodeURIComponent(item.id)}>
-        <Play size={18} fill="currentColor" aria-hidden="true" />Practice for {day?.toLowerCase() === 'today' || day === 'Tomorrow' ? day.toLowerCase() : day}
-      </Link>}
-    </div>
+    <h2 id="vh-next-title">{headline}</h2>
+    {item ? <Link className="vh-next-day" to={schedule(item.day)}>
+      <time dateTime={item.day}>{day}</time>
+      <span>{item.time || 'Time TBD'}</span>
+      {item.room && <span>{item.room}</span>}
+      {day !== monthDay.format(fromIso(item.day)) && <small>{monthDay.format(fromIso(item.day))}</small>}
+    </Link> : <p role="status">{status}</p>}
+    {item && targets.length > 0 && <div>
+      <p className="vh-rate-hint">How does each song feel? 1 is shaky, 5 is ready.</p>
+      <PlanSongs targets={targets} rating={rating} />
+    </div>}
+    {item && notes && (notes.length <= 180 ? <p className="vh-notes">{notes}</p> :
+      <details key={item.id}><summary>Rehearsal notes</summary><p className="vh-notes">{notes}</p></details>)}
+    {targets[0] && <Link className="vh-go" to={targetPracticeUrl(targets[0], Boolean(targets[0].startMeasure))}>
+      <Play size={16} fill="currentColor" aria-hidden="true" />Start practicing
+    </Link>}
   </section>;
 }
 
-function JumpBackIn({ songs, recommended, officer, busy, onSetRecommended, practice, loadingSongs, failed,
-  music, fallback }: Omit<Props, 'events' | 'rehearsals' | 'resources' | 'token'> & { music: Music; fallback?: Song }) {
-  const pick = songs.find(song => song.id === recommended?.songId);
-  const first = music.last ?? fallback ?? pick ?? songs[0];
-  const queue = cleanQueue(practice?.settings['score-part:queue'], songs);
-  const shelf = [...new Set([first, ...(pick ? [pick] : []), ...music.recent])].filter(Boolean).slice(0, 6) as Song[];
-  return <section className="vh-block" aria-labelledby="vh-jump-label">
-    <div className="vh-block-head">
-      <h2 id="vh-jump-label">{music.last ? 'Jump back in' : 'Start here'}</h2>
-      {queue.length > 0 && <Link to={room + '?queue=1'}><ListMusic size={18} aria-hidden="true" />Queue ({queue.length})</Link>}
+function HomeCalendar({ rehearsals, events, today }: { rehearsals: Rehearsal[]; events: HubEvent[]; today: string }) {
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const navigate = useNavigate();
+  const { byDay } = useMemo(() => buildSchedule(rehearsals, events), [rehearsals, events]);
+  return <section className="vh-calendar" aria-labelledby="vh-calendar-title">
+    <div className="vh-head">
+      <h2 id="vh-calendar-title" aria-live="polite">{monthLabel.format(fromIso(month + '-01'))}</h2>
+      {month !== today.slice(0, 7) && <button type="button" className="vh-text" onClick={() => setMonth(today.slice(0, 7))}>Today</button>}
+      <button type="button" className="vh-icon" aria-label="Previous month" onClick={() => setMonth(stepMonth(month, -1))}>
+        <ChevronLeft size={20} aria-hidden="true" /></button>
+      <button type="button" className="vh-icon" aria-label="Next month" onClick={() => setMonth(stepMonth(month, 1))}>
+        <ChevronRight size={20} aria-hidden="true" /></button>
     </div>
-    {shelf.length ? <ul className="vh-shelf" aria-label="Your songs">
-      {shelf.map((song, i) => {
-        const resume = i === 0 && music.last === song;
-        return <li key={song.id}>
-          <Link to={songPracticeUrl(song, songs) + (resume && music.position ? '&t=' + music.position : '')}>
-            <SongArt title={song.title} cover />
-            <small>{resume ? 'Resume' + (music.position ? ' at ' + formatTime(music.position) : '')
-              : song === pick ? 'Director’s pick' : song.collection}</small>
-          </Link>
-        </li>;
-      })}
-    </ul> : <p className="vu-hub-note" role="status">{failed.includes('songs') ? 'Library unavailable'
-      : loadingSongs ? 'Checking your library…' : 'No songs posted yet'}</p>}
-    {officer && songs.length > 0 && <label className="vh-pick">Director’s pick
-      <select aria-label="Choose music director pick" value={pick?.id ?? ''} disabled={busy}
-        onChange={event => { void onSetRecommended(event.target.value); }}>
-        <option value="" disabled>Choose a song</option>
-        {songs.map(song => <option key={song.id} value={song.id}>{song.title} · {song.collection}</option>)}
-      </select>
-    </label>}
+    <MonthGrid month={month} byDay={byDay} today={today} choose={day => navigate(schedule(day))} />
   </section>;
 }
 
-type Filter = 'All' | 'Recent' | 'Starred' | 'Bookmarks';
-function SongLibrary({ songs, music, ready, featured }: { songs: Song[]; music: Music; ready: Ready; featured: Set<string> }) {
-  const [filter, setFilter] = useState<Filter>('All');
+function Upcoming({ items }: { items: Entry[] }) {
+  if (!items.length) return null;
+  return <section className="vh-upcoming" aria-labelledby="vh-up-label">
+    <div className="vh-head"><h2 id="vh-up-label">Coming up</h2><Link className="vh-text" to={schedule()}>Full schedule</Link></div>
+    <ul>{items.map(item => <li key={item.day + item.id}>
+      <Link to={'targets' in item ? schedule(item.day) : item.path} data-category={entryCategory(item)}>
+        <strong>{entryTitle(item)}</strong>
+        <small>{[shortDay.format(fromIso(item.day)), 'targets' in item ? item.time : item.displayTime,
+          'targets' in item && rehearsalType(item) !== 'Due date' ? item.room : ''].filter(Boolean).join(' · ')}</small>
+      </Link>
+    </li>)}</ul>
+  </section>;
+}
+
+const filters = ['All songs', 'Favorites', 'Needs work'] as const;
+function Songs({ songs, settings, rating, featured, status }: {
+  songs: Song[]; settings: HubSettings; rating: (song: Song) => ReactNode; featured: Set<string>; status: string;
+}) {
+  const [filter, setFilter] = useState<typeof filters[number]>('All songs');
   const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState(false);
-  const q = query.trim();
-  const bookmarks = music.bookmarks.filter(item => !q || matchesSong(item.song, q) || item.title.toLowerCase().includes(q.toLowerCase()));
-  const matches = (filter === 'Recent' ? music.recent : songs)
-    .filter(song => (filter !== 'Starred' || music.starred(song)) && (!q || matchesSong(song, q)));
+  const favorite = (song: Song) => settings.get('star:' + song.id) === true;
+  const score = (song: Song) => readRating(settings.get(ratingKey(song.id)));
+  const rows = songs.filter(song => (!query.trim() || matchesSong(song, query)) &&
+    (filter === 'All songs' || (filter === 'Favorites' ? favorite(song) : score(song) > 0 && score(song) < 4)));
+  if (filter === 'Needs work') rows.sort((a, b) => score(a) - score(b));
   // Sets, not the alphabet. The one being rehearsed next comes first.
   const sets = new Map<string, Song[]>();
-  if (filter === 'All' && !q) for (const song of songs) {
-    const name = song.collection || 'Other songs';
+  for (const song of rows) {
+    const name = filter === 'Needs work' ? '' : song.collection || 'Other songs';
     sets.set(name, [...(sets.get(name) ?? []), song]);
   }
   const groups = [...sets].sort(([, a], [, b]) =>
     Number(b.some(song => featured.has(song.id))) - Number(a.some(song => featured.has(song.id))));
-  const covers = (list: Song[], label: string) => <ul className="vh-covers" aria-label={label}>
-    {list.map(song => <li key={song.id}>
-      <Link to={songPracticeUrl(song, songs)}>
-        <SongArt title={song.title} cover />
-        {(ready.level(song.id) > 0 || music.starred(song)) && <small>
-          {ready.level(song.id) > 0 && <><ReadyMeter level={ready.level(song.id)} />{readyLabel(ready.level(song.id))}</>}
-          {music.starred(song) && <Star size={14} fill="currentColor" aria-label="Starred" />}
-        </small>}
-      </Link>
-    </li>)}
-  </ul>;
-  const empty = filter === 'Bookmarks' ? !bookmarks.length : !matches.length;
-  return <section className="vh-block vh-music" aria-labelledby="vh-songs-label">
-    <div className="vh-block-head">
+  return <section className="vh-songs" aria-labelledby="vh-songs-label">
+    <div className="vh-head">
       <h2 id="vh-songs-label">Songs</h2>
-      <label className="vh-music-find">
-        <Search size={18} aria-hidden="true" />
-        <input type="search" aria-label="Search the song library" placeholder="Find a song" value={query}
-          onChange={event => setQuery(event.target.value)} />
+      <label className="vh-songs-find"><Search size={18} aria-hidden="true" />
+        <input type="search" aria-label="Search songs" placeholder="Search songs" value={query} onChange={event => setQuery(event.target.value)} />
       </label>
     </div>
-    <div className="vh-filter" role="group" aria-label="Library filters">
-      {(['All', 'Recent', 'Starred', 'Bookmarks'] as const).map(tab => <button type="button" key={tab}
-        onClick={() => setFilter(tab)} aria-pressed={filter === tab}>{tab}</button>)}
+    <div className="vh-tabs" role="group" aria-label="Show">
+      {filters.map(name => <button type="button" key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
     </div>
-    {empty ? <p className="vu-hub-note" role="status">
-      {q ? 'No matches in this view.' : filter === 'Starred' ? 'Star a song in the practice room to keep it here.'
-        : filter === 'Bookmarks' ? 'Bookmark a measure while practicing to jump back to it.' : 'No recent songs yet.'}
-      {' '}<button type="button" className="vh-text-button" onClick={() => { setFilter('All'); setQuery(''); }}>Show all songs</button>
-    </p> : filter === 'Bookmarks' ? <ul className="vh-marks" aria-label="Recent bookmarks">
-      {bookmarks.map((item, i) => <li key={item.path + i}><Link to={item.path}>
-        <SongArt title={item.song.title} />
-        <span><strong>{item.title}</strong><small>{item.song.title} · {item.position}</small></span>
-      </Link></li>)}
-    </ul> : groups.length > 1 ? <>
-      {(expanded ? groups : groups.slice(0, 2)).map(([name, list]) => <div className="vh-set" key={name}>
-        <h3>{name}</h3>{covers(list, name)}
+    {!rows.length ? <p className="vu-hub-note" role="status">{!songs.length ? status : query.trim() ? 'No songs match.'
+      : filter === 'Favorites' ? 'Tap the star beside a song to keep it here.'
+      : 'Songs you rate 1, 2 or 3 show up here, lowest first.'}</p>
+      : groups.map(([name, list]) => <div className="vh-set" key={name}>
+        {name && <h3>{name}</h3>}
+        <ul aria-label={name || filter}>{list.map(song => <li key={song.id}>
+          <Link to={songPracticeUrl(song, songs)}>{song.title}</Link>
+          {rating(song)}
+          <button type="button" className="vh-icon vh-star" aria-pressed={favorite(song)} aria-label={'Favorite ' + song.title}
+            onClick={() => settings.set({ ['star:' + song.id]: !favorite(song) })}>
+            <Star size={20} fill={favorite(song) ? 'currentColor' : 'none'} aria-hidden="true" /></button>
+        </li>)}</ul>
       </div>)}
-      {groups.length > 2 && <button type="button" className="vh-text-button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>{expanded ? 'Show fewer' : 'Show all ' + songs.length + ' songs'}</button>}
-    </> : covers(matches, 'Songs')}
   </section>;
 }
 
-function Upcoming({ dates, events }: { dates: Rehearsal[]; events: HubEvent[] }) {
-  const scheduled = dates.map(item => {
-    const kind = rehearsalType(item);
-    const due = kind === 'Due date';
-    const notes = item.targets.replace(/\s+/g, ' ').trim();
-    const title = due ? notes.replace(/^due[: ]+/i, '') || 'Deadline' : kind === 'Tentative' ? 'Tentative rehearsal' :
-      kind === 'Dress' ? 'Dress rehearsal' : kind;
-    return { id: 'date:' + item.id, day: item.day, title: due ? title.charAt(0).toUpperCase() + title.slice(1) : title,
-      kind: due ? 'due' as const : 'rehearsal' as const, path: schedule(item.day), summary: due ? '' : notes,
-      info: [due ? 'Due' : '', weekday.format(asDate(item.day)), item.time, due ? '' : item.room].filter(Boolean).join(' · ') };
-  });
-  const shows = events.filter(item => isListedEventUpcoming(item.slug, new Date(item.timestamp)))
-    .map(item => ({ id: 'event:' + item.id, day: item.day, title: item.title, path: item.path,
-      kind: 'event' as const, summary: '', info: [item.displayTime, item.location].filter(Boolean).join(' · ') }));
-  const items = [...scheduled.slice(0, 4), ...shows.slice(0, 1)].sort((a, b) => a.day.localeCompare(b.day));
-  return <section className="vh-block vh-upcoming" aria-labelledby="vh-up-label">
-    <div className="vh-block-head">
-      <h2 id="vh-up-label">Coming up</h2>
-      <Link to={schedule()}>Full schedule</Link>
-    </div>
-    {items.length ? <ul>{items.map(item => <li key={item.id}>
-      <Link to={item.path}>
-        <DateTile day={item.day} kind={item.kind} />
-        <span>
-          <strong>{item.title}</strong>
-          <small>{item.info}</small>
-          {item.summary && <small className="vh-note-snippet">{item.summary}</small>}
-        </span>
-      </Link>
-    </li>)}</ul> : <p className="vu-hub-note">No other dates posted yet.</p>}
-  </section>;
-}
-
-export function HubHome(props: Props) {
-  const { token, songs, rehearsals, practice, events, resources, failed, officer, activePart } = props;
+export function HubHome({ songs, rehearsals, events, resources, settings, failed, loadingSongs, officer }: {
+  songs: Song[]; rehearsals: Rehearsal[] | null; events: HubEvent[]; resources: Resource[];
+  settings: HubSettings; failed: string[]; loadingSongs: boolean; officer: boolean;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = () => { if (!document.hidden) setNow(Date.now()); };
@@ -248,54 +143,41 @@ export function HubHome(props: Props) {
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, []);
   const today = centralDate(new Date(now));
+  const dates = rehearsals ?? [];
   const item = useMemo(() => nextTargetRehearsal(rehearsals ?? [], today, now), [rehearsals, today, now]);
   const targets = useMemo(() => parseRehearsalTargets(item, songs), [item, songs]);
-  const dates = useMemo(() => upcomingRehearsals(rehearsals ?? [], today, now).filter(date => date.id !== item?.id),
-    [rehearsals, item, today, now]);
-  const music = useMemo(() => personalMusic(songs, practice), [songs, practice]);
+  const upcoming = useMemo(() => [
+    ...upcomingRehearsals(rehearsals ?? [], today, now).filter(date => date.id !== item?.id),
+    ...events.filter(event => isListedEventUpcoming(event.slug, new Date(event.timestamp))),
+  ].sort((a, b) => a.day.localeCompare(b.day)).slice(0, 4), [rehearsals, events, item, today, now]);
   const featured = useMemo(() => new Set(targets.flatMap(target => target.song?.id ?? [])), [targets]);
-
-  const [changed, setChanged] = useState<Record<string, number>>({});
-  const [saveFailed, setSaveFailed] = useState(false);
-  const level = (id: string) => changed[id] ?? readyLevel(practice?.settings[readyKey(id)]);
-  const ready: Ready = {
-    level,
-    cycle: song => {
-      const before = level(song.id);
-      const next = (before + 1) % 4;
-      setSaveFailed(false);
-      setChanged(current => ({ ...current, [song.id]: next }));
-      readPracticeData(token, { [readyKey(song.id)]: next }).catch(() => {
-        setChanged(current => current[song.id] === next ? { ...current, [song.id]: before } : current);
-        setSaveFailed(true);
-      });
-    },
-  };
+  const rating = (song: Song) => <RatingPicker song={song.title} value={readRating(settings.get(ratingKey(song.id)))}
+    onChange={value => settings.set({ [ratingKey(song.id)]: value })} />;
 
   return <div className="vh-home">
-    <NextRehearsal item={item} today={today} targets={targets} part={activePart} ready={ready}
-      status={failed.includes('rehearsals') ? 'Schedule unavailable.' : !rehearsals ? 'Checking dates…' : 'Nothing scheduled yet.'} />
-    {saveFailed && <p className="vu-hub-error vh-save-error" role="alert">That didn’t save. Check your connection and tap it again.</p>}
     <div className="vh-main">
-      <JumpBackIn {...props} music={music} fallback={targets[0]?.song} />
-      {songs.length > 0 && <SongLibrary songs={songs} music={music} ready={ready} featured={featured} />}
+      <HomeCalendar rehearsals={dates} events={events} today={today} />
+      <Songs songs={songs} settings={settings} rating={rating} featured={featured}
+        status={failed.includes('songs') ? 'Songs unavailable.' : loadingSongs ? 'Loading songs…' : 'No songs posted yet.'} />
     </div>
     <div className="vh-side">
-      <Upcoming dates={dates} events={events} />
-      <section className="vh-block" aria-labelledby="vh-links-label">
-        <div className="vh-block-head">
-          <h2 id="vh-links-label">Links</h2>
-          {officer && <Link to="/s?view=officers&tool=links">Edit</Link>}
-        </div>
-        <ul className="vh-links">{mergeQuickLinks(resources).map(link => {
-          const url = httpsLink(link.url);
-          return url && <li key={link.id}>
-            <a href={url} target="_blank" rel="noreferrer">
-              <span>{link.label}{link.detail && <small>{link.detail}</small>}</span><ArrowUpRight size={16} aria-hidden="true" />
-            </a>
-          </li>;
-        })}</ul>
-      </section>
+      <NextRehearsal item={item} today={today} targets={targets} rating={rating}
+        status={failed.includes('rehearsals') ? 'Schedule unavailable.' : !rehearsals ? 'Checking dates…' : 'Nothing scheduled yet.'} />
+      <Upcoming items={upcoming} />
+    <section className="vh-links" aria-labelledby="vh-links-label">
+      <div className="vh-head">
+        <h2 id="vh-links-label">Links</h2>
+        {officer && <Link className="vh-text" to="/s?view=officers&tool=links">Edit</Link>}
+      </div>
+      <ul>{mergeQuickLinks(resources).map(link => {
+        const url = httpsLink(link.url);
+        return url && <li key={link.id}>
+          <a href={url} target="_blank" rel="noreferrer">
+            <span>{link.label}{link.detail && <small>{link.detail}</small>}</span><ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+        </li>;
+      })}</ul>
+    </section>
     </div>
   </div>;
 }

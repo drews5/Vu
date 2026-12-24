@@ -1,3 +1,4 @@
+import { addSwells } from './swells';
 import { rehearsalArrangement } from './rehearsalArrangement';
 import type { PracticeAudioRequest } from './practiceAudio';
 import { loadPianoSamples } from './pianoSamples';
@@ -68,7 +69,7 @@ export async function prepareMuseScoreUpload(
     }
     report('Preparing the piano parts…');
     const samples = await loadPianoSamples(tracks, sampleRate, report);
-    files.push(...await generateAudio({ tracks, seconds, sampleRate, samples }, baseName, report));
+    files.push(...await generateAudio({ tracks: addSwells(tracks, practice.chart), seconds, sampleRate, samples }, baseName, report));
   }
   return {
     files,

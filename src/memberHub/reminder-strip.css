@@ -1,0 +1,12 @@
+.vh-strip { min-width: 0; overflow: hidden; border: 1px solid #f0dcae; border-radius: 12px; background: #fff9ea; color: #3a2604; }
+.vh-strip > div { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 14px; }
+.vh-strip > div + div { border-top: 1px solid #f0dcae; }
+.vh-strip :is(a, button) { display: flex; align-items: center; gap: 10px; min-height: 44px; color: inherit; font: 500 15px/20px var(--font-body); }
+.vh-strip a { flex: 1; min-width: 0; padding-block: 8px; }
+.vh-strip a > svg:first-child { color: #9a6700; }
+.vh-strip span { overflow-wrap: anywhere; }
+.vh-strip button { flex: none; gap: 6px; padding: 0 12px; border-radius: 8px; font-size: 14px; }
+.vh-strip a:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.vh-strip button:hover { background: #f8e8c2; }
+.vh-strip [data-live] { background: var(--hub-navy); color: white; }
+.vh-strip [data-live] a > svg:first-child { color: white; }

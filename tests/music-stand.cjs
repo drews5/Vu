@@ -103,15 +103,15 @@ async function run(browser, name, director) {
   await button('Fullscreen').waitFor();
   await page.waitForFunction(() => window.wakeLocks === 0);
 
-  // Hear your part, then say how well you know it.
+  // Hear your part, then say how the song feels.
   await page.locator('.vu-part-trigger').first().click();
   await button('Just me').click();
   assert.equal(await button('Just me').getAttribute('aria-pressed'), 'true');
   await button('My part loud').click();
   await page.keyboard.press('Escape');
-  await button('Song options: Arrangement').click();
-  await button('Off book').click();
-  assert.equal(await button('Off book').getAttribute('aria-pressed'), 'true');
+  await button('Menu').click();
+  await button('5 out of 5').click();
+  assert.equal(await button('5 out of 5').getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await ctx.close();

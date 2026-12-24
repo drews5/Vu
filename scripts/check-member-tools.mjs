@@ -13,7 +13,7 @@ try {
   const { nextTargetRehearsal, parseRehearsalTargets, targetPracticeUrl, upcomingRehearsals } = await source('rehearsal/targets');
   const { matchesSong, songPracticeUrl, findSongByParam } = await source('rehearsal/catalog');
   const { centralDate } = await source('memberHub/upcomingEvents');
-  const { rehearsalFile, rehearsalRange } = await source('memberHub/rehearsalCalendarFile');
+  const { rehearsalRange } = await source('memberHub/rehearsalTime');
   const { pushRecentSongList, recordPersonalUsage } = await source('rehearsal/usage');
   const plan = (id, day, targets = '') => ({ id, day, targets, time: '6–8 PM', room: 'Ferguson 105' });
   const songs = ['Body', 'Body Language', 'Cure for Me', 'Shut Up and Teeth'].map((title, index) => ({
@@ -51,16 +51,10 @@ try {
   assert.equal(songPracticeUrl(songs[0], [...songs, { ...songs[0], id: 'other' }]), '/rehearsal?song=song-0');
 
   assert.equal(centralDate(new Date('2027-01-17T05:00:00Z')), '2027-01-16');
-  const range = rehearsalRange(first);
-  assert.equal(range.start.toISOString(), '2027-01-18T00:00:00.000Z');
+  assert.equal(rehearsalRange(first).start.toISOString(), '2027-01-18T00:00:00.000Z');
   assert.equal(rehearsalRange(plan('spring', '2027-04-11')).start.toISOString(), '2027-04-11T23:00:00.000Z');
   assert.equal(rehearsalRange({ ...first, time: 'TBD' }), null);
   assert.equal(rehearsalRange({ ...first, day: '2027-03-14', time: '2:15–3:15 AM' }), null);
-  const file = rehearsalFile({ ...first, targets: 'A, B; C\n' + '🎵'.repeat(60) }, range, false);
-  assert.ok(file.includes('DTSTART:20270118T000000Z'));
-  assert.ok(file.includes('A\\, B\\; C\\n'));
-  assert.ok(file.split('\r\n').every(line => Buffer.byteLength(line) <= 75));
-
   assert.deepEqual(pushRecentSongList(['a', 'b', 'a'], 'a'), ['a', 'b']);
   let store = { memberName: 'Other', songs: { otherSong: { totalSeconds: 500 } } };
   const read = () => store;

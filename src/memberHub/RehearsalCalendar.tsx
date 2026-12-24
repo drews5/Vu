@@ -3,55 +3,17 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { Rehearsal } from './api';
 import { DateTile } from './DateTile';
+import { buildSchedule, dateLabel, eventCategory, fromIso, MonthGrid, monthLabel, stepMonth, type Entry } from './MonthGrid';
 import type { HubEvent } from './upcomingEvents';
-import { rehearsalCategory, rehearsalType, type CalendarCategory } from './rehearsalTypes';
+import { rehearsalType } from './rehearsalTypes';
 
-export { rehearsalCategory, rehearsalType, type CalendarCategory };
-
-const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const daysShort = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const shortMonthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'UTC' });
-const dateLabel = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-export const scheduleDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const scheduleDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const compactDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const fromIso = (value: string) => new Date(value + 'T00:00:00Z');
-const toIso = (date: Date) => date.toISOString().slice(0, 10);
 
-export function eventCategory(ev: HubEvent): 'showcase' | 'event' {
-  return ev.isShowcase || /\bshowcase\b/i.test(ev.title) ? 'showcase' : 'event';
-}
-
-type Entry = Rehearsal | HubEvent;
 type Details = (item: Rehearsal) => ReactNode;
-
-const priority: CalendarCategory[] = ['showcase', 'event', 'due', 'rehearsal'];
 const noEvents: HubEvent[] = [];
-
-function buildSchedule(items: Rehearsal[], events: HubEvent[]) {
-  const byDay = new Map<string, { rows: Entry[]; categories: CalendarCategory[]; labels: string[] }>();
-  const entries = [...items, ...events].sort((a, b) => a.day.localeCompare(b.day));
-  for (const entry of entries) {
-    if (!byDay.has(entry.day)) byDay.set(entry.day, { rows: [], categories: [], labels: [] });
-    const day = byDay.get(entry.day)!;
-    const category = 'targets' in entry ? rehearsalCategory(entry) : eventCategory(entry);
-    day.rows.push(entry);
-    if (!day.categories.includes(category)) {
-      day.categories.push(category);
-      day.categories.sort((a, b) => priority.indexOf(a) - priority.indexOf(b));
-    }
-    day.labels.push('targets' in entry ? rehearsalType(entry) : entry.title);
-  }
-  return { byDay, dates: [...byDay.keys()], entries };
-}
-
-function tagLabel(category: CalendarCategory, rows: Entry[]) {
-  if (category === 'showcase') return 'Showcase';
-  if (category === 'event') return 'Event';
-  if (category === 'due') return 'Due';
-  const rehearsal = rows.find((row): row is Rehearsal => 'targets' in row);
-  return rehearsal ? rehearsalType(rehearsal) : 'Rehearsal';
-}
 
 function eventDetails(event: HubEvent) {
   return (
@@ -173,8 +135,6 @@ export function RehearsalCalendar({
   const month = selected.slice(0, 7);
   const semester = termFromMonth(month);
   const beginning = fromIso(month + '-01');
-  const firstWeekday = beginning.getUTCDay();
-  const monthLength = new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + 1, 0)).getUTCDate();
   const semesterMonthKeys = semesterMonths(semester);
   const scope = mode === 'semester' ? semesterMonthKeys : [month];
   const activeDay = byDay.has(selected) ? selected : dates.find(day => scope.includes(day.slice(0, 7)));
@@ -183,7 +143,7 @@ export function RehearsalCalendar({
   function move(delta: number) {
     const months = mode === 'semester'
       ? semesterMonths(stepTerm(semester, delta))
-      : [toIso(new Date(Date.UTC(beginning.getUTCFullYear(), beginning.getUTCMonth() + delta, 1))).slice(0, 7)];
+      : [stepMonth(month, delta)];
     const matching = dates.filter(day => months.includes(day.slice(0, 7)));
     setCursor(matching.find(day => day >= today) ?? matching[0] ?? months[0] + '-01');
   }
@@ -239,40 +199,7 @@ export function RehearsalCalendar({
         </div>
 
         {mode === 'month' ? (
-          <div className="vu-calendar-grid" aria-label={monthLabel.format(beginning)}>
-            {days.map(day => <div key={day} className="vu-calendar-weekday">{day}</div>)}
-            {Array.from({ length: firstWeekday }, (_, i) => <div key={'blank-' + i} aria-hidden="true" className="vu-calendar-blank" />)}
-            {Array.from({ length: monthLength }, (_, i) => {
-              const number = i + 1;
-              const iso = month + '-' + String(number).padStart(2, '0');
-              const day = byDay.get(iso);
-              const primaryCat = day?.categories[0];
-              return day && primaryCat ? (
-                <button
-                  type="button"
-                  className="vu-calendar-day"
-                  key={iso}
-                  data-category={primaryCat}
-                  aria-label={`${dateLabel.format(fromIso(iso))}, ${day.labels.join(', ')}`}
-                  aria-pressed={activeDay === iso}
-                  aria-current={iso === today ? 'date' : undefined}
-                  onClick={() => chooseDay(iso)}
-                >
-                  <div className="vu-cal-day-top">
-                    <strong>{number}</strong>
-                    {day.rows.length > 1 && (
-                      <span className="vu-cal-count">+{day.rows.length - 1}</span>
-                    )}
-                  </div>
-                  <span className="vu-cal-tag">{tagLabel(primaryCat, day.rows)}</span>
-                </button>
-              ) : (
-                <div key={iso} className="vu-calendar-day" data-empty aria-current={iso === today ? 'date' : undefined}>
-                  <strong>{number}</strong>
-                </div>
-              );
-            })}
-          </div>
+          <MonthGrid month={month} byDay={byDay} today={today} selected={activeDay ?? ''} choose={chooseDay} />
         ) : (
           <div className="vu-semester-grid" aria-label={formatSemesterTitle(semester)}>
             {semesterMonthKeys.map(mKey => {

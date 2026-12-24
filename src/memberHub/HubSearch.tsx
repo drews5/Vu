@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Search } from 'lucide-react';
-import { SongArt } from '../rehearsal/SongArt';
 import { Link } from 'react-router-dom';
 import { matchesSong, songPracticeUrl, type Song } from '../rehearsal/catalog';
 import { targetPracticeUrl, upcomingRehearsals } from '../rehearsal/targets';
@@ -11,7 +10,7 @@ import { rehearsalType } from './rehearsalTypes';
 import { centralDate } from './upcomingEvents';
 import './hub-search.css';
 
-type Result = { path: string; title: string; detail: string; art?: string };
+type Result = { path: string; title: string; detail: string };
 
 function plain(value: string) {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '');
@@ -36,15 +35,15 @@ function passages(query: string, songs: Song[], last?: Song): Result[] {
     };
     const detail = [label, song.collection].filter(Boolean).join(' · ');
     return [
-      { path: targetPracticeUrl(target), art: song.title, title: 'Open ' + song.title, detail },
-      ...(end ? [{ path: targetPracticeUrl(target, true), art: song.title, title: 'Loop ' + song.title, detail }] : []),
+      { path: targetPracticeUrl(target), title: 'Open ' + song.title, detail },
+      ...(end ? [{ path: targetPracticeUrl(target, true), title: 'Loop ' + song.title, detail }] : []),
     ];
   });
 }
 
-export default function HubSearch({ songs, resources, rehearsals, officer, practice, close }: {
+export default function HubSearch({ songs, resources, rehearsals, officer, practice, favorite, close }: {
   songs: Song[]; resources: Resource[]; rehearsals: Rehearsal[]; officer: boolean;
-  practice: PracticeData | null; close: () => void;
+  practice: PracticeData | null; favorite: (song: Song) => boolean; close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -58,9 +57,8 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
   };
   const pages: Result[] = [
     { path: '/s?view=rehearsals', title: 'Schedule', detail: 'Calendar and rehearsal notes' },
-    { path: '/s?view=forms', title: 'Forms', detail: 'Open forms and song voting' },
-    { path: '/rehearsal?library=1', title: 'Practice room', detail: 'Song library and scores' },
-    { path: '/rehearsal?queue=1', title: 'Practice queue', detail: 'Your saved order' },
+    { path: '/s?view=reminders', title: 'Reminders', detail: 'Things to do and song voting' },
+    { path: '/rehearsal?library=1', title: 'Practice room', detail: 'Scores and practice tracks' },
     ...(officer ? [
       { path: '/s?view=officers', title: 'Officer tools', detail: 'Edit rehearsals' },
       { path: '/s?view=officers&tool=links', title: 'Edit links', detail: 'Member resources' },
@@ -68,7 +66,7 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
     ] : []),
   ];
   const cues: Result[] = music.bookmarks.map(mark => ({
-    path: mark.path, art: mark.song.title, title: mark.title, detail: mark.song.title + ' · ' + mark.position,
+    path: mark.path, title: mark.title, detail: mark.song.title + ' · ' + mark.position,
   }));
   const links: Result[] = mergeQuickLinks(resources).flatMap(link => {
     const path = httpsLink(link.url);
@@ -79,12 +77,12 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
       .toLocaleDateString('en-US', { month: 'short', day: 'numeric', weekday: 'short', timeZone: 'UTC' }),
     detail: [item.room, item.time, item.targets].filter(Boolean).join(' · '),
   }));
-  const tracks: Result[] = (term ? songs.filter(song => matchesSong(song, term)) : music.recent.slice(0, 3))
-    .map(song => ({ path: songPracticeUrl(song, songs), art: song.title, title: song.title, detail: song.collection }));
+  const tracks: Result[] = (term ? songs.filter(song => matchesSong(song, term)) : songs.filter(favorite).slice(0, 5))
+    .map(song => ({ path: songPracticeUrl(song, songs), title: song.title, detail: song.collection }));
 
   const groups = [
     { label: 'Go to measure', rows: passages(query, songs, music.last) },
-    { label: term ? 'Songs' : 'Recent songs', rows: tracks },
+    { label: term ? 'Songs' : 'Favorites', rows: tracks },
     { label: 'Go to', rows: pages.filter(matches) },
     { label: 'Bookmarks', rows: cues.filter(matches) },
     { label: 'Quick links', rows: links.filter(matches) },
@@ -128,10 +126,9 @@ export default function HubSearch({ songs, resources, rehearsals, officer, pract
       {groups.every(group => !group.rows.length) && <p role="status">No matches. Try a song, room or link name.</p>}
       {groups.map(group => group.rows.length > 0 && <section key={group.label}>
         <h2>{group.label}</h2>
-        {group.rows.map(({ title, detail, path, art }, i) => {
+        {group.rows.map(({ title, detail, path }, i) => {
           const outside = path.startsWith('https:');
           const content = <>
-            {art && <SongArt title={art} />}
             <span><strong>{title}</strong><small>{detail}</small></span>
             {outside && <ArrowUpRight size={18} strokeWidth={1.5} aria-hidden="true" />}
           </>;

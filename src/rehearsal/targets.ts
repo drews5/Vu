@@ -1,6 +1,6 @@
 import type { Rehearsal } from '../memberHub/api';
 import { rehearsalCategory } from '../memberHub/rehearsalTypes';
-import { rehearsalRange } from '../memberHub/rehearsalCalendarFile';
+import { rehearsalRange } from '../memberHub/rehearsalTime';
 import { formatTime, type Song } from './catalog';
 
 export type PracticeBookmark = {

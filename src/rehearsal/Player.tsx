@@ -1,17 +1,18 @@
 import { createPortal } from 'react-dom';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type SyntheticEvent } from 'react';
 import {
-  Bookmark, ChevronDown, Download, Expand, FileText, Minus, Plus,
-  MessageSquareQuote, Music2, Pause, Pencil, Play, Radio, Repeat2, RotateCcw,
+  Bookmark, ChevronDown, Expand, FileText, Minus, Plus,
+  Music2, Pause, Play, Radio, Repeat2, RotateCcw,
   RotateCw, Shrink, SlidersHorizontal, VolumeX, X,
-  Moon, Sun,
+  Moon, Sun, Volume2,
 } from 'lucide-react';
 import {
   readHubMdSong, readProblemAreas, type ProblemMeasureStat, type ProblemSpotCoord,
 } from '../memberHub/api';
 import './music-stand.css';
 import { scroller, standSurface, turnScore, useDarkPage, useStandHint } from './musicStand';
-import { readyKey, readyLevel, readyLevels } from './readiness';
+import { ratingKey, readRating, type Rating } from './rating';
+import { RatingPicker } from './RatingPicker';
 import { loadSupabase } from '../utils/loadSupabase';
 import { createAudioBoostPipeline, type AudioBoostPipeline } from './audioBoost';
 import {
@@ -34,7 +35,7 @@ import { useScoreArrangement } from './useScoreArrangement';
 import type { SystemsPerPage } from './rehearsalArrangement';
 import { AudioPractice } from './AudioPractice';
 import { LoopTrainer } from './LoopTrainer';
-import { emptyLoop, formatLoopTime, nextPass, restoreLoop, suggestedRange, type LoopPlan, type PracticeRun } from './loopPlan';
+import { emptyLoop, formatLoopTime, nextPass, suggestedRange, type LoopPlan, type PracticeRun } from './loopPlan';
 import { PracticeGuide } from './PracticeGuide';
 import { usePracticeSettings } from './settings';
 import { normalizeBookmarks, type PracticeBookmark } from './targets';
@@ -75,7 +76,7 @@ export type MemberDirectorInfo = {
 
 export function Player({
   song, allSongs = [], preferredPart, rememberPart, memberInfo,
-  onSelectSong, onEditSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
+  onSelectSong, onPickSong, picking = false, menuSlot, onEditSong, onPostRecapToSchedule, fullscreen, toggleFullscreen, initialTarget, onConsumedTarget,
 }: {
   song: Song;
   allSongs?: Song[];
@@ -83,6 +84,11 @@ export function Player({
   rememberPart: (part: string) => void;
   memberInfo?: MemberDirectorInfo;
   onSelectSong?: (songId: string) => void;
+  /** Opens the list of songs under the title. */
+  onPickSong?: () => void;
+  picking?: boolean;
+  /** Where the room's menu wants this song's actions. */
+  menuSlot?: HTMLElement | null;
   onEditSong?: () => void;
   onPostRecapToSchedule?: (text: string) => Promise<boolean>;
   fullscreen: boolean;
@@ -118,7 +124,7 @@ export function Player({
   });
   const [blendLevel, setBlendLevel] = useState(() => bounded(readSettingAccount('blend-level', .38), .10, .85, .38));
   const [volumeBoost, setVolumeBoost] = useState<number>(() =>
-    bounded(readSettingAccount('volume-boost', 100), 0, 1000, 100),
+    bounded(readSettingAccount('volume-boost', 100), 0, 300, 100),
   );
   const [corsDisabled, setCorsDisabled] = useState(false);
 
@@ -159,7 +165,7 @@ export function Player({
     return Number.isFinite(speed) && speed >= .25 && speed <= 2 ? speed : 1;
   });
   const [pianoPreference, setPianoPreference] = useState<boolean>(() => !hasRecording || readSettingAccount('piano-preference', true));
-  const { preview, engraved, scoreFailed, piano, pianoFailed, retry } =
+  const { tracks: practiceTracks, preview, engraved, scoreFailed, piano, pianoFailed, retry } =
     useScoreArrangement(scoreSource, systemsPerPage, pianoPreference, legacyLayout);
   const pianoTrack = useMemo((): MusicFile | undefined => piano &&
     { kind: 'audio', label: 'Full mix', tempo: 1, name: 'Practice piano', key: 'piano:' + piano.source }, [piano]);
@@ -216,14 +222,14 @@ export function Player({
   const [wantsPlay, setWantsPlay] = useState(false);
   const pianoPending = Boolean(scoreSource && !hasRecording && !piano && !pianoFailed);
   const [pitchLabel, setPitchLabel] = useState('');
-  const [time, setTime] = useState(() => bounded(readSettingAccount('time:' + song.id, 0), 0, Number.MAX_SAFE_INTEGER, 0));
+  const [time, setTime] = useState(0);
   const [audioDuration, setDuration] = useState(0);
   const [referenceDuration, setReferenceDuration] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [completed, setCompleted] = useState<{ plan: LoopPlan; a: number; b: number }>();
 
-  const [loop, setLoop] = useState(() => restoreLoop(readSettingAccount('loop:' + song.id, emptyLoop)));
+  const [loop, setLoop] = useState(emptyLoop);
   const [pendingLoopMeasure, setPendingLoopMeasure] = useState<number | null>(null);
   const [bookmarks, setBookmarks] = useState<PracticeBookmark[]>(() =>
     normalizeBookmarks(readSettingAccount('bookmarks:' + song.id, [])),
@@ -241,7 +247,7 @@ export function Player({
   const activeDirectorMode = isDirectorCapable && directorMode;
   // Header actions share a single anchored menu. Selecting an action
   // replaces its contents so panels cannot overlap on smaller screens.
-  const [songPanel, setSongPanel] = useState<'song' | 'director' | 'notes' | 'files'>();
+  const [songPanel, setSongPanel] = useState<'director' | 'notes' | 'files'>();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => { setSlot(document.getElementById('vu-song-slot')); }, []);
   // Singers should not download the director's statistics and live controls.
@@ -252,7 +258,6 @@ export function Player({
     const remote = normalizeMdSongData(readSettingAccount('sync:' + song.id, null));
     return remote.updatedAt >= local.updatedAt ? remote : local;
   });
-  const [isRecommended, setIsRecommended] = useState(false);
 
   // Problem Heatmap state (MD/officer only)
   const [heatmapOn, setHeatmapOn] = useState(false);
@@ -313,6 +318,22 @@ export function Player({
     songMenu.current?.querySelector('button')?.focus({ preventScroll: true });
   }
   const settingsMenu = useRef<HTMLDivElement>(null);
+  const volumeMenu = useRef<HTMLDivElement>(null);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  useEffect(() => {
+    if (!volumeOpen) return;
+    volumeMenu.current?.querySelector('input')?.focus({ preventScroll: true });
+    const outside = (event: PointerEvent) => { if (!volumeMenu.current?.contains(event.target as Node)) setVolumeOpen(false); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setVolumeOpen(false);
+      volumeMenu.current?.querySelector('button')?.focus({ preventScroll: true });
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [volumeOpen]);
   // Recordings use a media element. The piano has its own engine with the
   // same controls, so everything below can drive whichever is active.
   const element = useRef<HTMLAudioElement>(null);
@@ -434,7 +455,6 @@ export function Player({
     setMdData(remote.updatedAt >= local.updatedAt ? remote : local);
     if (memberInfo?.token) {
       readHubMdSong(memberInfo.token, 'get', song.id).then(res => {
-        setIsRecommended(res.recommendedSong?.songId === song.id);
         if (res.mdData) {
           const parsed = normalizeMdSongData(res.mdData);
           setMdData(curr => (parsed.updatedAt >= curr.updatedAt ? parsed : curr));
@@ -653,26 +673,12 @@ export function Player({
     }
     if (usesPiano) return;
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-    if (!corsDisabled && element.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
+    if (!corsDisabled && element.current && (volumeBoost !== 100 || effectiveAudioMode === 'blend')) {
       boostPipeline.current.ensureAttached(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     } else {
       boostPipeline.current.updateLevels(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     }
   }, [rate, track, trackTempo, fullMixTrack, blendLevel, trackTiming, volumeBoost, effectiveAudioMode, corsDisabled, usesPiano]);
-
-  useEffect(() => {
-    const persist = () => saveSettingAccount('time:' + song.id, lastPosition.current);
-    const persistWhenHidden = () => { if (document.hidden) persist(); };
-    const interval = window.setInterval(persist, 1500);
-    document.addEventListener('visibilitychange', persistWhenHidden);
-    window.addEventListener('pagehide', persist);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', persistWhenHidden);
-      window.removeEventListener('pagehide', persist);
-      persist();
-    };
-  }, [song.id, saveSettingAccount]);
 
   // Collect active rehearsal time while audio plays or silent auto-scroll runs
   useEffect(() => {
@@ -697,8 +703,6 @@ export function Player({
       flushElapsed();
     };
   }, [isMoving, playing, musicOn, song.id, partTrack?.label, usesPiano, pianoFocus, memberInfo?.token, memberInfo?.name, readSettingAccount, saveSettingAccount]);
-
-  useEffect(() => saveSettingAccount('loop:' + song.id, loop), [loop, saveSettingAccount, song.id]);
 
   // Keep secondary mixAudio synchronized in Blend mode
   useEffect(() => {
@@ -797,7 +801,7 @@ export function Player({
     }
     if (metronomeOn) getSound();
     if (!boostPipeline.current) boostPipeline.current = createAudioBoostPipeline();
-    if (!corsDisabled && element.current && (volumeBoost > 100 || effectiveAudioMode === 'blend')) {
+    if (!corsDisabled && element.current && (volumeBoost !== 100 || effectiveAudioMode === 'blend')) {
       boostPipeline.current.ensureAttached(element.current, mixAudio.current, volumeBoost, blendLevel, effectiveAudioMode === 'blend');
     }
     boostPipeline.current.resumeContext();
@@ -1133,7 +1137,7 @@ export function Player({
       }
       completePass();
     },
-    ended: () => { lastPosition.current = 0; askReady(); },
+    ended: () => { lastPosition.current = 0; askRating(); },
   };
   useEffect(() => {
     if (!engine) return;
@@ -1164,24 +1168,21 @@ export function Player({
     }
   }, [wantsPlay, engine, pianoFailed]);
 
-  const [ready, showReady] = useState(() => readyLevel(readSettingAccount<unknown>(readyKey(song.id), 0)));
-  const [askingReady, setAskingReady] = useState(false);
-  const askedReady = useRef(false);
-  function askReady() {
-    if (!memberInfo || askedReady.current || ready > 1) return;
-    askedReady.current = true;
-    setAskingReady(true);
+  const [rating, showRating] = useState(() => readRating(readSettingAccount<unknown>(ratingKey(song.id), 0)));
+  const [askingRating, setAskingRating] = useState(false);
+  const asked = useRef(false);
+  // Ask once, after a full run, and only if there is no answer yet.
+  function askRating() {
+    if (!memberInfo || asked.current || rating) return;
+    asked.current = true;
+    setAskingRating(true);
   }
-  function setReady(level: number) {
-    const next = readyLevel(ready === level && !askingReady ? 0 : level);
-    showReady(next);
-    saveSettingAccount(readyKey(song.id), next);
-    setAskingReady(false);
+  function saveRating(value: Rating) {
+    showRating(value);
+    saveSettingAccount(ratingKey(song.id), value);
+    setAskingRating(false);
   }
-  const readyChoices = <div className="vu-ready-choices" role="group" aria-label="How well do you know it?">
-    {readyLevels.map(item => <button key={item.value} type="button" aria-pressed={ready === item.value}
-      onClick={() => setReady(item.value)}>{item.label}</button>)}
-  </div>;
+  const ratingPicker = <RatingPicker value={rating} song={song.title} onChange={saveRating} />;
 
   function givePitch() {
     const player = piano?.engine;
@@ -1818,18 +1819,6 @@ export function Player({
     }
   }
 
-  async function handleToggleRecommended() {
-    if (!memberInfo?.token || !activeDirectorMode) return;
-    const nextState = !isRecommended;
-    setIsRecommended(nextState);
-    try {
-      await readHubMdSong(memberInfo.token, 'recommend', nextState ? song.id : '', { songTitle: song.title });
-    } catch {
-      setIsRecommended(!nextState);
-      setNotice('Recommendation could not be saved. Try again when connected.');
-    }
-  }
-
   const followingLeader = Boolean(liveLeader && syncWithMd && !broadcasting);
   const trainerAvailable = !followingLeader && duration > 0 &&
     (totalMeasures > 0 || (duration >= 0.4 && chartStatus === 'none'));
@@ -1893,7 +1882,7 @@ export function Player({
     return () => window.removeEventListener('keydown', keyboard);
   }, []);
   // Fullscreen is a music stand: only the page, until a tap asks for the controls.
-  const standing = fullscreen && !controlsOpen && !partOpen && !songPanel && !settingsOpen && !trainerOpen && !error && !notice;
+  const standing = fullscreen && !controlsOpen && !partOpen && !songPanel && !settingsOpen && !volumeOpen && !trainerOpen && !picking && !error && !notice;
   const standHint = useStandHint(fullscreen && !controlsOpen);
   useEffect(() => {
     if (!fullscreen || !controlsOpen || !isMoving) return;
@@ -1959,6 +1948,13 @@ export function Player({
         </div>
       </div>
     : <div className="vu-score-placeholder" role="status" aria-label="Opening score" />;
+  const silent = !musicOn || volumeBoost === 0;
+  function changeVolume(value: number) {
+    setVolumeBoost(value);
+    saveSettingAccount('volume-boost', value);
+    // Dragging up from silence means the singer wants to hear it.
+    if (value && !musicOn) toggleMusicOn();
+  }
   const hasScore = Boolean(scoreSource || displayScore || hasParts || hasLyrics);
   const hasMixer = Boolean(scoreSource || hasRecording);
   const hasVoices = usesPiano || regular.length > 0;
@@ -2043,63 +2039,31 @@ export function Player({
       </select>
     </label>
   ) : undefined;
-  const switchView = (hasLyrics || view === 'lyrics') && (scoreSource || displayScore || hasParts) ? (
-    <button type="button" className="vu-view-toggle" aria-pressed={view === 'lyrics'} onClick={() => {
-      setView(view === 'sheet' ? 'lyrics' : 'sheet');
-      if (songPanel) closeSongMenu();
-    }}>{view === 'sheet' ? 'Lyrics' : 'Score'}</button>
-  ) : null;
+  const canSwitchView = (hasLyrics || view === 'lyrics') && Boolean(scoreSource || displayScore || hasParts);
+  const switchView = canSwitchView ? <div className="vu-view-switch" role="group" aria-label="View">
+    <button type="button" aria-pressed={view === 'sheet'} onClick={() => setView('sheet')}>Score</button>
+    <button type="button" aria-pressed={view === 'lyrics'} onClick={() => setView('lyrics')}>Lyrics</button>
+  </div> : null;
+  const songActions = <>
+    {memberInfo && <div className="vu-menu-rating" role="presentation"><span>How does this song feel?</span>{ratingPicker}</div>}
+    {canSwitchView && <button type="button" role="menuitem" tabIndex={-1} onClick={() => setView(view === 'sheet' ? 'lyrics' : 'sheet')}>
+      {view === 'sheet' ? 'Show lyrics' : 'Show score'}</button>}
+    {hasMdNotes && <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSongPanel('notes')}>Director notes</button>}
+    {activeDirectorMode && <button type="button" role="menuitem" tabIndex={-1} onClick={openDirector}>{broadcasting ? 'Manage broadcast' : 'Director tools'}</button>}
+    <button type="button" role="menuitem" tabIndex={-1} onClick={() => setSongPanel('files')}>Download files</button>
+    {onEditSong && <button type="button" role="menuitem" tabIndex={-1} aria-label={'Edit ' + song.title} onClick={onEditSong}>Edit song</button>}
+    <hr role="separator" />
+  </>;
   const header = (
     <div id="vu-song-controls" className="vu-song-head" hidden={standing}>
       <div className="vu-song-main-row">
         <div className="vu-title-menu" ref={songMenu}>
           <h1>
-            <button type="button" aria-label={'Song options: ' + song.title}
-              className="vu-title-trigger" aria-haspopup="dialog" aria-expanded={!!songPanel}
-              onClick={() => setSongPanel(songPanel ? undefined : 'song')}>
-              <span>{song.title}</span><ChevronDown size={16} aria-hidden="true" />
-            </button>
+            {onPickSong ? <button type="button" aria-label={'Choose a song. Now open: ' + song.title} className="vu-title-trigger"
+              aria-haspopup="dialog" aria-controls="vu-songs" aria-expanded={Boolean(picking)} onClick={onPickSong}>
+              <span>{song.title}</span><ChevronDown size={20} aria-hidden="true" />
+            </button> : <span className="vu-title-text">{song.title}</span>}
           </h1>
-          {songPanel === 'song' && (
-            <div className="vu-popover vu-song-options" role="dialog" aria-label="Song options">
-              <div className="vu-popup-head">
-                <strong>{song.title}</strong>
-                <button type="button" aria-label="Close song options" onClick={closeSongMenu}><X size={18} /></button>
-              </div>
-              {memberInfo && <div className="vu-song-ready"><span>How well do you know it?</span>{readyChoices}</div>}
-              {switchView}
-              {useEngravedScore && !useSvgPartSheet && (
-                <label>Systems per page
-                  <select aria-label="Systems per page" value={pageMode}
-                    onChange={event => {
-                      changeLayout(event.target.value === 'legacy' ? 'legacy' : event.target.value === '1' ? 1 : 2);
-                      closeSongMenu();
-                    }}>
-                    <option value={1}>1 system</option>
-                    <option value={2}>2 systems</option>
-                    {hasLegacyNotes && <option value="legacy">Earlier notes</option>}
-                  </select>
-                </label>
-              )}
-              {hasMdNotes && (
-                <button type="button" onClick={() => setSongPanel('notes')}>
-                  <MessageSquareQuote size={18} /> Director notes
-                </button>
-              )}
-              {activeDirectorMode && (
-                <button type="button" onClick={openDirector}>
-                  <Radio size={18} /> {broadcasting ? 'Manage broadcast' : 'Director tools'}
-                </button>
-              )}
-              <button type="button" onClick={() => setSongPanel('files')}>
-                <Download size={18} /> Download files
-              </button>
-              {onEditSong && <button type="button" aria-label={'Edit ' + song.title}
-                onClick={() => { closeSongMenu(); onEditSong(); }}>
-                <Pencil size={18} /> Edit song
-              </button>}
-            </div>
-          )}
           {songPanel === 'notes' && (
             <div className="vu-popover vu-mdnotes-read-popover" role="dialog" aria-label="Director notes">
               <div className="vu-popup-head">
@@ -2154,8 +2118,6 @@ export function Player({
               onToggleHeatmap={() => setHeatmapOn(h => !h)}
               problemMeasures={problemData.measures}
               heatmapMemberCount={problemData.memberCount}
-              isRecommended={isRecommended}
-              onToggleRecommended={() => void handleToggleRecommended()}
               canViewUsageStats={Boolean(memberInfo?.canViewUsageStats)}
               usageToken={memberInfo?.token}
               usageMemberId={memberInfo?.id}
@@ -2269,6 +2231,7 @@ export function Player({
       {standing && isMoving && duration > 0 && <div className="vu-stand-progress" aria-hidden="true"
         style={{ transform: 'scaleX(' + timeline / 100 + ')' }} />}
       {!fullscreen && slot ? createPortal(header, slot) : header}
+      {menuSlot && createPortal(songActions, menuSlot)}
 
       <dialog
         ref={originalDialog}
@@ -2335,7 +2298,7 @@ export function Player({
           if (enabled && a !== null && b !== null) {
             seek(toTrack(a));
             if (completePass()) play();
-          } else { setPlaying(false); lastPosition.current = 0; askReady(); }
+          } else { setPlaying(false); lastPosition.current = 0; askRating(); }
         }}
         onError={() => {
           if (engine || !canPlayAudio) return;
@@ -2367,7 +2330,7 @@ export function Player({
       <div className="vu-reader-surface" onPointerDownCapture={standPointer} onDoubleClickCapture={standPointer}
         onClickCapture={standTap} {...(songPanel || partOpen || settingsOpen ? { inert: '' } : {})}>
         {chart && view === 'lyrics' ? (
-          <PracticeGuide chart={chart} sections={lyricSections} measure={measure} seek={seekScore} setLoop={practiceRange}
+          <PracticeGuide back={canSwitchView ? () => setView('sheet') : undefined} chart={chart} sections={lyricSections} measure={measure} seek={seekScore} setLoop={practiceRange}
             train={trainerAvailable ? (start, end) => setTrainer({ selection: [start, end] }) : undefined}
           />
         ) : useSvgPartSheet && chart && notationPart ? (
@@ -2437,6 +2400,7 @@ export function Player({
               changeFollow={setFollow}
               currentTime={scoreTime}
               readClock={readClock}
+              playedNotes={usesPiano ? practiceTracks : undefined}
               duration={duration}
             />
           </Suspense>
@@ -2560,9 +2524,9 @@ export function Player({
             <button type="button" onClick={() => setDismissedLayout(pageMode)}>Dismiss</button>
           </div>
         )}
-        {askingReady && !notice && !error && !completed && <div className="listen-notice vu-ask-ready" role="status">
-          <span>How’s your part?</span>{readyChoices}
-          <button type="button" aria-label="Not now" onClick={() => setAskingReady(false)}><X size={18} aria-hidden="true" /></button>
+        {askingRating && !notice && !error && !completed && <div className="listen-notice vu-ask-rating" role="status">
+          <span>How does this song feel?</span>{ratingPicker}
+          <button type="button" aria-label="Not now" onClick={() => setAskingRating(false)}><X size={18} aria-hidden="true" /></button>
         </div>}
         {notice && !error && <div className="listen-notice" role="status">
           {notice} <button type="button" onClick={() => setNotice('')}>Dismiss</button>
@@ -2618,20 +2582,32 @@ export function Player({
               disabled={!trainerAvailable} aria-expanded={trainerOpen} data-looping={loop.enabled} onClick={openTrainer}>
               <Repeat2 size={18} aria-hidden="true" /><span>Loop</span>
             </button>
-            {canPlayAudio && !musicOn && <button type="button" className="listen-music"
-              aria-label="Turn sound on" title="Turn sound on (M)" onClick={toggleMusicOn}>
-              <VolumeX size={18} aria-hidden="true" />
-            </button>}
+            <div className="listen-volume" ref={volumeMenu}>
+              <button type="button" aria-label={'Volume, ' + (silent ? 'muted' : volumeBoost + '%')} title="Volume (M to mute)"
+                aria-haspopup="dialog" aria-expanded={volumeOpen} onClick={() => setVolumeOpen(!volumeOpen)}>
+                {silent ? <VolumeX size={20} aria-hidden="true" /> : <Volume2 size={20} aria-hidden="true" />}
+              </button>
+              {volumeOpen && <div className="listen-volume-panel" role="dialog" aria-label="Volume">
+                <button type="button" aria-label={silent ? 'Unmute' : 'Mute'} aria-pressed={silent} aria-keyshortcuts="M" onClick={() => {
+                  if (musicOn && !volumeBoost) changeVolume(100);
+                  else toggleMusicOn();
+                }}>{silent ? <VolumeX size={20} aria-hidden="true" /> : <Volume2 size={20} aria-hidden="true" />}</button>
+                <div className="listen-volume-slide">
+                  <input type="range" aria-label="Volume" aria-valuetext={volumeBoost + '%'} min={0} max={100} step={1}
+                    style={{ '--progress': (volumeBoost <= 100 ? volumeBoost / 2 : 50 + (volumeBoost - 100) / 4) + '%' } as React.CSSProperties}
+                    value={volumeBoost <= 100 ? volumeBoost / 2 : 50 + (volumeBoost - 100) / 4}
+                    onChange={event => {
+                      // Normal volume sits in the middle and holds the thumb. Past it is boost, up to 3×.
+                      const at = Number(event.target.value);
+                      changeVolume(Math.abs(at - 50) <= 2 ? 100 : at < 50 ? at * 2 : 100 + (at - 50) * 4);
+                    }} />
+                </div>
+                <output>{silent ? 'Muted' : volumeBoost + '%'}</output>
+              </div>}
+            </div>
           </div>
 
           <div className="vu-play-tools" ref={settingsMenu}>
-            <button type="button" className="listen-speed" aria-label="Adjust playback speed" title="Adjust playback speed"
-              aria-haspopup="dialog" aria-expanded={settingsOpen && settingsPane === 'Playback'} onClick={() => {
-                if (settingsOpen && settingsPane === 'Playback') setSettingsOpen(false);
-                else showPane('Playback');
-              }}>
-              {Math.round(rate * 100)}%
-            </button>
             <button type="button" ref={settingsTrigger} aria-label="Practice settings" title="Practice settings"
               aria-haspopup="dialog" aria-expanded={settingsOpen} onClick={() => {
                 if (settingsOpen) setSettingsOpen(false);
@@ -2681,7 +2657,7 @@ export function Player({
                       saveSettingAccount('metronome', next);
                     }}>Metronome</button>
                     {canPlayAudio && <button type="button" aria-pressed={!musicOn} aria-keyshortcuts="M"
-                      onClick={toggleMusicOn}>Mute and scroll silently</button>}
+                      onClick={toggleMusicOn}>Scroll without sound</button>}
                   </div>
 
                   <div className="listen-line listen-skip">
@@ -2750,27 +2726,6 @@ export function Player({
                       </>
                     ) : <p role="status">{pianoFailed ? 'Piano unavailable for this score' : 'Loading the piano…'}</p>)}
                   </div> : voiceControls}
-                  <div className="listen-section-block">
-                    <div className="listen-line">
-                      <span>Volume</span>
-                      <span>
-                        {volumeBoost !== 100 && <button type="button" className="listen-link" onClick={() => {
-                          setVolumeBoost(100);
-                          saveSettingAccount('volume-boost', 100);
-                        }}>Reset</button>}
-                        <strong>{volumeBoost}%</strong>
-                      </span>
-                    </div>
-                    <input type="range" aria-label="Volume boost percentage" aria-valuetext={volumeBoost + '%'}
-                      min={0} max={100} step={5} value={volumeBoost <= 100 ? volumeBoost / 2 : 50 + (volumeBoost - 100) / 18}
-                      onChange={event => {
-                        // Normal volume sits in the middle. The right half is boost, up to 10×.
-                        const at = Number(event.target.value);
-                        const val = at <= 50 ? at * 2 : 100 + (at - 50) * 18;
-                        setVolumeBoost(val);
-                        saveSettingAccount('volume-boost', val);
-                      }} />
-                  </div>
                 </>}
                 {settingsPane === 'Score' && <>
                   {scoreSource && <PageOptions mode={pageMode} change={changeLayout} hasLegacy={hasLegacyNotes} />}
@@ -2779,10 +2734,6 @@ export function Player({
                       setFollow(!follow);
                       setView('sheet');
                     }}>Follow score</button>
-                    {hasLyrics && <button type="button" aria-pressed={view === 'lyrics'} onClick={() => {
-                      setView(view === 'lyrics' ? 'sheet' : 'lyrics');
-                      closeSettings();
-                    }}>Show lyrics</button>}
                   </div>
                   {scores.length > 1 && (
                     <div className="listen-section-block">

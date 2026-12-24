@@ -8,7 +8,7 @@ type OpenScore = { task: ReturnType<typeof getDocument>; readers: number; settle
 const openScores = new Map<string, OpenScore>();
 
 // PDF.js 4 reports a worker exception if destroyed while acquiring its
-// initial stream. A rapid queue change can reuse that in-flight document.
+// initial stream. A rapid song change can reuse that in-flight document.
 // When acquisition finishes, close it if no readers have returned.
 function closeUnused(key: string, score: OpenScore) {
   if (score.readers || !score.settled) return;

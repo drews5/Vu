@@ -1,5 +1,6 @@
 import { strFromU8, unzip } from 'fflate';
 import { rehearsalLetter, type Chart, type ScoreNote } from './chart';
+import type { Hairpin } from './swells';
 import { inferSongSections } from './inferSongSections.js';
 
 const scoreLimit = 25 * 1024 * 1024;
@@ -53,7 +54,9 @@ function normalizePart(name: string) {
   return 'Vocal percussion';
 }
 
-export type PlayedNote = { start: number; end: number; pitch: number; percussive: boolean; velocity?: number };
+export type PlayedNote = { start: number; end: number; pitch: number; percussive: boolean; velocity?: number;
+  /** Loudness where a hairpin starts and stops within the note, by time. */
+  swell?: [[time: number, velocity: number], [time: number, velocity: number]] };
 export type MuseScorePractice = {
   title: string;
   chart: Chart;
@@ -140,6 +143,7 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
   const lyrics: Chart['lyrics'] = Object.create(null);
   const notes: Chart['notes'] = Object.create(null);
   const positioned: Record<string, PositionedNote[]> = Object.create(null);
+  const hairpins: Record<string, Hairpin[]> = Object.create(null);
   let noteCount = 0;
 
   allMeasures.forEach((staff, staffIndex) => {
@@ -157,6 +161,20 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
           if (item.tagName === 'location') {
             beat += 4 * fraction(text(item, 'fractions'));
             beat = Math.max(0, beat);
+          }
+          if (item.tagName === 'Spanner' && item.getAttribute('type') === 'HairPin') {
+            const next = child(item, 'next');
+            const span = child(item, 'HairPin');
+            if (next && span) {
+              const location = child(next, 'location');
+              // The end is stored as an offset that can cross measures.
+              let end = index + (Number(text(location, 'measures')) || 0);
+              let endBeat = beat + 4 * fraction(text(location, 'fractions') || '0/1');
+              while (endBeat < 0 && end > 0) endBeat += beats[--end];
+              while (end < measureCount - 1 && endBeat > beats[end]) endBeat -= beats[end++];
+              const direction = Number(text(span, 'subtype')) % 2 ? -1 : 1;
+              (hairpins[label] ??= []).push([index + 1, beat, Math.min(measureCount, end + 1), endBeat, direction]);
+            }
           }
           if (item.tagName === 'Tempo') {
             const bpm = Number(text(item, 'tempo')) * 60;
@@ -263,8 +281,14 @@ export async function readMuseScore(name: string, bytes: ArrayBuffer): Promise<M
     title, beats, meters, repeatStarts, repeatEnds, marks, staves: staffParts,
     hasJumps: Boolean(score.querySelector('Jump, Volta, Spanner[type="Volta"]')),
     playback,
-    chart: { file: name, parts, times, tempos, sections: inferredSections, systems: [], lyrics, notes, tracks: {}, quality: 'estimated' },
+    chart: { file: name, parts, times, tempos, sections: inferredSections, systems: [], lyrics, notes, tracks: {}, beats, hairpins, quality: 'estimated' },
   };
+}
+
+// Scores prepared before hairpins were read only need these two fields.
+export async function readHairpins(name: string, bytes: ArrayBuffer) {
+  const { chart: { beats, hairpins } } = await readMuseScore(name, bytes);
+  return { beats, hairpins };
 }
 
 async function measureAudioOffset(url?: string) {

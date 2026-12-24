@@ -164,6 +164,12 @@ export function saveLocalEdition(source: MusicFile, layout: SystemsPerPage, edit
   void store(key, edition).catch(() => {});
 }
 
+// Older shared editions have no hairpins. Keep them on this device once read.
+export async function addToLocalEdition(source: MusicFile, layout: SystemsPerPage, fields: Partial<Chart>) {
+  const edition = await readEdition(source, layout);
+  if (edition) saveLocalEdition(source, layout, { ...edition, chart: { ...edition.chart, ...fields } });
+}
+
 // Called only by the officer publishing a new source, after the catalog save.
 export async function publishEditions(source: MusicFile, file?: File) {
   if (!sourcePattern.test(source.key)) return;

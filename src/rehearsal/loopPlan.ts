@@ -21,15 +21,6 @@ export type PracticeRun = { plan: LoopPlan; pass: number; speed: number };
 export type PlaybackLoop = { a: number | null; b: number | null; enabled: boolean };
 export const emptyLoop: PlaybackLoop = { a: null, b: null, enabled: false };
 
-export function restoreLoop(raw: unknown): PlaybackLoop {
-  if (!raw || typeof raw !== 'object') return emptyLoop;
-  const { a, b, enabled } = raw as Partial<PlaybackLoop>;
-  if (typeof a !== 'number' || !Number.isFinite(a) || a < 0) return emptyLoop;
-  if (b === null) return { a, b, enabled: false };
-  if (typeof b !== 'number' || !Number.isFinite(b) || b <= a) return emptyLoop;
-  return { a, b, enabled: enabled === true };
-}
-
 export function formatLoopTime(seconds: number) {
   const tenths = Math.max(0, Math.round(seconds * 10));
   return formatTime(tenths / 10) + (tenths % 10 ? '.' + tenths % 10 : '');

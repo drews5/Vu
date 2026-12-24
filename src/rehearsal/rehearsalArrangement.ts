@@ -206,7 +206,7 @@ async function engrave(arrangement: Arrangement, systems: SystemsPerPage, legacy
   } finally { score.destroy(false); }
 }
 
-async function exportScore(
+export async function exportScore(
   score: NativeScore, layout: NativeMeasurePositions, chart: Arrangement['chart'], staves: Arrangement['practice']['staves'],
   original?: Blob,
 ): Promise<Engraving> {

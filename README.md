@@ -21,7 +21,7 @@ Never commit `.env` or a Supabase service-role key. The service-role key is only
 
 - `npm run typecheck` checks TypeScript.
 - `npm run build` generates the sitemap and creates a production build in `build/`.
-- `npm run test:members` runs offline checks for rehearsal targets, dates, calendar export, song matching, practice history, loops, queues and sync.
+- `npm run test:members` runs offline checks for rehearsal targets, dates, song matching, practice history, loops and sync.
 - `npm run check` runs TypeScript, the member tests and a full production build.
 
 ## Rehearsal release checks
@@ -115,13 +115,13 @@ with new_code as (
 select new_code.code from new_code cross join officer;
 ```
 
-The code is a sign-in credential. Give it to that officer privately. Drew selects his name at `/s`, enters the initial roster-admin setup code if starting from a fresh database, and chooses a password. Members and other officers select their names and set a password. Officers can manage voting, rehearsals, and resource links. Only the roster admin can change roster entries or reset passwords. **Demos** gives officers local practice versions of voting and rehearsal editing. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
+The code is a sign-in credential. Give it to that officer privately. At `/s`, everyone picks their name from the unclaimed list and chooses a password. After that, the name and password are all they use. Passwords are stored as bcrypt hashes, never as text. The database still requires the setup code to claim the roster admin’s own account, and the site has no field for it, so on a fresh database claim that account with `vu_hub_sign_in` in the SQL Editor. Officers can manage voting, rehearsals, and resource links. Only the roster admin can change roster entries or reset passwords. **Demos** gives officers local practice versions of voting and rehearsal editing. Keep the destination's own permissions in place. **New code** replaces an old code without creating a second ballot for the same member.
 
 Officers set the submission limit and voting time. Members submit a YouTube link and two start times for each song, with optional notes and lyric excerpts. At rehearsal one host starts the live vote. Each song uses two 15-second clips followed by a timed Yes / No / Maybe vote. The host reviews the tally and chooses a pile. Later rounds start with Maybe selected, and the host can select other songs or add a new one. YouTube captions are enabled when available. The live player has manual playback and voting controls for videos that are blocked from embedding or autoplay.
 
-**Member view** is stored on the officer account. It displays the same rehearsal voting screen used by members. The overview links directly to the next rehearsal and the member’s last song. Open song submissions, active merch interest, and officer-added forms appear above the page heading.
+**Member view** is stored on the officer account. It displays the same rehearsal voting screen used by members. Home shows the month, the next rehearsal and its songs. Open song submissions, active merch interest and officer-added reminders appear at the top until the member marks them done.
 
-Sessions stay signed in on the same browser until sign-out or an officer password reset. From the rehearsal room, starred songs, bookmarks, loops, score settings, and practice preferences are saved to the member account. Existing local settings are imported once when a member first opens the rehearsal room on that browser. Playback position is saved on the device.
+Sessions stay signed in on the same browser until sign-out or an officer password reset. Favorites, 1 to 5 song ratings, finished reminders, bookmarks, saved loop ranges, score settings, and practice preferences are saved to the member account. Existing local settings are imported once when a member first opens the rehearsal room on that browser. Songs always open at the beginning.
 
 ### Practice piano
 
@@ -129,10 +129,13 @@ Sessions stay signed in on the same browser until sign-out or an officer passwor
 - The recordings in `public/practice/piano-ms1` are MuseScore's own grand piano (MS Basic). Recreate them with `scripts/render-musescore-piano.py`. They are cached for a year, so a changed set needs a new folder name.
 - `partBalance` in `practiceAudio.ts` holds the group's mix for part tracks: own part +10 dB, soloist -5, everyone else -10. The full mix is flat with the solo at +5. The room's default mix and the tracks made at upload both use it.
 
+- Hairpins come from the `.mscz` file (`readHairpins` in `museScore.ts`) and are applied by `swells.ts`, including to tracks rendered at upload. `tests/piano-dynamics.cjs` measures the sound and `tests/score-follow.cjs` compares both hairpins and the playhead with MuseScore’s own engine.
+- `noteColumns.ts` reads where the notes are drawn on the page, and the playhead moves between those points.
+
 ### Rehearsal tools
 
-- Include song titles and ranges in schedule notes, e.g. `Body m. 3–5 + Cure for Me mm. 16–32`. The song link jumps to the first measure. The repeat button loops the marked range. Bookmarks and hand-drawn circles stay separate from shared director notes.
-- The schedule uses Minneapolis time. A confirmed rehearsal with a clear time range such as `6–8 PM` offers a private calendar download. Tentative times and deadlines stay in the schedule. The download is a snapshot.
+- Include song titles and ranges in schedule notes, e.g. `Body m. 3–5 + Cure for Me mm. 16–32`. The song link opens the marked range as a loop. Bookmarks and hand-drawn circles stay separate from shared director notes.
+- The schedule uses Minneapolis time and opens on the month.
 - The media catalog is held in memory for up to 30 seconds per session. Publishing, deleting and signing out invalidate it. The dashboard requests a limited settings projection. The practice room requests the full account profile.
 - The `repair_hub_practice` migration works with the deployed member schema and the November 30 migrations. It adds shared director data, an atomic recap append, form removal, role-checked rehearsal reports and smaller practice sync responses. It does not seed a pick or rewrite rehearsal dates. Keep the usage report’s officer allowlist aligned with the president and music director roles in `src/data/memberDetails.json` when leadership changes. The report summarizes existing synced practice counters, which may be incomplete for offline members.
 - After changing any of these tools, run `npm run check`. Test a member account and officer preview, return to the hub after changing songs, and verify both score rendering and loop endpoints on a phone.

@@ -22,8 +22,6 @@ export function DirectorPanel({
   onToggleHeatmap,
   problemMeasures,
   heatmapMemberCount,
-  isRecommended,
-  onToggleRecommended,
   canViewUsageStats = false,
   usageToken,
   usageMemberId,
@@ -57,8 +55,6 @@ export function DirectorPanel({
   onToggleHeatmap: () => void;
   problemMeasures: ProblemMeasureStat[];
   heatmapMemberCount: number;
-  isRecommended?: boolean;
-  onToggleRecommended?: () => void;
   canViewUsageStats?: boolean;
   usageToken?: string;
   usageMemberId?: string;
@@ -274,12 +270,6 @@ export function DirectorPanel({
         />
       ) : (
         <div className="vu-director-section">
-          {onToggleRecommended && (
-            <label className="vu-director-check">
-              <input type="checkbox" checked={Boolean(isRecommended)} onChange={onToggleRecommended} />
-              Recommend in Member Hub
-            </label>
-          )}
           <div className="vu-director-subbox">
             <div className="vu-director-row-head">
               <span className="vu-popover-label">Song notes</span>

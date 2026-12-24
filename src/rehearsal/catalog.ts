@@ -1,5 +1,4 @@
 import { loadMemberDatabase } from '../utils/loadMemberDatabase';
-import { assignSongArt } from './songColors';
 import { readMemberSession } from '../memberHub/session';
 
 export type MusicFile = {
@@ -155,7 +154,6 @@ export async function fetchSongs(signal?: AbortSignal, removedIds?: string[] | P
       .then(result => {
         const songs = result.songs.filter(song => song.collection !== '__deleted__')
           .sort((a, b) => a.title.localeCompare(b.title));
-        assignSongArt(songs);
         return songs;
       })
       .catch(error => {

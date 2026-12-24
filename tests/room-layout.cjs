@@ -1,10 +1,10 @@
 // SCORE_LAYOUT=1 node tests/member-smoke.cjs all
-// Measure the same prepared arrangement at rest, with the library closed.
+// Measure the same prepared arrangement at rest, with every menu closed.
 const assert = require('node:assert/strict');
 // Measured with these exact fixtures in the pre-redesign production build.
 const before = { desktop: [618, 26], phone: [562, 23], small: [286, 23], landscape: [153, 24] };
 
-module.exports = async function roomLayout({ page, origin, stats, data, preparedSong, check, waitForSheet, baseline }) {
+module.exports = async function roomLayout({ page, origin, stats, data, preparedSong, check, waitForSheet }) {
   stats.layout = {};
   for (const [variant, title] of [
     ['short', 'Arrangement'],
@@ -14,11 +14,7 @@ module.exports = async function roomLayout({ page, origin, stats, data, prepared
     data.songs = { songs: [song] };
     await page.goto(origin + '/rehearsal?song=' + song.id);
     await waitForSheet();
-    if (baseline) await page.getByRole('heading', { name: title, exact: true }).first().waitFor();
-    else await page.getByRole('button', { name: 'Song options: ' + title, exact: true }).waitFor();
-    const close = page.getByRole('button', { name: 'Hide song library', exact: true });
-    if (await close.isVisible()) await close.click();
-    await page.locator('.vu-song-search input:visible').first().waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Choose a song. Now open: ' + title, exact: true }).waitFor();
     await check('layout-' + variant);
     const result = await page.evaluate(() => {
       const viewport = document.querySelector('.vu-score-viewport').getBoundingClientRect();
@@ -49,7 +45,6 @@ module.exports = async function roomLayout({ page, origin, stats, data, prepared
     });
     if (!process.env.TRACE_CONTROLS) delete result.names;
     stats.layout[variant] = result;
-    if (baseline) continue;
     assert.deepEqual(result.errors, [], 'Controls must remain visible at ' + stats.screen + ' width');
     const [height, controls] = before[stats.screen];
     assert(result.height > height, 'More score space should be available than before');

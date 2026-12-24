@@ -1,5 +1,6 @@
 import type { PlayedNote } from './museScore';
 import { pianoRoot, velocityGain, type PianoBank } from './pianoSamples';
+import { envelopeOf, sustainGain, swellGain } from './swells';
 
 /**
  * Plays an arrangement directly from its notes on the audio hardware's clock.
@@ -20,14 +21,18 @@ export type CountIn = { beats: number; interval: number };
 
 type Note = PlayedNote & { part: string };
 type Segment = { at: number; from: number; rate: number };
-type Voice = { source: AudioBufferSourceNode; gain: GainNode; start: number; end: number; scoreEnd: number; level: number };
+type Voice = { source: AudioBufferSourceNode; gain: GainNode; start: number; end: number; scoreEnd: number; level: number; note?: Note; envelope?: Float32Array };
 type Mark = { at: number; type: 'count' | 'play' | 'wrap' | 'complete' | 'ended'; value?: number };
 
 const lookahead = 1.5;
 const lead = 0.05;
 // The sound font lets a released key fall 20 dB in 0.2 seconds.
 const release = 0.087;
-const headroom = 0.7;
+// A full chord at ff has to fit under the limiter. When mf already reached it,
+// the limiter evened out every dynamic above it.
+const headroom = 0.45;
+const swellStep = 0.05;
+const envelopes = new WeakMap<AudioBuffer, Float32Array>();
 
 function clickBuffer(context: BaseAudioContext, frequency: number, level: number) {
   const buffer = context.createBuffer(1, Math.round(context.sampleRate * 0.05), context.sampleRate);
@@ -70,7 +75,7 @@ export class PianoEngine extends EventTarget {
   /** Called while a loop turn is being scheduled, `ahead` turns early. */
   planTurn?: (ahead: number) => LoopTurn;
 
-  private readonly notes: Note[];
+  private notes: Note[];
   private readonly longest: number;
   private context?: BaseAudioContext;
   private output!: GainNode;
@@ -110,6 +115,13 @@ export class PianoEngine extends EventTarget {
     this.duration = this.notes.reduce((last, note) => Math.max(last, note.end), length) + 0.35;
   }
 
+  /** Replace the notes' shaping once the hairpins are known. Times stay the same. */
+  setNotes(tracks: Record<string, PlayedNote[]>) {
+    this.notes = Object.entries(tracks).flatMap(([part, notes]) => notes.map(note => ({ ...note, part })))
+      .sort((a, b) => a.start - b.start);
+    if (this.state === 'playing') this.replan();
+  }
+
   // Connecting is separate from creating: browsers only start audio on a tap.
   connect(context: BaseAudioContext) {
     if (this.context === context) return;
@@ -120,9 +132,9 @@ export class PianoEngine extends EventTarget {
     this.metronome = context.createGain();
     this.counter = context.createGain();
     const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 3;
-    limiter.ratio.value = 16;
+    limiter.threshold.value = -1.5;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
     limiter.attack.value = 0.002;
     limiter.release.value = 0.12;
     for (const bus of [this.music, this.metronome, this.counter]) bus.connect(this.output);
@@ -320,7 +332,7 @@ export class PianoEngine extends EventTarget {
     const last = firstAtOrAfter(this.notes, from);
     for (const note of this.notes.slice(first, last)) {
       if (note.percussive || note.end - from < 0.12 || note.start >= from - 1e-6) continue;
-      this.schedule(note, at, at + (this.cut(note.end, from) - from) / rate, Math.min(1.2, (from - note.start) / rate));
+      this.schedule(note, at, at + (this.cut(note.end, from) - from) / rate, Math.min(1.2, (from - note.start) / rate), from);
     }
   }
 
@@ -328,14 +340,14 @@ export class PianoEngine extends EventTarget {
     return this.loop && from < this.loop.b ? Math.min(end, this.loop.b) : end;
   }
 
-  private schedule(note: Note, at: number, end: number, elapsed = 0) {
+  private schedule(note: Note, at: number, end: number, elapsed = 0, from = note.start) {
     const bus = this.buses.get(note.part);
     if (!bus) return;
     const stop = note.percussive ? Math.min(end, at + 0.12) : end;
-    this.voice(bus, note.pitch, velocityGain(note.velocity), at, stop, note.end, elapsed);
+    this.voice(bus, note.pitch, velocityGain(note.velocity), at, stop, note.end, elapsed, note, from);
   }
 
-  private voice(bus: AudioNode, pitch: number, level: number, at: number, end: number, scoreEnd: number, elapsed = 0) {
+  private voice(bus: AudioNode, pitch: number, level: number, at: number, end: number, scoreEnd: number, elapsed = 0, note?: Note, from = 0) {
     const context = this.context!;
     const root = pianoRoot(pitch);
     const buffer = this.bank.get(root) ?? [...this.bank].sort(([a], [b]) => Math.abs(a - pitch) - Math.abs(b - pitch))[0]?.[1];
@@ -345,20 +357,41 @@ export class PianoEngine extends EventTarget {
     const gain = context.createGain();
     source.buffer = buffer;
     source.playbackRate.value = 2 ** ((pitch - base) / 12);
-    if (elapsed) {
-      gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(level, at + 0.015);
-    } else gain.gain.setValueAtTime(level, at);
-    gain.gain.setTargetAtTime(0, Math.max(end, at + 0.03), release);
     source.connect(gain).connect(bus);
     source.start(at, elapsed * source.playbackRate.value);
     source.stop(end + release * 8);
     const voice: Voice = { source, gain, start: at, end, scoreEnd, level };
+    if (note?.swell) {
+      voice.note = note;
+      voice.envelope = envelopes.get(buffer);
+      if (!voice.envelope) envelopes.set(buffer, voice.envelope = envelopeOf(buffer.getChannelData(0), buffer.sampleRate));
+    }
+    this.shape(voice, at, from, elapsed > 0);
     this.voices.add(voice);
     source.onended = () => {
       this.voices.delete(voice);
       gain.disconnect();
     };
+  }
+
+  // Write a note's loudness from one moment to its release.
+  private shape(voice: Voice, at: number, from: number, fadeIn = false) {
+    const { gain: { gain }, note, envelope, level } = voice;
+    const value = (time: number) => note && envelope ? level * swellGain(note, time) * sustainGain(note, envelope, time) : level;
+    const end = Math.max(voice.end, at + 0.03);
+    if (fadeIn) {
+      gain.setValueAtTime(0, at);
+      gain.linearRampToValueAtTime(value(from), at + 0.015);
+    } else gain.setValueAtTime(value(from), at);
+    if (note?.swell) {
+      const { rate } = this.segments.at(-1)!;
+      const last = Math.min(note.swell[1][0], from + (end - at) * rate);
+      const first = Math.max(from + 0.03, note.swell[0][0]);
+      if (first < last) gain.linearRampToValueAtTime(value(first), at + (first - from) / rate);
+      for (let time = first + swellStep; time < last; time += swellStep) gain.linearRampToValueAtTime(value(time), at + (time - from) / rate);
+      if (first < last) gain.linearRampToValueAtTime(value(last), at + (last - from) / rate);
+    }
+    gain.setTargetAtTime(0, end, release);
   }
 
   private click(at: number, accent: boolean, bus: AudioNode) {
@@ -426,6 +459,7 @@ export class PianoEngine extends EventTarget {
     const heard = this.segmentAt(this.heardAt());
     this.marks = this.marks.filter(mark => mark.at <= at);
     this.finished = false;
+    const held: Voice[] = [];
     for (const voice of this.voices) {
       if (voice.scoreEnd === Infinity || voice.end <= at) continue;
       if (voice.start > at) {
@@ -436,8 +470,7 @@ export class PianoEngine extends EventTarget {
       if (remaining <= 0) continue;
       voice.end = at + remaining / this.rate;
       voice.gain.gain.cancelScheduledValues(at);
-      voice.gain.gain.setValueAtTime(voice.level, at);
-      voice.gain.gain.setTargetAtTime(0, voice.end, release);
+      held.push(voice);
       voice.source.stop(voice.end + release * 8);
     }
     this.dropClicks(at);
@@ -446,6 +479,7 @@ export class PianoEngine extends EventTarget {
       bus.gain.setTargetAtTime(this.levelOf(part), at, 0.01);
     }
     this.segments = [...(heard && heard.at < at ? [heard] : []), { at, from: here, rate: this.rate }];
+    for (const voice of held) this.shape(voice, at, here);
     this.cursor = here;
     this.pump();
   }

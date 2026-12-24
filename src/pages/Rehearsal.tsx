@@ -1,8 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { songArt } from '../rehearsal/songColors';
-import {
-  ArrowLeft, PanelLeftClose, PanelLeftOpen, X,
-} from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { isStandaloneApp } from '../utils/standaloneApp';
@@ -19,8 +16,8 @@ import { readHubBootstrap } from '../memberHub/bootstrap';
 import { PracticeSyncStatus } from '../rehearsal/PracticeSyncStatus';
 import { RoomOpening } from '../rehearsal/RoomOpening';
 import { acceptOpenings, preloadScore, requestedOpenings } from '../rehearsal/scoreCache';
-import { PracticeLibrary, PracticeMenu } from '../rehearsal/PracticeLibrary';
-import { cleanQueue, prependPlan, queueKey, queueLimit, serializeQueue, type QueueItem } from '../rehearsal/practiceQueue';
+import { RoomMenu } from '../rehearsal/RoomMenu';
+import { SongPicker } from '../rehearsal/SongPicker';
 import '../styles/rehearsal.css';
 import '../rehearsal/room.css';
 
@@ -72,9 +69,6 @@ function startLibrary(token: string, signal: AbortSignal) {
   return { songs, agenda, account };
 }
 
-const emptyQueue: QueueItem[] = [];
-const noSubscription = () => () => {};
-
 function Workspace({
   alumni, token, library, memberDefaultPart, memberInfo, accountStaff = false, memberView = false,
   onToggleMemberView, accountBusy, onSignOut, fullscreen, toggleFullscreen,
@@ -93,29 +87,18 @@ function Workspace({
   toggleFullscreen: () => void;
 }) {
   const [params, setParams] = useSearchParams();
-  const { read: readSetting, save: saveSetting, sync } = usePracticeSettings();
+  const { read: readSetting, save: saveSetting } = usePracticeSettings();
   const [songs, setSongs] = useState<Song[]>([]);
   const [rehearsals, setRehearsals] = useState<RehearsalEvent[]>([]);
   const [loading, setLoading] = useState(!alumni);
   const [error, setError] = useState('');
   const [scheduleFailed, setScheduleFailed] = useState(false);
   const [agendaReady, setAgendaReady] = useState(alumni);
-  const [planError, setPlanError] = useState('');
-  const [view, setView] = useState<'songs' | 'queue'>(() => params.get('queue') === '1' ? 'queue' : 'songs');
-  // An account may finish recovering after the player first mounts. Read
-  // the latest queue before editing, including changes from another tab.
-  const items = useSyncExternalStore(sync?.subscribe ?? noSubscription,
-    () => alumni ? emptyQueue : readSetting('score-part:queue', emptyQueue));
-  const activeKey = useSyncExternalStore(sync?.subscribe ?? noSubscription,
-    () => alumni ? '' : readSetting<string>('score-part:queue-active', ''));
-  const rows = useMemo(() => cleanQueue(items, songs), [items, songs]);
   const [reload, setReload] = useState(0);
   const [upload, setUpload] = useState(false);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
-  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches);
-  const linkedDrawer = params.get('queue') === '1' || params.get('library') === '1';
-  const [mobileList, setMobileList] = useState(!alumni && compact && linkedDrawer);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() => linkedDrawer || readSetting<boolean>('sidebar-open', true));
+  const [picking, setPicking] = useState(() => !alumni && params.get('library') === '1');
+  const [menuSlot, setMenuSlot] = useState<HTMLDivElement | null>(null);
   const storedPart = readSetting<unknown>('part', '');
   const savedPart = formatPartLabel((typeof storedPart === 'string' && storedPart) || memberDefaultPart || 'Full');
   const [preferredPart, setPreferredPart] = useState(() => savedPart);
@@ -127,40 +110,24 @@ function Workspace({
     endMeasure?: number;
     autoLoop?: boolean;
   }>();
-  const listButton = useRef<HTMLButtonElement>(null);
-  const opener = useRef<HTMLButtonElement | null>(null);
-  const restoreFocus = useCallback(() => {
-    (opener.current?.isConnected ? opener.current : listButton.current)?.focus();
-    opener.current = null;
-  }, []);
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 900px)');
-    function changed() { setCompact(query.matches); setMobileList(false); }
-    query.addEventListener('change', changed);
-    return () => query.removeEventListener('change', changed);
+  const room = useRef<HTMLElement>(null);
+  const closePicker = useCallback(() => {
+    setPicking(false);
+    room.current?.closest('.vu-rehearsal')?.querySelector<HTMLElement>('.vu-title-trigger')?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
     if (alumni || fullscreen || upload) return;
-    let frame = 0;
     function shortcut(event: KeyboardEvent) {
       if (event.key !== '/' || event.repeat || event.defaultPrevented || event.isComposing ||
         event.metaKey || event.ctrlKey || event.altKey || document.querySelector('dialog[open]') ||
-        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role=dialog]:not(#vu-library)'))) return;
+        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role=dialog]'))) return;
       event.preventDefault();
-      opener.current ??= listButton.current;
-      setView('songs');
-      if (compact) setMobileList(true);
-      else setDesktopSidebarOpen(true);
-      frame = window.requestAnimationFrame(() => {
-        const search = document.querySelector<HTMLInputElement>('#vu-library input[type=search]');
-        search?.focus();
-        search?.select();
-      });
+      setPicking(true);
     }
     window.addEventListener('keydown', shortcut);
-    return () => { window.removeEventListener('keydown', shortcut); window.cancelAnimationFrame(frame); };
-  }, [alumni, compact, fullscreen, upload]);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [alumni, fullscreen, upload]);
 
   const effectiveMemberInfo = useMemo(() => memberInfo && (memberView ? {
     ...memberInfo,
@@ -217,44 +184,15 @@ function Workspace({
   }, [alumni, token, library]);
 
   useEffect(() => {
-    if (!mobileList) return;
-    const drawer = document.getElementById('vu-library');
-    if (!drawer?.contains(document.activeElement)) drawer?.querySelector<HTMLButtonElement>('.vu-close-list')?.focus();
-    function exit(event: KeyboardEvent) {
-      if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
-      if (event.key === 'Escape') {
-        setMobileList(false);
-        restoreFocus();
-      } else if (event.key === 'Tab' && drawer) {
-        const controls = Array.from(drawer.querySelectorAll<HTMLElement>('a[href],button:enabled,input:enabled'));
-        const first = controls[0];
-        const last = controls[controls.length - 1];
-        if (document.activeElement === (event.shiftKey ? first : last)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus();
-        }
-      }
-    }
-    window.addEventListener('keydown', exit);
-    return () => window.removeEventListener('keydown', exit);
-  }, [mobileList, restoreFocus]);
-
-  useEffect(() => {
-    if (alumni || (params.get('queue') !== '1' && params.get('library') !== '1')) return;
-    setView(params.get('queue') === '1' ? 'queue' : 'songs');
-    if (compact) setMobileList(true);
-    else {
-      setDesktopSidebarOpen(true);
-      if (params.get('library') === '1') document.querySelector<HTMLInputElement>('#vu-library input[type=search]')?.focus();
-    }
+    if (alumni || !params.has('library')) return;
+    setPicking(true);
     const next = new URLSearchParams(params);
-    next.delete('queue');
     next.delete('library');
     setParams(next, { replace: true });
-  }, [params, setParams, compact, alumni]);
+  }, [params, setParams, alumni]);
 
   const planId = params.get('plan');
-  // An edit in another tab may update the saved queue or last-song setting.
+  // Another tab may update the last-song setting.
   // Keep this tab's active score in place until the singer navigates.
   const [lastSong] = useState(() => readSetting<unknown>('last-song', ''));
   const requested = params.get('song') ?? (typeof lastSong === 'string' ? lastSong : '');
@@ -262,8 +200,6 @@ function Workspace({
   const missingLink = !alumni && Boolean(params.get('song')) && !matched && songs.length > 0;
   const song = alumni ? alumniSong : missingLink || planId ? undefined : matched ?? songs[0];
   useLayoutEffect(() => { if (song) preloadScore(song); }, [song]);
-  const exact = rows.findIndex(row => row.id === song?.id && queueKey(row) === activeKey);
-  const current = exact >= 0 ? exact : rows.findIndex(row => row.id === song?.id && !row.start);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (alumni) return;
@@ -309,66 +245,31 @@ function Workspace({
     });
   }, [alumni, params, song]);
 
-  function updateQueue(next: QueueItem[], restoreKey?: string) {
-    saveSetting('score-part:queue', serializeQueue(next));
-    if (activeKey && !next.some(item => queueKey(item) === activeKey)) saveSetting('score-part:queue-active', '');
-    if (restoreKey && !activeKey && next.some(item => item.id === song?.id && queueKey(item) === restoreKey)) {
-      saveSetting('score-part:queue-active', restoreKey);
-    }
-  }
-
-  function openSong(id: string, available = songs, entry?: QueueItem, replace = false) {
-    setPlanError('');
+  function openSong(id: string, available = songs, replace = false) {
     const target = findSongByParam(available, id);
-    const paramValue = target ? songParam(target, available) : id;
-    const key = queueKey(entry ?? { id: target?.id ?? id });
-    if (entry || activeKey) saveSetting('score-part:queue-active', key);
     saveSetting('last-song', target?.id ?? id);
-    if (!entry) setPendingTarget(undefined);
-    setParams({ song: paramValue }, { replace });
-    if (mobileList) restoreFocus();
-    setMobileList(false);
+    setPendingTarget(undefined);
+    setParams({ song: target ? songParam(target, available) : id }, { replace });
+    if (picking) closePicker();
   }
 
-  function select(entry: QueueItem, autoLoop = false, replace = false) {
+  // A listed passage is there to be drilled, so it opens as a loop.
+  function openTarget(target: RehearsalTargetItem, replace = false) {
+    if (!target.song) return;
+    openSong(target.song.id, songs, replace);
     setPendingTarget({
-      songId: entry.id,
-      nonce: Date.now(),
-      startMeasure: entry.start,
-      startTime: !entry.start && !autoLoop ? 0 : undefined,
-      endMeasure: entry.end,
-      autoLoop,
+      songId: target.song.id, nonce: Date.now(), startMeasure: target.startMeasure, endMeasure: target.endMeasure,
+      startTime: target.startMeasure ? undefined : 0, autoLoop: Boolean(target.startMeasure),
     });
-    openSong(entry.id, songs, entry, replace);
   }
 
-  function startPlan(plan: RehearsalTargetItem[], replace = false) {
-    const next = prependPlan(rows, plan, songs);
-    if (!next.length) {
-      setPlanError(scheduleFailed ? 'Rehearsal notes unavailable. Try again from Songs.'
-        : plan.length > queueLimit ? 'This plan has too many sections for your queue. Open a section from Songs.'
-        : plan.length ? 'Make room in your queue before starting this plan.'
-        : 'No available songs matched this rehearsal. Choose a song from the library.');
-      if (replace) {
-        const remaining = new URLSearchParams(params);
-        remaining.delete('plan');
-        setParams(remaining, { replace: true });
-      }
-      setView(plan.length ? 'queue' : 'songs');
-      if (compact) setMobileList(true);
-      else setDesktopSidebarOpen(true);
-      return;
-    }
-    updateQueue(next);
-    setView('queue');
-    if (!compact) setDesktopSidebarOpen(true);
-    select(next[0], false, replace);
-  }
-
+  // Older links open a whole rehearsal plan. Start on its first song.
   useEffect(() => {
     if (alumni || !planId || loading || error || !agendaReady) return;
-    const requestedPlan = planId === 'next' ? upcoming : rehearsals.find(item => item.id === planId);
-    startPlan(parseRehearsalTargets(requestedPlan, songs), true);
+    const event = planId === 'next' ? upcoming : rehearsals.find(item => item.id === planId);
+    const [first] = parseRehearsalTargets(event, songs).filter(target => target.song);
+    if (first) openTarget(first, true);
+    else setParams({}, { replace: true });
   }, [alumni, planId, loading, error, agendaReady, upcoming, rehearsals, songs]);
 
   const clearPendingTarget = useCallback(() => {
@@ -394,133 +295,29 @@ function Workspace({
     }
   }, [token, alumni, canManageSongs, upcoming]);
 
-  function showLibrary(tab: 'songs' | 'queue', button: HTMLButtonElement) {
-    setView(tab);
-    opener.current = button;
-    if (compact) setMobileList(true);
-    else {
-      setDesktopSidebarOpen(true);
-      saveSetting('sidebar-open', true);
-    }
-  }
-
-  function closeLibrary() {
-    if (compact) {
-      setMobileList(false);
-    } else {
-      setDesktopSidebarOpen(false);
-      saveSetting('sidebar-open', false);
-    }
-    restoreFocus();
-  }
-
-  const sidebarExpanded = compact ? mobileList : desktopSidebarOpen;
-  const queueShortcut = useRef(select);
-  queueShortcut.current = select;
-  useEffect(() => {
-    if (!rows.length || upload || fullscreen || mobileList) return;
-    function navigate(event: KeyboardEvent) {
-      if (!['[', ']'].includes(event.key) || event.repeat || event.defaultPrevented || event.isComposing ||
-        event.altKey || event.ctrlKey || event.metaKey || document.querySelector('dialog[open], [role=dialog], [role=menu]') ||
-        (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]'))) return;
-      const row = rows[current + (event.key === ']' ? 1 : -1)];
-      if (row) {
-        event.preventDefault();
-        queueShortcut.current(row);
-      }
-    }
-    window.addEventListener('keydown', navigate);
-    return () => window.removeEventListener('keydown', navigate);
-  }, [current, rows, upload, fullscreen, mobileList]);
-
-  // The room takes the open song's color.
-  const bar = useRef<HTMLElement>(null);
-  const songTitle = song?.title;
-  useLayoutEffect(() => {
-    const room = bar.current?.closest<HTMLElement>('.vu-rehearsal');
-    if (songTitle) room?.style.setProperty('--cover', songArt(songTitle).colors.deep);
-    else room?.style.removeProperty('--cover');
-  }, [songTitle]);
-
   return <>
-    <header ref={bar} className="vu-rehearsal-bar" hidden={fullscreen}>
-      <div className="vu-bar-left">
-        {alumni ? <Link to="/media" className="vu-show-list" aria-label="Back to Vocal U Media">
-          <ArrowLeft size={18} aria-hidden="true" /><span>Media</span>
-        </Link> : <button
-          ref={listButton}
-          type="button"
-          className="vu-show-list"
-          aria-controls="vu-library"
-          aria-expanded={sidebarExpanded}
-          aria-label={sidebarExpanded ? 'Hide song library' : 'Show song library'}
-          aria-keyshortcuts="/"
-          title="Song library (/ to search)"
-          onClick={event => sidebarExpanded ? closeLibrary() : showLibrary('songs', event.currentTarget)}
-        >
-          {sidebarExpanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-          <span>Library</span>
-        </button>}
-      </div>
+    <header ref={room} className="vu-rehearsal-bar" hidden={fullscreen}>
+      {alumni && <Link to="/media" className="vu-show-list" aria-label="Back to Vocal U Media"><ArrowLeft size={20} aria-hidden="true" /></Link>}
       <div id="vu-song-slot" />
-      <div className="vu-bar-right">
-        {alumni ? <Link to="/rehearsal" className="vu-room-menu-trigger" aria-label="Song library" title="Song library">
-          <PanelLeftOpen size={18} aria-hidden="true" /><span>Library</span>
-        </Link> : <PracticeMenu
-          name={memberInfo?.name ?? 'Member'} preferredPart={preferredPart} staff={accountStaff}
-          memberView={memberView} busy={accountBusy} onToggleMemberView={onToggleMemberView} onSignOut={onSignOut}
-          rows={rows} current={current} select={select} onOpen={() => setMobileList(false)}
-          openQueue={button => showLibrary('queue', button)} queueOpen={sidebarExpanded && view === 'queue'}
-        />}
-      </div>
+      <RoomMenu songSlot={setMenuSlot} onOpen={() => setPicking(false)} name={alumni ? undefined : memberInfo?.name ?? 'Member'}
+        detail={[memberView ? 'Member preview' : accountStaff ? 'Officer' : '', preferredPart].filter(Boolean).join(' · ')}
+        staff={accountStaff} memberView={memberView} busy={accountBusy} onToggleMemberView={onToggleMemberView} onSignOut={onSignOut} />
     </header>
 
-    {planError && <div role="alert" className="vu-room-warning">
-      <span>{planError}</span>
-      <button type="button" aria-label="Dismiss message" onClick={() => setPlanError('')}><X size={17} /></button>
-    </div>}
-    <div
-      className="vu-rehearsal-workspace"
-      data-alumni={alumni}
-      data-focus={fullscreen}
-      data-list={mobileList}
-      data-sidebar={desktopSidebarOpen ? 'open' : 'closed'}
-    >
-      {!alumni && <>
-        {mobileList && <button type="button" className="vu-list-backdrop" tabIndex={-1} onClick={closeLibrary} aria-label="Close songs" />}
-        <PracticeLibrary
-          songs={songs}
-          selected={song?.id}
-          mobileOpen={mobileList}
-          expanded={sidebarExpanded && !fullscreen}
-          canAddSong={canManageSongs}
-          openSong={openSong}
-          preferredPart={preferredPart}
-          targets={targets}
-          rehearsals={planned}
-          view={view}
-          onView={setView}
-          rows={rows}
-          current={current}
-          update={updateQueue}
-          select={select}
-          startPlan={plan => startPlan(plan)}
-          openUpload={() => { setMobileList(false); setEditingSong(null); setUpload(true); }}
-          onEditSong={canManageSongs ? target => { setMobileList(false); setEditingSong(target); setUpload(true); } : undefined}
-          close={closeLibrary}
-          loading={loading}
-          error={error || (scheduleFailed ? 'Rehearsal notes unavailable.' : '')}
-          reload={() => {
-            if (error) setReload(value => value + 1);
-            if (scheduleFailed && token) void readRehearsals(token).then(list => {
-              setRehearsals(list);
-              setScheduleFailed(false);
-              setPlanError('');
-            }).catch(() => {});
-          }}
-          upcoming={upcoming}
-        />
-      </>}
+    {picking && !alumni && <SongPicker
+      songs={songs} selected={song?.id} upcoming={upcoming} targets={targets} loading={loading}
+      openSong={openSong} openTarget={openTarget} close={closePicker}
+      onAdd={canManageSongs ? () => { setPicking(false); setEditingSong(null); setUpload(true); } : undefined}
+      onEdit={canManageSongs ? target => { setPicking(false); setEditingSong(target); setUpload(true); } : undefined}
+      error={error || (scheduleFailed ? 'Rehearsal notes unavailable.' : '')}
+      reload={() => {
+        if (error) setReload(value => value + 1);
+        if (scheduleFailed && token) void readRehearsals(token).then(list => {
+          setRehearsals(list);
+          setScheduleFailed(false);
+        }).catch(() => {});
+      }} />}
+    <div className="vu-rehearsal-workspace">
       {song ? (
         <Suspense fallback={<RoomOpening stage />}>
         <Player
@@ -535,6 +332,9 @@ function Workspace({
           }}
           memberInfo={effectiveMemberInfo}
           onSelectSong={openSong}
+          onPickSong={alumni ? undefined : () => setPicking(open => !open)}
+          picking={picking}
+          menuSlot={menuSlot}
           onEditSong={canManageSongs ? () => { setEditingSong(song); setUpload(true); } : undefined}
           onPostRecapToSchedule={canManageSongs && upcoming ? postRecapToSchedule : undefined}
           fullscreen={fullscreen}
@@ -548,7 +348,7 @@ function Workspace({
           <h1>Practice</h1>
           {error ? <><p>{error}</p><button type="button" className="vu-outline" onClick={() => setReload(value => value + 1)}>Try again</button></> :
             missingLink ? <><p>This song isn’t in the library anymore.</p>
-              <button className="vu-primary" type="button" onClick={() => { setView('songs'); setDesktopSidebarOpen(true); setMobileList(compact); }}>Choose a song</button></> :
+              <button className="vu-primary" type="button" onClick={() => setPicking(true)}>Choose a song</button></> :
             canManageSongs ? <button type="button" className="vu-primary" onClick={() => setUpload(true)}>Add a song</button> :
             <p>No songs posted yet.</p>}
         </div>

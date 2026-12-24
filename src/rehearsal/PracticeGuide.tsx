@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpenText, LocateFixed, Repeat2, Search, X } from 'lucide-react';
+import { ArrowLeft, BookOpenText, LocateFixed, Repeat2, Search, X } from 'lucide-react';
 import { getLoopRange, type Chart } from './chart';
 import type { LyricSection } from './lyrics';
 
 export function PracticeGuide({
-  chart, sections, measure, seek, setLoop, train, onScrollChange,
+  chart, sections, measure, seek, setLoop, train, back, onScrollChange,
 }: {
+  back?: () => void;
   chart: Chart;
   sections: LyricSection[];
   train?: (first: number, last: number) => void;
@@ -65,6 +66,7 @@ export function PracticeGuide({
   return (
     <div className="vu-lyrics-view" data-large={large}>
       <div className="vu-lyrics-bar">
+        {back && <button type="button" className="vu-lyrics-back" onClick={back}><ArrowLeft size={18} aria-hidden="true" />Score</button>}
         <label className="vu-lyrics-search">
           <Search size={15} />
           <input type="search" aria-label="Search lyrics" placeholder="Find a lyric…"

@@ -1,28 +1,12 @@
+/* The frame the room opens into, drawn before its code arrives. */
 .vu-content-shell:has(.vu-opening) { max-width: none; }
-.vu-opening {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  width: 100%;
-  background: #dfe7f0;
-  font: 400 14px/20px var(--font-body);
-  color: #51606f;
-}
+.vu-opening { display: flex; flex: 1; flex-direction: column; min-height: 0; width: 100%; background: #e9eff6; font: 400 14px/20px var(--font-body); color: #51606f; }
 .vu-opening[data-stage=false] { height: 100dvh; }
 .vu-content-shell > .vu-opening { width: auto; margin-inline: -12px; }
-.vu-opening-top {
-  min-height: 52px;
-  display: flex;
-  align-items: center;
-  padding-inline: 16px;
-  color: white;
-  background: #223b57;
-  font: 400 22px/1.2 'Yearbook Solid', Georgia, serif;
-}
+.vu-opening-top { display: flex; align-items: center; min-height: 56px; padding-inline: 16px; border-bottom: 1px solid #dce4ed; background: white; color: #1b2a3b; font: 600 17px/24px var(--font-body); }
 .vu-opening-paper { display: grid; flex: 1; place-items: center; }
 .vu-opening-paper span { animation: vu-opening-show 160ms 900ms both; }
-.vu-opening-bottom { min-height: 60px; background: #223b57; }
+.vu-opening-bottom { min-height: 64px; border-top: 1px solid #dce4ed; background: white; }
 @keyframes vu-opening-show { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 768px) { .vu-content-shell > .vu-opening { margin-inline: -50px; } }
 @media (prefers-reduced-motion: reduce) { .vu-opening-paper span { animation-duration: 0s; } }

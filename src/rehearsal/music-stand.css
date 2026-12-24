@@ -26,13 +26,12 @@
   position: absolute; inset: 0 0 auto; z-index: 22;
   padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
 }
-.vu-song[data-stand] .vu-score-tools { position: absolute; inset: calc(48px + env(safe-area-inset-top, 0px)) 0 auto; height: 44px; z-index: 14; }
+.vu-song[data-stand] .vu-score-tools { position: absolute; inset: calc(49px + env(safe-area-inset-top, 0px)) 0 auto; height: 44px; z-index: 14; }
 .vu-song[data-stand] > .vu-transport[data-listening] { position: absolute; inset: auto 0 0; }
 .vu-song[data-stand] > .vu-transport[data-listening][hidden] { display: none; }
 .vu-stand-actions { display: flex; flex: none; }
-.vu-stand-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; color: white; }
-.vu-stand-actions button:is(:hover, [aria-pressed=true]) { background: #ffffff29; }
-.vu-stand-actions button:focus-visible { outline-color: white !important; }
+.vu-stand-actions button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--ink); }
+.vu-stand-actions button:is(:hover, [aria-pressed=true]) { background: var(--desk); }
 .vu-stand-actions [aria-expanded] svg { rotate: 180deg; }
 .vu-stand-open {
   position: absolute; z-index: 21; display: grid; place-items: center; width: 44px; height: 44px;
@@ -53,19 +52,12 @@
 .vu-song[data-dark] :is(.vu-score-page, .vu-notation-sheet, .vu-first-sheet) { filter: invert(1) hue-rotate(180deg); }
 .vu-song[data-dark] :is(.vu-stand-progress, .vu-stand-open) { background: #91a8c6; color: #14263a; }
 
-@media (pointer: coarse) { .vu-part-popover .vu-popover-parts { display: grid; grid-template-columns: 1fr 1fr; } }
 
-/* Hearing your part and saying how well you know it */
-.vu-hear, .vu-ready-choices { display: flex; gap: 4px; }
-.vu-hear { padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--edge); }
-.vu-song-head .vu-popover :is(.vu-hear, .vu-ready-choices) button {
-  flex: 1; min-height: 44px; padding: 0 6px; border-radius: 22px; background: var(--desk);
-  color: var(--ink); font: 500 14px/18px var(--font-body);
+/* Hearing your part */
+.vu-hear { display: flex; gap: 4px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--edge); }
+.vu-song-head .vu-popover .vu-hear button {
+  flex: 1; min-height: 40px; padding: 0 6px; border-radius: 10px; background: var(--desk); color: var(--ink); font: 500 14px/18px var(--font-body);
 }
-.vu-song-head .vu-popover :is(.vu-hear, .vu-ready-choices) button[aria-pressed=true] { background: var(--cover); color: white; }
-.vu-song-ready { display: grid; gap: 8px; padding: 4px 0 12px; }
-.vu-song-ready > span { padding-inline: 8px; color: var(--subtle); }
-.vu-song [data-listening] .vu-ask-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.vu-song [data-listening] .vu-ask-ready .vu-ready-choices { margin-left: auto; }
-.vu-song [data-listening] .vu-ask-ready button { min-width: 44px; min-height: 40px; padding: 0 12px; border-radius: 20px; background: #ffffff24; color: white; }
-.vu-song [data-listening] .vu-ask-ready > button { display: grid; place-items: center; padding: 0; background: none; }
+.vu-song-head .vu-popover .vu-hear button[aria-pressed=true] { background: var(--navy); color: white; }
+.vu-song [data-listening] .vu-ask-rating { gap: 8px 12px; padding-bottom: 6px; font-size: 15px; color: var(--text); }
+.vu-song [data-listening] .vu-ask-rating > button { margin-left: auto; }

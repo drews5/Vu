@@ -12,12 +12,9 @@ export function personalMusic(songs: Song[], practice: PracticeData | null) {
     ...normalizeRecentSongs(settings['score-part:recent-songs']),
   ]);
   const recent = [...ids].map(id => songs.find(song => song.id === id)).filter((song): song is Song => !!song);
-  const last = recent[0];
-  const time = last && last.id === settings['last-song'] ? Number(settings['time:' + last.id]) : 0;
   const bookmarks = recent.flatMap(song => normalizeBookmarks(settings['bookmarks:' + song.id]).map(mark => ({
     title: mark.label, song, position: mark.measure ? 'm. ' + mark.measure : formatTime(mark.time),
     path: songPracticeUrl(song, songs) + (mark.measure ? '&m=' + mark.measure : '&t=' + mark.time),
   })));
-  const starred = (song: Song) => settings['star:' + song.id] === true;
-  return { recent, last, position: time > 0 && Number.isFinite(time) ? time : 0, bookmarks, starred };
+  return { last: recent[0], bookmarks };
 }

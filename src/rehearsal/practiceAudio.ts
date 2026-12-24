@@ -1,5 +1,6 @@
 import type { MuseScorePractice } from './museScore';
 import { pianoRoot, velocityGain } from './pianoSamples';
+import { envelopeOf, sustainGain, swellGain } from './swells';
 
 export type PianoSample = { pitch: number; sampleRate: number; data: Float32Array };
 
@@ -27,15 +28,27 @@ function mixPianoNote(target: Float32Array, sample: PianoSample, note: PracticeA
   const attack = Math.max(1, Math.round(.002 * sampleRate));
   const tailFade = Math.max(1, Math.round(.025 * sampleRate));
   const velocity = velocityGain(note.velocity);
+  const envelope = note.swell && envelopeOf(sample.data, sample.sampleRate);
+  let swell = 1;
+  let swellTo = 1;
+  const swellStep = Math.round(.05 * sampleRate);
   for (let i = 0; i < limit; i++) {
     const position = i * stride;
     const index = Math.floor(position);
     const frac = position - index;
     const pcm = sample.data[index] + (sample.data[index + 1] - sample.data[index]) * frac;
+    if (envelope) {
+      if (i % swellStep === 0) {
+        swell = i ? swellTo : 1;
+        const next = note.start + (i + swellStep) / sampleRate;
+        swellTo = swellGain(note, next) * sustainGain(note, envelope, next);
+      }
+    }
+    const shape = swell + (swellTo - swell) * (i % swellStep) / swellStep;
     const attackEnv = Math.min(1, i / attack);
     const releaseEnv = i < count ? 1 : Math.exp((count - i) / decay);
     const sampleEndEnv = Math.min(1, Math.max(0, (sample.data.length - 1 - position) / (tailFade * stride)));
-    target[from + i] += .85 * velocity * pcm * attackEnv * releaseEnv * sampleEndEnv;
+    target[from + i] += .85 * velocity * shape * pcm * attackEnv * releaseEnv * sampleEndEnv;
   }
 }
 

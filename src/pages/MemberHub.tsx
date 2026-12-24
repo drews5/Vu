@@ -1,19 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, ClipboardList, House, Music2, Search, SlidersHorizontal } from 'lucide-react';
+import { Bell, CalendarDays, Headphones, House, Search, SlidersHorizontal } from 'lucide-react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Seo } from '../components/Seo';
 import { resetCatalog } from '../rehearsal/catalog';
 import { defaultPartForMember, isUsageStatsRole } from '../rehearsal/memberPart';
 import {
-  HubError, endSession, passwordSignIn, readHubMdSong, resetPassword,
+  HubError, endSession, passwordSignIn, resetPassword,
   setMemberView, writeHub, type FormBanner, type HubState, type RosterEntry, type RunAction,
 } from '../memberHub/api';
 import { readMemberSession, saveMemberSession, watchSession } from '../memberHub/session';
 import type { HubBootstrap } from '../memberHub/bootstrap';
 import { openHub, useHubData } from '../memberHub/useHubData';
-import { FormsView, OpenForms } from '../memberHub/FormBanners';
+import { ReminderStrip } from '../memberHub/ReminderStrip';
 import { AccountMenu } from '../memberHub/AccountMenu';
-import { openChecklist, useDoneForms } from '../memberHub/formState';
+import { openReminders, useReminders, type Reminders } from '../memberHub/reminders';
+import { useHubSettings } from '../memberHub/hubSettings';
 import { HubHome } from '../memberHub/HubHome';
 import '../styles/member-hub.css';
 import '../memberHub/hub-shell.css';
@@ -22,29 +23,31 @@ const HubDemos = lazy(() => import('../memberHub/Demos').then(m => ({ default: m
 const Rehearsals = lazy(() => import('../memberHub/Rehearsals').then(m => ({ default: m.Rehearsals })));
 const Officers = lazy(() => import('../memberHub/Officers').then(m => ({ default: m.Officers })));
 const UsageStatsCard = lazy(() => import('../memberHub/UsageStatsCard').then(m => ({ default: m.UsageStatsCard })));
+const RemindersPage = lazy(() => import('../memberHub/RemindersPage'));
 const HubSignIn = lazy(() => import('../memberHub/HubSignIn'));
 const HubSearch = lazy(() => import('../memberHub/HubSearch'));
 
-const formsPath = '/s?view=forms';
-const titles = { overview: 'Member Hub', rehearsals: 'Schedule', forms: 'Forms', officers: 'Officer tools', demos: 'Demos' };
-const hubDescription = 'Practice tracks, rehearsal schedule, forms, and member links for Vocal U.';
+const remindersPath = '/s?view=reminders';
+const titles = { overview: 'Member Hub', rehearsals: 'Schedule', reminders: 'Reminders', officers: 'Officer tools', demos: 'Demos' };
+const hubDescription = 'Practice tracks, rehearsal schedule, reminders, and member links for Vocal U.';
 
-function HubNav({ view, officer, forms }: { view: keyof typeof titles; officer: boolean; forms: FormBanner[] }) {
-  const { doneIds } = useDoneForms();
-  const due = openChecklist(forms).filter(form => !doneIds.has(form.id)).length;
+function HubNav({ view, officer, forms, reminders }: {
+  view: keyof typeof titles; officer: boolean; forms: FormBanner[]; reminders: Reminders;
+}) {
+  const due = reminders.ready ? openReminders(forms).filter(form => !reminders.isDone(form.id)).length : 0;
   const links = [
     { view: 'overview', label: 'Home', path: '/s', Icon: House },
     { view: 'rehearsals', label: 'Schedule', path: '/s?view=rehearsals', Icon: CalendarDays },
-    { view: 'practice', label: 'Practice', path: '/rehearsal', Icon: Music2 },
-    { view: 'forms', label: 'Forms', path: formsPath, Icon: ClipboardList },
+    { view: 'practice', label: 'Practice', path: '/rehearsal', Icon: Headphones },
+    { view: 'reminders', label: 'Reminders', path: remindersPath, Icon: Bell },
     ...(officer ? [{ view: 'officers', label: 'Officers', path: '/s?view=officers', Icon: SlidersHorizontal }] : []),
   ];
   return <nav className="vh-navigation" aria-label="Member navigation">
     {links.map(({ view: key, label, path, Icon }) => <Link key={key} to={path}
-      aria-description={key === 'forms' && due ? due + ' to complete' : undefined}
+      aria-description={key === 'reminders' && due ? due + ' to do' : undefined}
       aria-current={(view === 'demos' ? 'officers' : view) === key ? 'page' : undefined}>
-      <Icon size={22} strokeWidth={1.75} aria-hidden="true" />{label}
-      {key === 'forms' && due > 0 && <b className="vh-badge" aria-hidden="true">{due}</b>}
+      <Icon size={20} strokeWidth={1.75} aria-hidden="true" />{label}
+      {key === 'reminders' && due > 0 && <b className="vh-badge" aria-hidden="true">{due}</b>}
     </Link>)}
   </nav>;
 }
@@ -73,7 +76,7 @@ export function MemberHub() {
   const rawView = query.get('view');
   const view = rawView === 'demos' && officer ? 'demos'
     : rawView === 'rehearsals' ? 'rehearsals'
-    : (rawView === 'forms' || rawView === 'voting') ? 'forms'
+    : (rawView === 'reminders' || rawView === 'forms' || rawView === 'voting') ? 'reminders'
     : rawView === 'officers' && officer ? 'officers' : 'overview';
 
   const handleError = useCallback((problem: unknown) => {
@@ -88,9 +91,11 @@ export function MemberHub() {
   }, []);
 
   const {
-    songs, rehearsals, practice, events, forms, liveNotice, recommended: mdRecommended, setMdRecommended,
-    setRehearsals, loadingSongs, failed, failedLabels, retryData, invalidateAccount,
+    songs, rehearsals, practice, events, forms, liveNotice,
+    setRehearsals, setForms, loadingSongs, failed, failedLabels, retryData, invalidateAccount,
   } = useHubData(hub && !forRehearsal ? code : '', seed, forRehearsal ? 'signin' : view, working, setHub, handleError);
+  const settings = useHubSettings(code, practice, failed.includes('practice'));
+  const reminders = useReminders(settings);
   useEffect(() => watchSession(code), [code]);
   const tool = query.get('tool');
   useEffect(() => {
@@ -150,10 +155,10 @@ export function MemberHub() {
     setBusy(false);
   }
 
-  async function signIn(member: RosterEntry, password: string, setup: string) {
+  async function signIn(member: RosterEntry, password: string) {
     if (!begin()) return false;
     try {
-      const token = await passwordSignIn(member, password, setup);
+      const token = await passwordSignIn(member, password);
       // Keep the successful login if the following snapshot times out. Retry
       // can resume the same session without repeating a password setup.
       setCode(token);
@@ -211,19 +216,6 @@ export function MemberHub() {
     finally { finish(); }
   }
 
-  async function handleSetMdRecommended(songId: string) {
-    if (!code || !officer) return;
-    const picked = songs.find(s => s.id === songId);
-    if (!picked || !begin()) return;
-    try {
-      const result = await readHubMdSong(code, 'recommend', picked.id, { songTitle: picked.title });
-      setMdRecommended(result.recommendedSong);
-    } catch (problem) {
-      if (problem instanceof HubError && problem.code === 'PT401') handleError(problem);
-      else setError('The director pick didn’t save. Try again.');
-    } finally { finish(); }
-  }
-
   const run: RunAction = async (...action) => {
     if (!begin()) throw new Error('Another action is in progress.');
     try {
@@ -266,10 +258,10 @@ export function MemberHub() {
             <Link to="/" aria-label="Vocal U website">Vocal U</Link>
             {view === 'overview' && <h1>{titles[view]}</h1>}
           </div>
-          <HubNav view={view} officer={officer} forms={forms ?? []} />
+          <HubNav view={view} officer={officer} forms={forms ?? []} reminders={reminders} />
           <button type="button" className="vh-find" onClick={() => setSearching(true)}
             aria-label="Search the hub" aria-keyshortcuts="Control+K Meta+K /" aria-haspopup="dialog">
-            <Search size={18} strokeWidth={1.5} aria-hidden="true" /><span>Search</span><kbd>/</kbd>
+            <Search size={18} strokeWidth={1.75} aria-hidden="true" /><span>Search</span>
           </button>
           <AccountMenu name={hub.member.name} staff={staff} detectedPart={activePart}
             memberView={memberView} busy={busy} onToggleMemberView={() => void toggleMemberView()} onSignOut={signOut} />
@@ -280,7 +272,9 @@ export function MemberHub() {
           {memberView && <div className="vh-preview"><span>Member preview on</span>
             <button type="button" disabled={busy} onClick={() => void toggleMemberView()}>Exit preview</button>
           </div>}
-          {view === 'overview' && <OpenForms token={code} initialForms={forms} initialLiveNotice={liveNotice} />}
+          {view === 'overview' && <ReminderStrip key={hub.member.id} token={code} forms={forms} onForms={setForms}
+            initialLiveNotice={liveNotice} reminders={reminders} />}
+          {settings.failed && <p className="vu-hub-error" role="alert">That didn’t save. Check your connection and try again.</p>}
           {error && <div className="vu-hub-banner" role="alert">{error}</div>}
           {failed.length > 0 && (
             <div className="vu-hub-banner vu-hub-retry" role="alert">
@@ -289,12 +283,10 @@ export function MemberHub() {
             </div>
           )}
           <Suspense fallback={<SectionLoading />}>
-            {view === 'overview' && <HubHome token={code}
-              songs={songs} rehearsals={rehearsals} practice={practice} events={events}
-              activePart={activePart || 'Full'} recommended={mdRecommended} resources={hub.resources}
-              loadingSongs={loadingSongs} failed={failed} officer={officer} busy={busy}
-              onSetRecommended={handleSetMdRecommended} />}
-            {view === 'forms' && <FormsView token={code} officer={officer} initialForms={forms} />}
+            {view === 'overview' && <HubHome songs={songs} rehearsals={rehearsals} events={events}
+              resources={hub.resources} settings={settings} loadingSongs={loadingSongs} failed={failed} officer={officer} />}
+            {view === 'reminders' && <RemindersPage key={hub.member.id + ':' + officer} token={code} officer={officer}
+              forms={forms} onForms={setForms} reminders={reminders} />}
             {view === 'rehearsals' && (
               <Rehearsals focusDay={query.get('day') ?? undefined} token={code} songs={songs}
                 items={rehearsals} onItemsChange={setRehearsals} events={events} />
@@ -319,7 +311,7 @@ export function MemberHub() {
                   </nav>
                   <div className="vh-officer-links">
                     <Link to="/rehearsal?upload=1">Upload song</Link>
-                    <Link to={formsPath}>Manage forms</Link>
+                    <Link to={remindersPath}>Manage reminders</Link>
                     <Link to="/s?view=demos">Demos</Link>
                   </div>
                 </div>
@@ -337,7 +329,7 @@ export function MemberHub() {
       </div>
       {searching && <Suspense fallback={null}>
         <HubSearch officer={officer} songs={songs} rehearsals={rehearsals ?? []}
-          resources={hub.resources} practice={practice} close={() => setSearching(false)} />
+          resources={hub.resources} practice={practice} favorite={song => settings.get('star:' + song.id) === true} close={() => setSearching(false)} />
       </Suspense>}
     </div>
   );

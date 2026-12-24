@@ -17,16 +17,6 @@
 @media (pointer: coarse) {
   .vu-song :is(.vu-transport[data-listening], .listen-menu, .listen-drill, .listen-recording) { --control: 44px; }
 }
-/* The player is the back cover: the same controls on navy. */
-.vu-song .vu-transport[data-listening] {
-  --paper: var(--cover);
-  --quiet: #ffffff1f;
-  --text: #fff;
-  --secondary: #d3deea;
-  --muted: #9fb3c9;
-  --rule: #ffffff3d;
-  --action: #fff;
-}
 .vu-song :is([data-listening],.listen-drill,.listen-recording) :is(button,select,input) {
   color: inherit;
   font: inherit;
@@ -88,20 +78,21 @@
   column-gap: 16px;
   padding: 8px 16px max(8px, env(safe-area-inset-bottom));
   z-index: 20;
+  border-top: 1px solid var(--rule);
 }
 .vu-song .vu-transport[data-listening][data-settings-open] { z-index: 23; }
 .vu-song .vu-transport[data-listening] > .vu-play {
   grid-column: 1;
-  color: var(--cover);
+  color: white;
   padding: 0;
   min-height: 44px;
   min-width: 44px;
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: white;
+  background: var(--action);
 }
-.vu-song .vu-transport[data-listening] > .vu-play:hover:not(:disabled) { color: var(--cover); background: var(--blue-light); }
+.vu-song .vu-transport[data-listening] > .vu-play:hover:not(:disabled) { color: white; background: var(--cover); }
 .vu-song .vu-transport[data-listening] > .vu-play:focus-visible { outline-offset: 2px; }
 .vu-song .vu-transport[data-listening] > .vu-play:disabled { background: var(--muted); }
 .listen-tools, .listen-tools :is(.vu-play-tools,.vu-play-group) { display: flex; align-items: center; gap: 4px; position: static; }
@@ -131,7 +122,25 @@
 .vu-song [data-listening] .listen-tools :is(.vu-play-tools,.vu-play-group) > button:is([data-looping=true],[aria-expanded=true]) {
   color: var(--action); background: var(--quiet);
 }
-.vu-song [data-listening] .listen-tools .vu-play-group > button.listen-loop[data-looping=true] { background: var(--vocal); color: #14263a; }
+.vu-song [data-listening] .listen-tools .vu-play-group > button.listen-loop[data-looping=true] { background: var(--action); color: white; }
+/* Volume opens over its own button. The middle of the slider is normal. */
+.listen-volume { position: relative; }
+.vu-song [data-listening] .listen-volume > button { color: var(--text); padding: 0 8px; }
+.vu-song [data-listening] .listen-volume > button[aria-expanded=true] { background: var(--quiet); }
+.listen-volume-panel {
+  position: absolute; bottom: calc(100% + 14px); right: -88px; display: flex; align-items: center; gap: 8px;
+  width: min(300px, calc(100cqi - 16px)); padding: 6px 14px 6px 6px; border: 1px solid var(--rule); border-radius: 14px;
+  background: white; box-shadow: 0 12px 32px #1b2a3b24;
+}
+.listen-volume-slide { position: relative; display: flex; flex: 1; min-width: 0; }
+.listen-volume-slide::before { content: ''; position: absolute; left: 50%; top: 50%; width: 2px; height: 14px; translate: -50% -50%; border-radius: 1px; background: #a9b8c8; }
+.vu-song [data-listening] .listen-volume-slide input[type=range] {
+  position: relative; appearance: none;
+  background: linear-gradient(to right,var(--action) 0 var(--progress),#d3dde8 var(--progress) 100%) center / 100% 4px no-repeat;
+}
+.listen-volume-slide input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; background: var(--action); border-radius: 50%; }
+.listen-volume-slide input::-moz-range-thumb { width: 18px; height: 18px; background: var(--action); border: none; border-radius: 50%; }
+.listen-volume-panel output { flex: none; min-width: 48px; text-align: right; font-weight: 600; }
 .listen-progress { grid-column: 2; display: grid; align-items: center; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; color: var(--secondary); }
 .listen-progress > span { font-size: 13px; }
 .listen-strip { position: relative; display: flex; align-items: center; height: 40px; }
@@ -139,10 +148,10 @@
   appearance: none;
   position: relative;
   z-index: 2;
-  background: linear-gradient(to right,var(--text) 0 var(--progress),var(--rule) var(--progress) 100%) center / 100% 4px no-repeat;
+  background: linear-gradient(to right,var(--action) 0 var(--progress),var(--rule) var(--progress) 100%) center / 100% 4px no-repeat;
 }
-.listen-strip input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; background: var(--text); border-radius: 50%; }
-.listen-strip input::-moz-range-thumb { width: 12px; height: 12px; background: var(--text); border-radius: 50%; border: none; }
+.listen-strip input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; background: var(--action); border-radius: 50%; }
+.listen-strip input::-moz-range-thumb { width: 14px; height: 14px; background: var(--action); border-radius: 50%; border: none; }
 .listen-section,.listen-span { position: absolute; pointer-events: none; top: 16px; bottom: 16px; }
 .listen-section { width: 1px; background: var(--muted); }
 .listen-span { background: #91a8c69e; top: 13px; bottom: 13px; border-radius: 3px; }
@@ -182,11 +191,7 @@
   .listen-progress { grid-template-columns: auto minmax(0,1fr); font-size: 12px; }
   .listen-progress > span:last-child { display: none; }
 }
-@container stage (max-width: 460px) {
-  .listen-tools:has(.listen-pitch) .listen-speed { display: none !important; }
-}
 @container stage (max-width: 364px) {
-  .listen-tools .listen-speed { display: none !important; }
   .listen-progress { grid-template-columns: 1fr; }
   .listen-progress > span { display: none; }
 }
@@ -197,7 +202,7 @@
   background: var(--paper);
   overflow: hidden;
   padding: 0;
-  box-shadow: 0 8px 24px #00000012;
+  box-shadow: 0 12px 32px #1b2a3b24;
 }
 .listen-menu {
   position: absolute;

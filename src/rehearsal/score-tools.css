@@ -193,18 +193,21 @@
 .vu-score > .vu-corner-left-bar:has([data-drawing]) .vu-corner-page-wrap { display: none; }
 
 /* Actions are anchored to the selected measure. Notes get a readable line. */
-.vu-measure-pill-wrap { width: max-content; z-index: 11; }
+.vu-measure-pill-wrap { --pill: 32px; width: max-content; z-index: 11; padding: 2px; border-radius: 10px; }
+@media (pointer: coarse) { .vu-measure-pill-wrap { --pill: 40px; } }
+.vu-score .vu-measure-pill-wrap.vu-measure-pill-wrap button { min-width: var(--pill); width: var(--pill); min-height: var(--pill); padding: 0; }
+.vu-score .vu-measure-pill-wrap .vu-md-mark-grid button { width: auto; padding-inline: 6px; }
 .vu-measure-pill,
 .vu-md-mark-grid { justify-content: center; flex-wrap: wrap; }
-.vu-measure-pill-label { padding-inline: 8px; font-weight: 500; }
+.vu-measure-pill-label { padding-inline: 8px 4px; font-weight: 600; }
 .vu-measure-pill-note,
 .vu-measure-pill-md {
-  padding: 4px 8px;
+  padding: 0 8px 4px;
   max-width: 320px;
   color: var(--subtle);
   overflow-wrap: anywhere;
 }
-.vu-score .vu-measure-note-form input { width: min(192px, 40cqi); }
+.vu-score .vu-measure-note-form input { width: min(192px, 40cqi); height: var(--pill); }
 .vu-md-mark-grid { max-width: 328px; border-top: 1px solid var(--edge); }
 .vu-drag-loop-badge,
 .vu-score button.vu-resume-follow {
