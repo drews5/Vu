@@ -199,8 +199,52 @@
       "destination": "/alumni/all-for-us/index.html"
     },
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "source": "/program",
+      "destination": "/program/index.html"
+    },
+    {
+      "source": "/program/",
+      "destination": "/program/index.html"
+    },
+    {
+      "source": "/event/icca-quarterfinal-2025",
+      "destination": "/event/icca-quarterfinal-2025/index.html"
+    },
+    {
+      "source": "/event/winter-showcase-2025",
+      "destination": "/event/winter-showcase-2025/index.html"
+    },
+    {
+      "source": "/event/icca-quarterfinal-2026",
+      "destination": "/event/icca-quarterfinal-2026/index.html"
+    },
+    {
+      "source": "/event/night-songs",
+      "destination": "/event/night-songs/index.html"
+    },
+    {
+      "source": "/event/ichsa-quarterfinal-4-2026",
+      "destination": "/event/ichsa-quarterfinal-4-2026/index.html"
+    },
+    {
+      "source": "/event/the-mix-2026",
+      "destination": "/event/the-mix-2026/index.html"
+    },
+    {
+      "source": "/event/minnesota-state-fair-2026",
+      "destination": "/event/minnesota-state-fair-2026/index.html"
+    },
+    {
+      "source": "/event/umn-homecoming-2026",
+      "destination": "/event/umn-homecoming-2026/index.html"
+    },
+    {
+      "source": "/event/icca-quarterfinal-2027",
+      "destination": "/event/icca-quarterfinal-2027/index.html"
+    },
+    {
+      "source": "/event/:slug",
+      "destination": "/event-details.html"
     }
   ]
 }

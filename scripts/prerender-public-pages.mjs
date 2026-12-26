@@ -1,5 +1,8 @@
+import 'dotenv/config';
 import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { createServer } from 'vite';
 
 const siteUrl = 'https://www.vocalu.org';
 const buildDir = resolve('build');
@@ -10,6 +13,36 @@ const siteContent = JSON.parse(await readFile(resolve('src/data/siteContent.json
 const sing = JSON.parse(await readFile(resolve('src/data/sing.json'), 'utf8'));
 const repertoire = JSON.parse(await readFile(resolve('src/data/repertoire.json'), 'utf8'));
 const showcase = JSON.parse(await readFile(resolve('src/data/currentShowcase.json'), 'utf8'));
+
+// Every event gets its own HTML file so shared links show the event itself.
+// The live list is used when the build can reach it, with a saved copy as backup.
+async function loadEvents() {
+  const snapshot = JSON.parse(await readFile(resolve('scripts/event-snapshot.json'), 'utf8'));
+  const { VITE_SUPABASE_URL: url, VITE_SUPABASE_ANON_KEY: key } = process.env;
+  if (!url || !key) return snapshot;
+  try {
+    const response = await fetch(
+      `${url}/rest/v1/events?select=slug,title,date,display_time,location,address,description&slug=not.is.null&order=date.asc`,
+      { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(8_000) },
+    );
+    if (!response.ok) throw new Error(`Supabase returned ${response.status}`);
+    const rows = await response.json();
+    return rows.length ? rows : snapshot;
+  } catch (error) {
+    console.warn(`Using saved events because live fetch failed: ${String(error)}`);
+    return snapshot;
+  }
+}
+
+// Reuse the site's own date, time and wording rules.
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
+const eventRules = await vite.ssrLoadModule('/src/utils/eventRoutes.ts');
+await vite.close();
+const events = eventRules.mergeWithLocalEvents(await loadEvents())
+  // The current showcase, auditions and spring showcase have pages of their own.
+  .filter(({ slug }) => /^[a-z0-9-]+$/.test(slug)
+    && eventRules.getEventPath(slug) === `/event/${slug}`
+    && slug !== eventRules.springShowcaseSlug);
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -26,6 +59,17 @@ const faqHtml = `<section><h2>FAQs</h2>${siteContent.faqs.map(({ question, answe
 ).join('')}</section>`;
 const bookingHtml = `<section id="booking"><h2>${escapeHtml(siteContent.booking.heading)}</h2><p>${escapeHtml(siteContent.booking.description)}</p><p>${escapeHtml(siteContent.booking.details)}</p><p>${link('mailto:vocalu@umn.edu?subject=Booking%20Vocal%20U', 'Email Us')}</p></section>`;
 const showcaseSchedule = `<p><time datetime="${escapeHtml(showcase.date)}">${escapeHtml(showcase.dateLabel)}</time> · ${escapeHtml(showcase.display_time)} CT<br>${escapeHtml(showcase.location)}</p>`;
+
+const eventImageSizes = {
+  'icca-quarterfinal-2025': [1200, 630],
+  'icca-quarterfinal-2026': [1200, 630],
+  'icca-quarterfinal-2027': [1200, 630],
+  'ichsa-quarterfinal-4-2026': [1200, 630],
+  'minnesota-state-fair-2026': [482, 253],
+  'night-songs': [720, 378],
+  'umn-homecoming-2026': [607, 319],
+  'winter-showcase-2025': [1200, 630],
+};
 
 const pages = [
   {
@@ -182,9 +226,57 @@ const pages = [
     heading: 'Auditions',
     content: `<p>Fall 2026 auditions have wrapped up and we welcomed 9 new voices to our 2026–27 ensemble! Auditions for Fall 2027 will open in August at the University of Minnesota.</p><p>${link('/contact', 'Contact Vocal U')} or follow ${link('https://www.instagram.com/vocal_u', '@vocal_u on Instagram')} for updates.</p>`,
   },
+  {
+    path: '/program',
+    hideFromNav: true,
+    title: 'Winter Showcase Program | Vocal U A Cappella',
+    description: 'Read the Vocal U Winter Showcase 2026 program.',
+    heading: 'Winter Showcase Program',
+    content: `<p>${link('/program.pdf', 'Open the program PDF')}</p>`,
+  },
+  ...events.map((event) => {
+    const date = eventRules.getEventDatePresentation(event.slug, new Date(event.date)).full;
+    const time = eventRules.getEventDisplayTime(event.slug, event.display_time || '');
+    const description = eventRules.getEventDescription(event.slug, event.description || '').replace(/\s+/g, ' ').trim();
+    const summary = `${date} at ${event.location}. ${description}`;
+    const image = `/og/${event.slug}.jpg`;
+    const size = eventImageSizes[event.slug];
+    return {
+      path: `/event/${event.slug}`,
+      hideFromNav: true,
+      title: `${event.title} | Vocal U Events`,
+      description: summary.length > 200 ? `${summary.slice(0, 197).trimEnd()}...` : summary,
+      heading: event.title,
+      content: `<p>${escapeHtml(date)} · ${escapeHtml(time)}<br>${escapeHtml(event.location)}<br>${escapeHtml(event.address || '')}</p><p>${escapeHtml(description)}</p>`,
+      ...(size && existsSync(resolve(buildDir, image.slice(1))) ? { image, imageWidth: size[0], imageHeight: size[1] } : {}),
+    };
+  }),
+  // Events added after the last build still open. The page fills in its own details.
+  {
+    path: '/event-details',
+    file: 'event-details.html',
+    hideFromNav: true,
+    template: true,
+    title: 'Event | Vocal U A Cappella',
+    description: 'Details for a Vocal U performance, showcase, or appearance.',
+    heading: 'Vocal U event',
+    content: `<p>${link('/events', 'See all events')}</p>`,
+  },
+  // Vercel sends this file with a real 404 status when nothing else matches.
+  {
+    path: '/404',
+    file: '404.html',
+    hideFromNav: true,
+    template: true,
+    noindex: true,
+    title: 'Page Not Found | Vocal U A Cappella',
+    description: 'The page you requested could not be found on the Vocal U website.',
+    heading: 'Page not found',
+    content: `<p>${link('/', 'Back to home')}</p>`,
+  },
 ];
 
-const navigation = pages.filter((page) => !page.noindex && page.path !== showcase.path).map(({ path, heading }) => link(path, heading)).join(' · ');
+const navigation = pages.filter((page) => !page.noindex && !page.hideFromNav && page.path !== showcase.path).map(({ path, heading }) => link(path, heading)).join(' · ');
 const fallbackStyles = `<style>
   [data-vu-prerender] { display: none; color: #fff; }
   .vu-prerender-visible [data-vu-prerender] { display: block; color: #2B4C6F; }
@@ -194,6 +286,8 @@ const fallbackStyles = `<style>
 // Start only the route and the shared modules it imports on every visit.
 // The full Supabase SDK is loaded on demand for realtime features.
 const assets = await readdir(resolve(buildDir, 'assets'));
+// Matches the <source> in src/pages/Home.tsx.
+const PHONE_HERO = '(max-width: 767px) and (max-aspect-ratio: 1/1)';
 const memberModules = ['usage', 'supabaseConfig'];
 function preloadEntries(path) {
   const alumni = path === '/alumni/all-for-us';
@@ -209,6 +303,14 @@ function preloadEntries(path) {
       ? `<link rel="modulepreload" crossorigin href="/assets/${file}" />`
       : `<link rel="preload" as="style" crossorigin href="/assets/${file}" />`)
   );
+  if (path === '/') {
+    // Start the main photo with the page instead of after the code has run.
+    for (const [name, media] of [['hero-mobile', PHONE_HERO], ['hero-desktop', `not all and ${PHONE_HERO}`]]) {
+      const file = assets.find(asset => asset.startsWith(`${name}-`));
+      if (!file) throw new Error(`Missing ${name} photo in the build`);
+      entries.push(`<link rel="preload" as="image" href="/assets/${file}" media="${media}" fetchpriority="high" />`);
+    }
+  }
   if (alumni) entries.push('<link rel="preload" as="image" href="/practice/all-for-us/opening-v1.png" fetchpriority="high" />');
   return entries.join('\n');
 }
@@ -252,11 +354,18 @@ for (const page of pages) {
       .replace(/<meta property="og:image:height" content="[^"]*" \/>/, `<meta property="og:image:height" content="${page.imageHeight}" />`)
       .replace(/<meta property="twitter:image" content="[^"]*" \/>/, `<meta property="twitter:image" content="${imageUrl}" />`);
   }
+  if (page.template) {
+    // One file answers for many addresses, so it can't claim to be any of them.
+    html = html
+      .replace(/<link rel="canonical" href="[^"]*" \/>\n?/, '')
+      .replace(/<meta property="(?:og|twitter):url" content="[^"]*" \/>\n?/g, '');
+    if (!page.noindex) html = html.replace(/<meta name="robots" content="[^"]*" \/>\n?/, '');
+  }
   if (page.schema) {
     const schema = JSON.stringify(page.schema).replace(/</g, '\\u003c');
     html = html.replace('</head>', `<script type="application/ld+json">${schema}</script>\n</head>`);
   }
-  const output = page.path === '/' ? resolve(buildDir, 'index.html') : resolve(buildDir, page.path.slice(1), 'index.html');
+  const output = page.file ? resolve(buildDir, page.file) : page.path === '/' ? resolve(buildDir, 'index.html') : resolve(buildDir, page.path.slice(1), 'index.html');
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, html, 'utf8');
 }

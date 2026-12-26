@@ -316,7 +316,7 @@ export function EventDetail({ showcase = false }: { showcase?: boolean }) {
                                         </span>
                                     </button>
                                 </div>
-                                <h1 className="text-[#2B4C6F] mb-4 leading-tight" style={{ ...fontYearbook, fontSize: 'clamp(40px, 8vw, 72px)' }}>
+                                <h1 className="text-[#2B4C6F] mb-4 leading-tight" style={{ ...fontYearbook, fontSize: 'max(min(10vw, 40px), min(8vw, 72px))' }}>
                                     {event.title}
                                 </h1>
                                 <div className="flex flex-wrap gap-6 text-[#2B4C6F]/75" style={fontBody}>

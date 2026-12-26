@@ -10,7 +10,7 @@ export function NotFound() {
     const missingPath = typeof window !== 'undefined' ? window.location.pathname : '/404';
 
     return (
-        <PageTransition className="min-h-[80vh] flex items-center justify-center px-4 overflow-hidden relative">
+        <PageTransition className="min-h-[80vh] flex items-center justify-center px-4 py-12 overflow-hidden relative">
             <Seo
                 title="Page Not Found"
                 description="The page you requested could not be found on the Vocal U website."
@@ -55,7 +55,7 @@ export function NotFound() {
                 >
                     <div className="relative inline-block">
                         <motion.h1
-                            style={{ ...fontYearbook, fontSize: 'clamp(120px, 20vw, 200px)', lineHeight: '0.8' }}
+                            style={{ ...fontYearbook, fontSize: 'clamp(120px, 20vw, 200px)', lineHeight: '1' }}
                             className="text-[#2B4C6F]/10 select-none"
                         >
                             404

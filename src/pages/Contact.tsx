@@ -195,7 +195,7 @@ export function Contact() {
                             Interested in joining?
                         </h2>
                         <p className="mb-6 leading-relaxed" style={{ ...fontBody, fontSize: '16px', lineHeight: '1.7' }}>
-                            We hold auditions at the beginning of each semester. Follow us on social media to stay
+                            We hold auditions at the start of each fall semester. Follow us on social media to stay
                             updated on audition dates and other opportunities to get involved!
                         </p>
                         <motion.div whileHover={{ x: 6 }} whileTap={{ scale: 0.97 }} className="inline-block">

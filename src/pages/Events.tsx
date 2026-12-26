@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { loadSupabase } from '../utils/loadSupabase';
-import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
+import { getEventCardImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
 import {
   getEventDatePresentation,
   getEventDescription,
@@ -67,7 +67,7 @@ function formatEvent(row: EventRow): Event {
         location: row.location,
         address: row.address,
         description: getEventDescription(row.slug, row.description),
-        image: getEventImage(row.slug, row.image_url),
+        image: getEventCardImage(row.slug, row.image_url),
         status: isListedEventUpcoming(row.slug, fullDate) ? 'Upcoming' : 'Previous',
         fullDate,
     };

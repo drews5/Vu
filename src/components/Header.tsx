@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { Facebook, Instagram, Menu, X, Youtube } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useLocation } from 'react-router-dom';
-import logoImage from '../assets/d4630c01b543cc75980f0b293230859d29654fbb.png';
+import logoImage from '../assets/logo-mark.webp';
 import { fontYearbook } from '../styles/fonts';
 
 const TikTokIcon = memo(function TikTokIcon({ className }: { className?: string }) {
@@ -29,6 +29,19 @@ const navItems = [
   { name: 'Events', path: '/events' },
   { name: 'Contact', path: '/contact' },
 ];
+
+// The phone bar names the page itself, not the menu group it sits under.
+const pageNames: Record<string, string> = {
+  '/': 'Home',
+  '/about': 'About',
+  '/members': 'Members',
+  '/media': 'Media',
+  '/donate': 'Donate',
+  '/auditions': 'Auditions',
+  '/events': 'Events',
+  '/contact': 'Contact',
+  '/program': 'Program',
+};
 
 const socialLinks = [
   { href: 'https://www.instagram.com/vocal_u', label: 'Instagram', Icon: Instagram },
@@ -134,9 +147,10 @@ export function Header() {
     location.pathname.startsWith('/event/') ||
     location.pathname === '/events/showcase';
   const isSolid = isScrolled || isHomeHeroContained || location.pathname !== '/';
+  const currentPath = location.pathname.replace(/\/$/, '') || '/';
   const currentPage =
-    navItems.find((item) => location.pathname === item.path)?.name ||
-    (location.pathname.replace(/\/$/, '') === '/program' ? 'Program' : isAboutActive ? 'About' : isEventsActive ? 'Events' : 'Menu');
+    pageNames[currentPath] ||
+    (isEventsActive ? 'Events' : 'Menu');
 
   return (
     <>
@@ -151,7 +165,7 @@ export function Header() {
             layout
             className={`pointer-events-auto relative z-20 w-full rounded-[20px] border px-5 py-3 transition-[background-color,border-color] duration-200 lg:px-8 ${
               isSolid
-                ? 'border-white/45 bg-[#8FA8C8]/95 shadow-[0_6px_18px_rgba(43,76,111,0.1)]'
+                ? 'border-white/45 bg-[#486488] shadow-[0_6px_18px_rgba(43,76,111,0.1)]'
                 : 'border-transparent bg-transparent shadow-none'
             }`}
           >
@@ -186,7 +200,7 @@ export function Header() {
                               type="button"
                               onClick={() => setAboutDropdownOpen((open) => !open)}
                               onFocus={() => setAboutDropdownOpen(true)}
-                              className={`whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
+                              className={`whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/90 hover:text-white'}`}
                               style={{ ...fontYearbook, fontSize: 'clamp(15px, 1.65vw, 22px)', letterSpacing: '0.05em' }}
                               aria-expanded={aboutDropdownOpen}
                               aria-haspopup="menu"
@@ -226,7 +240,7 @@ export function Header() {
                         ) : (
                           <Link
                             to={item.path}
-                            className={`block whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/80 hover:text-white'}`}
+                            className={`block whitespace-nowrap py-2 transition-colors duration-150 ${active ? 'text-white' : 'text-white/90 hover:text-white'}`}
                             style={{ ...fontYearbook, fontSize: 'clamp(15px, 1.65vw, 22px)', letterSpacing: '0.05em' }}
                             aria-current={active ? 'page' : undefined}
                           >
@@ -265,7 +279,7 @@ export function Header() {
               <span>Enjoying the show? Support Vocal U!</span><span className="shrink-0">Donate ↗</span>
             </a>
           )}
-          <div className="pointer-events-auto relative z-20 overflow-hidden rounded-[18px] border border-white/45 bg-[#8FA8C8] px-5 py-[6px] shadow-[0_6px_18px_rgba(43,76,111,0.1)]">
+          <div className="pointer-events-auto relative z-20 overflow-hidden rounded-[18px] border border-white/45 bg-[#486488] px-5 py-[6px] shadow-[0_6px_18px_rgba(43,76,111,0.1)]">
             <div className={`flex items-center justify-between ${mobileMenuOpen ? 'gap-4 border-b border-white/20 pb-4' : 'gap-3'}`}>
               <Link to="/" className="flex shrink-0 items-center" onClick={closeMobileMenu} aria-label="Vocal U home">
                 <img src={logoImage} alt="Vocal U" className="h-8 w-auto" loading="lazy" />
@@ -276,7 +290,7 @@ export function Header() {
                   className="min-w-0 flex-1 truncate px-2 text-center text-[22px] text-white/95"
                   onClick={() => setMobileMenuOpen(true)}
                   style={{ ...fontYearbook, letterSpacing: '0.05em' }}
-                  aria-label="Open navigation menu"
+                  aria-label={`${currentPage}, open navigation menu`}
                 >
                   {currentPage}
                 </button>
@@ -299,7 +313,8 @@ export function Header() {
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
                   transition={{ duration: 0.2, ease: 'easeOut' }}
-                  className="max-h-[78svh] overflow-y-auto px-4"
+                  data-nav-panel
+                  className="max-h-[min(78svh,calc(100svh-100px))] overflow-y-auto overscroll-contain px-4"
                 >
                   <nav className="mt-4 flex flex-col gap-1" aria-label="Mobile navigation">
                     {navItems.map((item) =>

@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { ExploreMore } from '../components/ExploreMore';
 import { Heart, Star } from 'lucide-react';
-import logoImage from '../assets/d4630c01b543cc75980f0b293230859d29654fbb.png';
+import logoImage from '../assets/logo-mark.webp';
 import { Seo, toAbsoluteUrl } from '../components/Seo';
 import { fontBody, fontYearbook } from '../styles/fonts';
 
@@ -85,7 +85,7 @@ export function Donate() {
                     </div>
                 </motion.div>
                 {/* Givebutter Embed Container (Left on Desktop, MIDDLE on Mobile) */}
-                <motion.div variants={childVariants} className="order-2 lg:order-1 lg:col-span-7 lg:row-span-2 bg-white overflow-hidden relative flex flex-col border border-gray-100 min-h-[580px] md:min-h-[800px] w-full" style={{ borderRadius: '16px' }}>
+                <motion.div variants={childVariants} className="order-2 lg:order-1 lg:col-span-7 lg:row-span-2 bg-white overflow-hidden relative flex flex-col border border-gray-100 min-h-[840px] md:min-h-[800px] w-full" style={{ borderRadius: '16px' }}>
                     <div className="p-4 bg-gray-50 border-b flex justify-between items-center">
                         <span className="text-[#2B4C6F] font-bold text-sm" style={fontBody}>Givebutter Secure Donation</span>
                         <a href="https://givebutter.com/vu" target="_blank" rel="noopener noreferrer" className="text-[#486488] text-xs hover:text-[#2B4C6F] underline transition-all duration-300 font-bold underline-offset-2" style={fontBody}>

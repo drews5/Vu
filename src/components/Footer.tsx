@@ -1,9 +1,11 @@
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Instagram, Facebook, Youtube } from 'lucide-react';
-import footerLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
+import footerLogo from '../assets/logo-full.webp';
 import { fontBody, fontYearbook } from '../styles/fonts';
 import { copyText } from '../utils/clipboard';
+import { isListedEventUpcoming } from '../utils/eventDate';
+import currentShowcase from '../data/currentShowcase.json';
 
 const TikTokIcon = memo(function TikTokIcon({ className }: { className?: string }) {
   return (
@@ -17,7 +19,6 @@ const resourceLinks = [
   { to: '/s', label: 'Member Hub', external: false },
   { to: '/media', label: 'Media', external: false },
   { href: 'https://gopherlink.umn.edu/organization/vocalu', label: 'GopherLink', external: true },
-  { to: '/events/showcase', label: 'Showcase', external: false },
 ];
 const socialIcons = [
   { href: 'https://www.instagram.com/vocal_u', label: 'Instagram', Icon: Instagram },
@@ -25,7 +26,15 @@ const socialIcons = [
   { href: 'https://www.youtube.com/@vocal-u', label: 'YouTube', Icon: Youtube },
   { href: 'https://www.tiktok.com/@vocalumn', label: 'TikTok', Icon: TikTokIcon },
 ];
+const linkClass = 'inline-flex min-h-11 items-center text-white/85 hover:text-[#A3B8D3] transition-colors duration-300 md:min-h-8';
 export const Footer = memo(function Footer() {
+  const showcaseIsUpcoming = isListedEventUpcoming(currentShowcase.slug, new Date(currentShowcase.date));
+  const links = [
+    ...resourceLinks,
+    showcaseIsUpcoming
+      ? { to: currentShowcase.path, label: 'Showcase', external: false }
+      : { to: '/events', label: 'Events', external: false },
+  ];
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
     if (await copyText('vocalu@umn.edu')) {
@@ -47,15 +56,15 @@ export const Footer = memo(function Footer() {
             <h3 className="mb-2 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(15px, 2vw, 18px)' }}>
               RESOURCES
             </h3>
-            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 gap-y-2 md:space-y-2 w-full" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
-              {resourceLinks.map((link) => (
+            <ul className="grid grid-cols-2 md:grid-cols-1 gap-x-4 w-full" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+              {links.map((link) => (
                 <li key={link.label}>
                   {link.external ? (
-                    <a href={link.href} target="_blank" rel="noopener noreferrer" className="text-white/85 hover:text-[#A3B8D3] transition-colors duration-300">
+                    <a href={link.href} target="_blank" rel="noopener noreferrer" className={linkClass}>
                       {link.label}
                     </a>
                   ) : (
-                    <Link to={link.to || ''} className="text-white/85 hover:text-[#A3B8D3] transition-colors duration-300">
+                    <Link to={link.to || ''} className={linkClass}>
                       {link.label}
                     </Link>
                   )}
@@ -67,9 +76,9 @@ export const Footer = memo(function Footer() {
             <h3 className="mb-2 md:mb-4" style={{ ...fontYearbook, fontSize: 'clamp(15px, 2vw, 18px)' }}>
               CONNECT
             </h3>
-            <div className="flex flex-col items-start gap-3 md:gap-0 w-full">
+            <div className="flex flex-col items-start gap-1 md:gap-0 w-full">
               <div className="mb-1 md:mb-4 relative max-w-full">
-                <button onClick={handleCopy} className="text-white/85 hover:text-white transition-colors truncate block w-full text-left cursor-pointer group relative" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
+                <button onClick={handleCopy} className="text-white/85 hover:text-white transition-colors truncate block min-h-11 md:min-h-8 w-full text-left cursor-pointer group relative" style={{ ...fontBody, fontSize: 'clamp(13px, 1.5vw, 14px)' }}>
                   vocalu@umn.edu
                   <span className={`absolute -top-8 left-0 bg-white text-[#2B4C6F] text-[10px] px-2 py-1 rounded transition-opacity pointer-events-none font-bold ${copied ? 'opacity-100' : 'opacity-0'}`}>
                     COPIED!

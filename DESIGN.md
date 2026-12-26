@@ -6,6 +6,7 @@ The site should feel like a real student music group: polished enough for bookin
 
 - Vocal blue: `#91A8C6`
 - Navy: `#2E4C6D`
+- Menu blue: `#486488`, behind the white text in the site menu. Vocal blue is too light for white text that small.
 - White: `#FFFFFF`
 - Yearbook Solid for page and section headings on the public site
 - DM Sans for body copy, navigation, forms, and controls

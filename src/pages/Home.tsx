@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import fullLogo from '../assets/6e321558ab9ee06d335e9a166fab86aa46ff5821.png';
-import heroBackground from '../assets/group_photos/Vocal U A Cappella 1.jpg';
+import fullLogo from '../assets/logo-full.webp';
+import heroBackground from '../assets/hero-desktop.webp';
 import heroBackgroundMobile from '../assets/hero-mobile.webp';
 import weAreVocalUPhoto from '../assets/we-are-vocal-u.webp';
 
@@ -9,7 +9,7 @@ import { Instagram, Calendar, MapPin, ChevronDown, ChevronLeft, ChevronRight, Co
 import { motion, AnimatePresence } from 'motion/react';
 import { PageTransition, childVariants } from '../components/PageTransition';
 import { loadSupabase } from '../utils/loadSupabase';
-import { getEventImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
+import { getEventCardImage, getEventImageFit, getEventImagePosition } from '../utils/eventImages';
 import {
   getEventDatePresentation,
   getEventDescription,
@@ -60,13 +60,19 @@ function formatFeaturedEvent(row: FeaturedEventRow, now = new Date()): FeaturedE
     description: getEventDescription(row.slug, row.description),
     link: getEventPath(row.slug),
     status: upcoming ? 'Upcoming' : 'Previous',
-    image: getEventImage(row.slug, row.image_url),
+    image: getEventCardImage(row.slug, row.image_url),
   };
 }
 
 const MAX_VISIBLE_EVENT_CARDS = 3;
 const MAX_VISIBLE_EVENT_DOTS = 3;
 const HERO_SCROLL_LOCK_MS = 160;
+const phoneArrowClass = 'flex h-11 w-11 items-center justify-center rounded-full bg-white text-[#2B4C6F] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:hidden';
+
+// A phone held sideways: too short for the tall hero, too wide for the tall photo.
+function isShortLandscapeScreen() {
+  return typeof window !== 'undefined' && window.innerWidth > window.innerHeight && window.innerHeight <= 500;
+}
 
 function getVisibleCardCount(width: number) {
   if (width >= 1024) return MAX_VISIBLE_EVENT_CARDS;
@@ -195,6 +201,8 @@ export function Home() {
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' && window.innerWidth < 768);
   const [isExtraSmall, setIsExtraSmall] = useState(typeof window !== 'undefined' && window.innerWidth <= 468);
 
+  const [isShortLandscape, setIsShortLandscape] = useState(isShortLandscapeScreen);
+
   // The first downward gesture reveals the contained webpage layout without also
   // moving it underneath the fixed header. Later gestures scroll normally.
   useEffect(() => {
@@ -232,7 +240,12 @@ export function Home() {
       publishHeroState(false);
     };
 
+    // The open phone menu scrolls on its own. Leave its gestures alone.
+    const isInMenu = (event: Event) =>
+      event.target instanceof Element && Boolean(event.target.closest('[data-nav-panel]'));
+
     const handleWheel = (event: WheelEvent) => {
+      if (isInMenu(event)) return;
       if (window.scrollY > 0 || event.deltaY <= 0) return;
       if (!heroContainedRef.current) {
         event.preventDefault();
@@ -249,6 +262,7 @@ export function Home() {
     };
 
     const handleTouchMove = (event: TouchEvent) => {
+      if (isInMenu(event)) return;
       const currentY = event.touches[0]?.clientY;
       if (touchStartY === null || currentY === undefined || touchStartY - currentY < 8 || window.scrollY > 0) return;
       if (!heroContainedRef.current || heroTransitionLockedRef.current) {
@@ -307,6 +321,7 @@ export function Home() {
         setVisibleCards(getVisibleCardCount(width));
         setIsMobile(width < 768);
         setIsExtraSmall(width <= 468);
+        setIsShortLandscape(isShortLandscapeScreen());
       });
     };
     handleResize();
@@ -386,7 +401,24 @@ export function Home() {
     ? isMobile
       ? 'clamp(480px, 72svh, 576px)'
       : '726px'
-    : 'max(560px, min(100svh, 900px))';
+    : isShortLandscape
+      ? 'max(300px, 100svh)'
+      : 'max(560px, min(100svh, 900px))';
+  const heroPhotoPosition = isShortLandscape
+    ? (isHeroContained ? '48% 53%' : isMobile ? '50% 32%' : '50% 0%')
+    : isMobile
+      ? (isHeroContained ? 'center 38%' : '52% 45%')
+      : (isHeroContained ? '48% 53%' : '48% 52%');
+  const heroLogoTop = isHeroContained
+    ? (isMobile ? 14 : 18)
+    : isShortLandscape
+      ? (isMobile ? 12 : 88)
+      : (isMobile ? 52 : 124);
+  const heroActionBottom = isHeroContained
+    ? (isMobile ? '18px' : '26px')
+    : isShortLandscape
+      ? (isMobile ? '82px' : '20px')
+      : (isExtraSmall ? '132px' : '116px');
   const homeSchema = [
     {
       '@context': 'https://schema.org',
@@ -428,16 +460,12 @@ export function Home() {
           style={isHeroContained && isMobile ? { height: 'clamp(480px, 72svh, 576px)' } : undefined}
         >
           <picture className="block h-full w-full">
-            <source media="(max-width: 767px)" srcSet={heroBackgroundMobile} />
+            <source media="(max-width: 767px) and (max-aspect-ratio: 1/1)" srcSet={heroBackgroundMobile} />
             <img
               src={heroBackground}
               alt="All 16 members of Vocal U A Cappella standing together for the 2026–27 season"
               className="vu-photo h-full w-full object-cover"
-              style={{
-                objectPosition: isMobile
-                  ? (isHeroContained ? 'center 38%' : '52% 45%')
-                  : (isHeroContained ? '48% 53%' : '48% 52%'),
-              }}
+              style={{ objectPosition: heroPhotoPosition }}
               decoding="async"
               {...({ fetchpriority: 'high' } as Record<string, string>)}
             />
@@ -457,25 +485,27 @@ export function Home() {
                   ? 'w-[44vw] max-w-[165px]'
                   : isHeroContained
                     ? 'w-[78vw] max-w-[290px] md:w-[225px] md:max-w-[225px]'
-                    : 'w-[56vw] max-w-[215px] md:w-[275px] md:max-w-[275px]'
+                    : isShortLandscape
+                      ? 'w-[130px]'
+                      : 'w-[56vw] max-w-[215px] md:w-[275px] md:max-w-[275px]'
               }`}
               initial={false}
-              animate={{ paddingTop: isMobile ? (isHeroContained ? 14 : 52) : (isHeroContained ? 18 : 124) }}
+              animate={{ paddingTop: heroLogoTop }}
               transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
             >
-              <div className="vu-hero-logo-shell cursor-default outline-none select-none">
+              <h1 className="vu-hero-logo-shell cursor-default outline-none select-none">
                 <img
                   src={fullLogo}
                   alt="Vocal U - University of Minnesota's A Cappella Group"
                   className="block w-full"
                   style={{ filter: 'drop-shadow(0 3px 8px rgba(15, 32, 52, 0.45))' }}
                 />
-              </div>
+              </h1>
             </motion.div>
 
             <div
               className="pointer-events-none absolute inset-x-0 z-20 flex flex-wrap items-center justify-center gap-2.5 md:gap-3 px-4"
-              style={{ bottom: isHeroContained ? (isMobile ? '18px' : '26px') : (isExtraSmall ? '132px' : '116px') }}
+              style={{ bottom: heroActionBottom }}
             >
               {showcaseIsUpcoming && (
                 <motion.div
@@ -505,7 +535,7 @@ export function Home() {
 
           {/* Scroll cue - mobile */}
           <AnimatePresence>
-            {!hasScrolledAtAll && isMobile && (
+            {!hasScrolledAtAll && isMobile && !isShortLandscape && (
               <motion.button
                 type="button"
                 initial={{ opacity: 0 }}
@@ -544,13 +574,13 @@ export function Home() {
           <h2 className="mb-6 md:mb-8 whitespace-nowrap">
             <span
               className="text-[#6F8DB1] font-yearbook"
-              style={{ ...fontYearbook, fontSize: 'clamp(32px, 5.2vw, 56px)' }}
+              style={{ ...fontYearbook, fontSize: 'max(min(9.2vw, 32px), min(5.2vw, 56px))' }}
             >
               We Are{' '}
             </span>
             <span
               className="text-[#2B4C6F] font-yearbook"
-              style={{ ...fontYearbook, fontSize: 'clamp(32px, 5.2vw, 56px)' }}
+              style={{ ...fontYearbook, fontSize: 'max(min(9.2vw, 32px), min(5.2vw, 56px))' }}
             >
               Vocal U
             </span>
@@ -677,14 +707,14 @@ export function Home() {
               <>
                 <button
                   onClick={prevSlide}
-                  className="absolute left-2 md:-left-6 top-1/2 -translate-y-1/2 bg-white text-[#2B4C6F] flex h-11 w-11 items-center justify-center rounded-full border border-[#8FA8C8]/20 z-20 hover:bg-[#F8FAFC] hover:scale-105 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  className="absolute left-2 md:-left-6 top-1/2 -translate-y-1/2 bg-white text-[#2B4C6F] hidden md:flex h-11 w-11 items-center justify-center rounded-full border border-[#8FA8C8]/20 z-20 hover:bg-[#F8FAFC] hover:scale-105 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                   aria-label="Previous event"
                 >
                   <ChevronLeft className="w-6 h-6" />
                 </button>
                 <button
                   onClick={nextSlide}
-                  className="absolute right-2 md:-right-6 top-1/2 -translate-y-1/2 bg-white text-[#2B4C6F] flex h-11 w-11 items-center justify-center rounded-full border border-[#8FA8C8]/20 z-20 hover:bg-[#F8FAFC] hover:scale-105 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                  className="absolute right-2 md:-right-6 top-1/2 -translate-y-1/2 bg-white text-[#2B4C6F] hidden md:flex h-11 w-11 items-center justify-center rounded-full border border-[#8FA8C8]/20 z-20 hover:bg-[#F8FAFC] hover:scale-105 transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                   aria-label="Next event"
                 >
                   <ChevronRight className="w-6 h-6" />
@@ -694,7 +724,13 @@ export function Home() {
 
             {/* Pagination */}
             {items.length > 1 && (
-              <div className="mt-3 flex justify-center gap-0.5" aria-label="Choose an event">
+              <div className="mt-3 flex items-center justify-center gap-0.5" aria-label="Choose an event">
+                {/* On phones the arrows sit beside the dots so they never cover the card text. */}
+                {showArrows && (
+                  <button type="button" onClick={prevSlide} className={`${phoneArrowClass} mr-3`} aria-label="Previous event">
+                    <ChevronLeft className="w-6 h-6" />
+                  </button>
+                )}
                 {visibleDotIndices.map((idx) => (
                   <button
                     key={idx}
@@ -706,6 +742,11 @@ export function Home() {
                     <span className={`h-2 rounded-full transition-all duration-300 ${currentIndex === idx ? 'bg-white w-5' : 'bg-white/40 group-hover/dot:bg-white/70 w-2'}`} />
                   </button>
                 ))}
+                {showArrows && (
+                  <button type="button" onClick={nextSlide} className={`${phoneArrowClass} ml-3`} aria-label="Next event">
+                    <ChevronRight className="w-6 h-6" />
+                  </button>
+                )}
               </div>
             )}
           </div>
